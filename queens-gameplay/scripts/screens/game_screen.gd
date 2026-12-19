@@ -53,6 +53,8 @@ const HAND_SPACING := -26.0
 const PEEK_REFRESH_SECONDS := 4.1
 const QUEENS_CONFIRM_SECONDS := 2.0
 const DROP_MARGIN := 40.0
+## Floating "+N"/"-N" texts use the brief's semantic colours.
+const COLOR_VALUE := Color("#009DFF")
 
 @onready var _seat_slots: Dictionary = {"left": $Seats/Left, "top": $Seats/Top, "right": $Seats/Right}
 @onready var _left_panel: PanelContainer = $LeftPanel
@@ -74,6 +76,7 @@ var _bg: Control
 var _deck: Control  # DeckStack
 var _slot: Control  # CardSlot
 var _slot_column: VBoxContainer
+var _slot_holder: Control  # free-positioned parent of the slot, so it can spring
 var _discard_btn: Button
 var _pile: Control  # DiscardPile
 var _banner: Banner
@@ -150,6 +153,10 @@ func _ready() -> void:
 	add_child(_peek_timer)
 
 	_banner = UI.banner(self, self)
+	_banner.rest_fraction = 0.29  # the band between the top plaque and the centre row
+	Effects.wire_button(_queens_btn)
+	Effects.wire_button(_leave_btn)
+	Effects.wire_button(_discard_btn)
 
 	Network.message_received.connect(_on_message)
 	Network.joined.connect(_on_rejoined)
@@ -177,8 +184,14 @@ func _build_center() -> void:
 	_slot_column.alignment = BoxContainer.ALIGNMENT_CENTER
 	_slot_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_center_row.add_child(_slot_column)
-	_slot_column.add_child(_slot)
+	_slot_holder = Control.new()
+	_slot_holder.name = "DrawnSlotHolder"
+	_slot_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_slot_column.add_child(_slot_holder)
+	_slot_holder.add_child(_slot)
 	_slot.setup(CENTER_CARD)
+	_slot_holder.custom_minimum_size = _slot.custom_minimum_size
+	_slot.size = _slot.custom_minimum_size
 	_discard_btn = UI.button("Discard", _on_discard_pressed, 22, "ghost")
 	_discard_btn.visible = false
 	_discard_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -309,6 +322,8 @@ func _on_game_changed() -> void:
 		_jack_pick = ""
 	if Protocol.step(game) != Protocol.STEP_DECIDE:
 		_swap_pick = ""
+	if next.phase != Protocol.PHASE_SELECTING and not _selection.is_empty():
+		_selection.clear()  # the initial picks must not stay raised all game
 	_render()
 	if dealt:
 		_deal_in()
@@ -361,7 +376,7 @@ func _diff_and_animate(prev: Dictionary, next: Dictionary) -> void:
 		_animate_jack_swap(action)
 
 	if prev.queens_by.is_empty() and not next.queens_by.is_empty():
-		_queue_queens_called(next.queens_by != me, GameState.player_name(next.queens_by))
+		_queue_queens_called(next.queens_by != me, GameState.player_name(next.queens_by), next.queens_by)
 
 	# Turn passed to me (phase playing, fresh step draw): banner -> pop the
 	# things I can click -> sound, sequenced so they read as one beat.
@@ -415,6 +430,7 @@ func _sync_drawn(next: Dictionary, fly: bool) -> void:
 			_drawn_flying = true
 			card.play_fly_to(_slot.card_global_position(), func() -> void:
 				_drawn_flying = false
+				_nudge_slot(Vector2(0.0, 14.0))
 				if is_instance_valid(card) and _drawn_card == card:
 					card.set_card(Protocol.drawn_card(GameState.game))
 					if card.face_up:
@@ -452,8 +468,11 @@ func _animate_decision(prev: Dictionary, next: Dictionary, action: Dictionary) -
 				_fly_to_pile(card, played)
 				if effect == Protocol.EFFECT_KING:
 					_queue_effect_banner("KING", UI.COLOR_CYAN, "king")
+					_queue_float(_hand_center_of(Protocol.action_player(action)), "PEEK", UI.COLOR_CYAN, 0.3)
 				elif effect == Protocol.EFFECT_JACK:
 					_queue_effect_banner("JACK", UI.COLOR_RED, "jack")
+				else:
+					_queue_float(_pile_center(), _value_text(played, ""), COLOR_VALUE, 0.3)
 		Protocol.ACTION_SWAP:
 			var actor := Protocol.action_player(action)
 			var out_card := Protocol.action_card(action)  # the hand card now face up in the centre
@@ -468,6 +487,9 @@ func _animate_decision(prev: Dictionary, next: Dictionary, action: Dictionary) -
 				hv.spawn_global = card.global_position
 			card.queue_free()
 			AudioManager.play("card_slide")
+			# The known value left the actor's hand; the pile shows it.
+			_queue_float(_hand_center_of(actor) + Vector2(0, -40), _value_text(out_card, "-"), COLOR_VALUE, 0.1)
+			_queue_float(_pile_center(), _value_text(out_card, ""), COLOR_VALUE, 0.35)
 		_:
 			card.queue_free()
 			_apply_center(next, false)
@@ -486,6 +508,7 @@ func _animate_queen(card: Control, to_player: String) -> void:
 		if is_instance_valid(card):
 			Effects.burst(card.global_position + card.size / 2.0, UI.COLOR_MAGENTA, 10)
 			card.queue_free()
+		Effects.float_text(target + Vector2(0, -60), "+Q", UI.COLOR_MAGENTA, 52)
 		_render())
 
 
@@ -564,7 +587,9 @@ func _animate_jack_swap(action: Dictionary) -> void:
 	var mid := (a_from + b_from) / 2.0 + a_size / 2.0
 	AudioManager.play("card_slide")
 	var q := Effects.queue()
-	q.add(0.15, func() -> void: Effects.burst(mid, UI.COLOR_RED, 14))
+	q.add(0.15, func() -> void:
+		Effects.burst(mid, UI.COLOR_RED, 14)
+		Effects.float_text(mid + Vector2(0, -30), "SWAP", UI.COLOR_RED, 40))
 	q.add(0.2, func() -> void:
 		if hv_a != null:
 			Effects.juice_up(hv_a, 0.06, 0.0, 0.35)
@@ -589,12 +614,14 @@ func _temp_card(data: Dictionary, global_pos: Vector2, card_size: Vector2) -> Co
 
 ## QUEENS!: banner + sound, then the button and plaque pop, then the caller's
 ## name, then confetti. Sequenced on the event queue (brief 3 / 8).
-func _queue_queens_called(by_other: bool, caller_name: String) -> void:
+func _queue_queens_called(by_other: bool, caller_name: String, caller_id: String) -> void:
 	var q := Effects.queue()
 	q.then(func() -> void:
 		_banner.show_banner("QUEENS!", UI.COLOR_GOLD, 1.4, 6.0)
 		AudioManager.play("queens")
 		_bg.pulse(UI.COLOR_RED))
+	q.add(0.15, func() -> void:
+		Effects.float_text(_plaque_center_of(caller_id) + Vector2(0, -50), "QUEENS!", UI.COLOR_GOLD, 56))
 	q.add(0.25, func() -> void:
 		Effects.juice_up(_queens_btn, 0.5, 0.1, 0.6)
 		Effects.juice_up(_last_round_chip, 0.5, 0.08, 0.6)
@@ -606,6 +633,40 @@ func _queue_queens_called(by_other: bool, caller_name: String) -> void:
 				Effects.juice_up(seat, 0.2, 0.03, 0.5))
 	q.add(0.3, func() -> void:
 		Effects.confetti(_queens_btn.global_position + _queens_btn.size / 2.0, 30))
+
+
+## Floating value text after `delay` seconds (on the event queue).
+func _queue_float(global_pos: Vector2, text: String, color: Color, delay: float, font_size := 44) -> void:
+	if text.is_empty():
+		return
+	Effects.queue().add(delay, func() -> void: Effects.float_text(global_pos, text, color, font_size))
+
+
+## "+7" / "-7" / "7" for a face-up card; "" for a face-down one. Queens scores by rank.
+func _value_text(card: Dictionary, sign: String) -> String:
+	if not Protocol.card_has_face(card):
+		return ""
+	return "%s%d" % [sign, Protocol.card_rank(card)]
+
+
+func _pile_center() -> Vector2:
+	return _pile.card_global_position() + _pile.card_size / 2.0
+
+
+func _plaque_center_of(player: String) -> Vector2:
+	if player == GameState.player_id:
+		return _me_plaque.global_position + _me_plaque.size / 2.0
+	var seat = _seats.get(player)
+	if seat != null:
+		return seat.global_position + seat.size / 2.0
+	return _hand_center_of(player)
+
+
+## The drawn-card slot sits in a free holder: kick it and let the spring settle.
+func _nudge_slot(kick: Vector2) -> void:
+	Effects.spring_stop(_slot)
+	_slot.position = kick
+	Effects.spring_follow(_slot, Vector2.ZERO, 260.0, 14.0)
 
 
 ## KING / JACK: the card lands on the pile first, then the word slams in.
@@ -1003,6 +1064,7 @@ func _on_deck_pressed() -> void:
 	_arm_timer.stop()
 	AudioManager.play("card_pick")
 	Effects.juice_up(_deck, 0.3, 0.08)
+	Effects.slab_press(_deck, 4.0)
 	_send(Protocol.draw_card())
 
 
@@ -1082,10 +1144,13 @@ func _on_drawn_drag_moved(_card: Control, global_pos: Vector2) -> void:
 		_render_hand(GameState.game, Protocol.phase(GameState.game), Protocol.step(GameState.game),
 			GameState.is_my_turn(), not _pending_rid.is_empty())
 	_slot.set_state("target")
+	var pull := (global_pos - _slot_holder.global_position - _slot_holder.size / 2.0).limit_length(10.0)
+	Effects.spring_follow(_slot, pull, 180.0, 14.0)
 
 
 func _on_drawn_dropped(card: Control, global_pos: Vector2) -> void:
 	_pile.set_drop_hover(false)
+	Effects.spring_follow(_slot, Vector2.ZERO, 260.0, 14.0)
 	_hover_target = ""
 	if not _hover_kind.is_empty():
 		_hover_kind = ""
