@@ -1,3 +1,7 @@
-# Godot 4+ specific ignores
-.godot/
-/android/
+# Export output (tools/export_all.sh writes here)
+build/
+
+# steam_appid.txt is intentionally committed with 480 (Valve's "Spacewar" test app) so
+# Steam initializes while developing. It is NOT exported into the game: Steam sets the
+# App ID itself when it launches the game. Before release replace 480 with the real
+# App ID here and in scripts/steam_manager.gd (APP_ID). See ../STEAM.md.

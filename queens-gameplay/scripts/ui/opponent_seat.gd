@@ -7,6 +7,9 @@ const HandView = preload("res://scripts/ui/hand_view.gd")
 
 const SEAT_SIZE := Vector2(340, 200)
 
+## A card of this opponent was clicked while the seat is pickable (Jack swap).
+signal card_picked(player_id: String, card: Control)
+
 var player_id := ""
 var hand_view  # HandView
 
@@ -39,6 +42,15 @@ func _init() -> void:
 	hand_view.custom_minimum_size = Vector2(300, 100)
 	hand_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(hand_view)
+	hand_view.card_clicked.connect(func(card: Control) -> void: card_picked.emit(player_id, card))
+
+
+## Let the local player click this opponent's cards (Jack swap target).
+func set_pickable(on: bool, highlighted_id: String = "") -> void:
+	for node in hand_view.cards():
+		node.set_interaction(false, on)
+		node.highlighted = on
+		node.selected = node.card_id == highlighted_id
 
 
 ## hand: game.View hand entry; info: room player entry.
@@ -49,7 +61,9 @@ func update_seat(id: String, display_name: String, hand: Dictionary, info: Dicti
 	hand_view.set_cards(cards)
 	var parts := PackedStringArray(["%d cards" % cards.size()])
 	if not info.is_empty() and not Protocol.player_connected(info):
-		parts.append("disconnected")
+		var until := Protocol.player_disconnected_until(info)
+		var left := until - int(Time.get_unix_time_from_system())
+		parts.append("disconnected (%d:%02d)" % [left / 60, left % 60] if until > 0 and left > 0 else "disconnected")
 	if not status_text.is_empty():
 		parts.append(status_text)
 	_info_label.text = " · ".join(parts)

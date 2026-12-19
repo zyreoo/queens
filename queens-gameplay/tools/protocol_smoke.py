@@ -8,9 +8,10 @@ It checks the wire contract, not the Godot code. Usage:
     pip install websockets
     python3 tools/protocol_smoke.py ws://localhost:8080/ws [players=2]
 
-Exit code 0 = a full game (create, list, join, ready, select, turns, King
-reveal if one comes up, disconnect + rejoin mid-game, QUEENS, result,
-rematch ready) worked with no unexpected error.
+Exit code 0 = a full game (create, list, join, ready, select, draw, discard
+or swap, King peek / Jack swap when they come up, disconnect + rejoin
+mid-game, QUEENS final round, result, rematch ready) worked with no
+unexpected error. Protocol version 2.
 """
 import asyncio
 import json
@@ -37,7 +38,7 @@ class Client:
     async def connect(self):
         self.ws = await websockets.connect(URL)
         hello = json.loads(await self.ws.recv())
-        assert hello["type"] == "hello" and hello["protocol"] == 1, hello
+        assert hello["type"] == "hello" and hello["protocol"] == 2, hello
         if self.token:  # Network._on_hello: rejoin first
             await self.ws.send(json.dumps({"type": "rejoin", "session_token": self.token, "request_id": "rejoin"}))
         self.reader = asyncio.create_task(self._read())
@@ -126,6 +127,8 @@ async def main():
     turns = 0
     rejoined = False
     kings = 0
+    jacks = 0
+    queens = False
     while True:
         g = a.game()
         if g["phase"] == "finished":
@@ -133,22 +136,37 @@ async def main():
         cur = by_id[g["turn_player_id"]]
         await cur.wait(lambda s: s["version"] >= a.version, "sync")
         g = cur.game()
-        if g["step"] == "king_reveal":
-            kings += 1
-            target = cur.my_hand()["cards"][0]["id"]
-            await cur.send({"type": "king_reveal", "card_id": target})
-        else:
-            turn_card = g["turn_card_id"]
-            faces = [c for c in cur.my_hand()["cards"] if c["id"] == turn_card]
-            assert faces, f"turn card {turn_card} not in {cur.name}'s hand: {json.dumps(cur.state)}"
-            face = faces[0]
-            assert "rank" in face, "current player must see the face of the turn card"
-            # play_card without call_queens has no call_queens field
-            msg = {"type": "play_card", "card_id": turn_card}
+        step = g["step"]
+        hand = cur.my_hand()["cards"]
+        assert all("rank" not in c for h in g["hands"] for c in h["cards"]), "no faces in hands while playing"
+        if step == "draw":
             turns += 1
-            if turns >= 12:
-                msg["call_queens"] = True
-            await cur.send(msg)
+            if turns >= 12 and not g.get("queens_called_by"):
+                await cur.send({"type": "call_queens"})
+                queens = True
+            else:
+                await cur.send({"type": "draw_card"})
+        elif step == "decide":
+            drawn = g["drawn_card"]
+            assert "rank" in drawn, "the current player sees the drawn card's face"
+            for other in clients:
+                if other is not cur:
+                    await other.wait(lambda s, v=cur.version: s["version"] >= v, "sync")
+                    assert "rank" not in other.game()["drawn_card"], "others must not see the drawn card"
+            if drawn["rank"] >= 11 or turns % 2 == 0:
+                await cur.send({"type": "discard_drawn"})
+            else:
+                await cur.send({"type": "swap_drawn", "card_id": hand[turns % len(hand)]["id"]})
+        elif step == "king_peek":
+            kings += 1
+            await cur.send({"type": "king_peek", "card_id": hand[0]["id"]})
+        elif step == "jack_swap":
+            jacks += 1
+            target = next(h for h in g["hands"] if h["player_id"] != cur.player_id and h["cards"])
+            await cur.send({"type": "jack_swap", "card_id": hand[0]["id"],
+                            "target_player_id": target["player_id"], "target_card_id": target["cards"][-1]["id"]})
+        else:
+            raise AssertionError(f"unknown step {step}")
         v = a.version
         await a.wait(lambda s, v=v: s["version"] > v, "next state")
 
@@ -172,7 +190,7 @@ async def main():
         await c.wait(lambda s: (s.get("game") or {}).get("phase") == "selecting", "rematch")
     # GameState.leave_room
     await clients[-1].send({"type": "leave_room"})
-    print(f"OK: {turns} plays, {kings} king reveals, rejoin={rejoined}, rematch started")
+    print(f"OK: {turns} turns, {kings} king peeks, {jacks} jack swaps, queens={queens}, rejoin={rejoined}, rematch started")
     for c in clients:
         c.reader.cancel()
         await c.ws.close()
