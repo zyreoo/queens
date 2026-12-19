@@ -1,6 +1,8 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://scripts/screens/menu_screen.gd" id="1_script"]
+[ext_resource type="Theme" path="res://theme/queens_theme.tres" id="2_theme"]
+[ext_resource type="Script" path="res://scripts/ui/juicy_label.gd" id="3_juicy"]
 
 [node name="MenuScreen" type="Control"]
 layout_mode = 3
@@ -9,4 +11,206 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
+theme = ExtResource("2_theme")
 script = ExtResource("1_script")
+
+[node name="Body" type="MarginContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/margin_left = 48
+theme_override_constants/margin_top = 20
+theme_override_constants/margin_right = 48
+theme_override_constants/margin_bottom = 20
+
+[node name="Column" type="VBoxContainer" parent="Body"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 12
+
+[node name="LogoBox" type="CenterContainer" parent="Body/Column"]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Logo" type="HBoxContainer" parent="Body/Column/LogoBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 4
+
+[node name="Tagline" type="Label" parent="Body/Column"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.56, 0.64, 0.608, 1)
+theme_override_font_sizes/font_size = 22
+text = "a memory card game for 2–4 players"
+horizontal_alignment = 1
+
+[node name="Columns" type="HBoxContainer" parent="Body/Column"]
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 2
+theme_override_constants/separation = 36
+
+[node name="PlaySlot" type="Control" parent="Body/Column/Columns"]
+custom_minimum_size = Vector2(540, 0)
+layout_mode = 2
+size_flags_vertical = 0
+mouse_filter = 2
+
+[node name="PlayPanel" type="PanelContainer" parent="Body/Column/Columns/PlaySlot"]
+layout_mode = 0
+
+[node name="VBox" type="VBoxContainer" parent="Body/Column/Columns/PlaySlot/PlayPanel"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Heading" type="Label" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox"]
+layout_mode = 2
+theme_type_variation = &"HeadingLabel"
+text = "PLAY"
+
+[node name="NameEdit" type="LineEdit" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox"]
+layout_mode = 2
+placeholder_text = "Your name"
+max_length = 20
+caret_blink = true
+
+[node name="RoomNameEdit" type="LineEdit" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox"]
+layout_mode = 2
+placeholder_text = "Room name (optional)"
+max_length = 32
+caret_blink = true
+
+[node name="Options" type="HBoxContainer" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="PublicCheck" type="CheckBox" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox/Options"]
+layout_mode = 2
+size_flags_horizontal = 3
+button_pressed = true
+text = "Public"
+
+[node name="PlayersLabel" type="Label" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox/Options"]
+layout_mode = 2
+text = "Players"
+
+[node name="MaxPlayers" type="OptionButton" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox/Options"]
+layout_mode = 2
+
+[node name="CreateBtn" type="Button" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox"]
+layout_mode = 2
+mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonGold"
+theme_override_font_sizes/font_size = 44
+text = "CREATE ROOM"
+
+[node name="Sep" type="HSeparator" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox"]
+layout_mode = 2
+
+[node name="JoinRow" type="HBoxContainer" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="CodeEdit" type="LineEdit" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox/JoinRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "Room code"
+max_length = 10
+
+[node name="JoinBtn" type="Button" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox/JoinRow"]
+layout_mode = 2
+mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonCyan"
+theme_override_font_sizes/font_size = 33
+text = "JOIN BY CODE"
+
+[node name="RoomsSlot" type="Control" parent="Body/Column/Columns"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 2
+
+[node name="RoomsPanel" type="PanelContainer" parent="Body/Column/Columns/RoomsSlot"]
+layout_mode = 0
+
+[node name="VBox" type="VBoxContainer" parent="Body/Column/Columns/RoomsSlot/RoomsPanel"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Header" type="HBoxContainer" parent="Body/Column/Columns/RoomsSlot/RoomsPanel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="Heading" type="Label" parent="Body/Column/Columns/RoomsSlot/RoomsPanel/VBox/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"HeadingLabel"
+text = "PUBLIC ROOMS"
+
+[node name="RefreshBtn" type="Button" parent="Body/Column/Columns/RoomsSlot/RoomsPanel/VBox/Header"]
+layout_mode = 2
+mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonGhost"
+theme_override_font_sizes/font_size = 22
+text = "REFRESH"
+
+[node name="Scroll" type="ScrollContainer" parent="Body/Column/Columns/RoomsSlot/RoomsPanel/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="Rooms" type="VBoxContainer" parent="Body/Column/Columns/RoomsSlot/RoomsPanel/VBox/Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 10
+
+[node name="Empty" type="Label" parent="Body/Column/Columns/RoomsSlot/RoomsPanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.56, 0.64, 0.608, 1)
+theme_override_font_sizes/font_size = 33
+text = "No public rooms yet. Create one!"
+horizontal_alignment = 1
+
+[node name="Hint" type="Label" parent="Body/Column/Columns/RoomsSlot/RoomsPanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.56, 0.64, 0.608, 1)
+theme_override_font_sizes/font_size = 22
+text = "Click a room to join."
+horizontal_alignment = 1
+
+[node name="Footer" type="HBoxContainer" parent="Body/Column"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 18
+
+[node name="ChipBox" type="HBoxContainer" parent="Body/Column/Footer"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 10
+
+[node name="Version" type="Label" parent="Body/Column/Footer/ChipBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.56, 0.64, 0.608, 1)
+theme_override_font_sizes/font_size = 22
+text = "dev"
+
+[node name="Status" type="Label" parent="Body/Column/Footer"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.56, 0.64, 0.608, 1)
+theme_override_font_sizes/font_size = 22
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+script = ExtResource("3_juicy")
+
+[node name="QuitBtn" type="Button" parent="Body/Column/Footer"]
+layout_mode = 2
+mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonGhost"
+theme_override_font_sizes/font_size = 22
+text = "QUIT"

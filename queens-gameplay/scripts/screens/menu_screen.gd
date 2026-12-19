@@ -1,27 +1,94 @@
 extends Control
 ## Main menu: player name, create room, public room list, join by code.
+## Layout lives in scenes/screens/menu_screen.tscn; this script fills the
+## dynamic parts (logo letters, room rows, connection chip) and keeps the
+## networking behaviour of the old code-built screen.
+##
+## Balatro study notes (what this screen borrows from its title screen and
+## run-setup panel, feel only, no assets):
+## - The logo is the hero: huge letters that each float on their own sine
+##   wave, so the word breathes instead of sitting still; the colour drifts
+##   slowly (we cycle gold <-> magenta with a per-letter phase).
+## - Everything is slightly oversized and chunky: fat rounded panels with a
+##   thick lighter border and a hard shadow below, buttons stacked in a
+##   column with the primary action biggest and brightest (CREATE ROOM gold,
+##   JOIN cyan, REFRESH/QUIT ghost).
+## - The main actions sit on a panel to the left, the "pick something" list
+##   (decks/stakes there, public rooms here) on a wider panel to the right.
+## - Panels enter by sliding in from the sides with an overshoot; the title
+##   letters drop in one after another and bounce into place.
+## - Hover grows (buttons 1.06x, list rows lift 4 px and brighten), press
+##   squashes into the hard shadow. The living swirl background never stops.
+## BALATRO-BRIEF pass (docs/BALATRO-BRIEF.md, ART-DIRECTION §0): the swirl is
+## the menu's own purple -> magenta -> pink aurora, the screen slides in from
+## below on a spring, letters pop in per letter (0 -> 1.2 -> 1) next to the
+## crown mark, every hover/click juices (wiggle + slab press), light bars
+## sweep the panels and pixel sparkles drift so nothing is static for 3 s.
 
 const Protocol = preload("res://scripts/protocol.gd")
 const AppConfig = preload("res://scripts/app_config.gd")
 const UI = preload("res://scripts/ui/ui.gd")
+const TableBackground = preload("res://scripts/ui/table_background.gd")
+const Juice = preload("res://scripts/ui/juice.gd")
+const LOGO_MARK := preload("res://assets/logo_mark.png")
 
-var _name_edit: LineEdit
-var _room_name_edit: LineEdit
-var _public_check: CheckBox
-var _max_players: OptionButton
-var _code_edit: LineEdit
-var _room_list: ItemList
-var _rooms_empty: Label
-var _status: Label
-var _create_btn: Button
-var _join_btn: Button
+const LOGO_TEXT := "QUEENS"
+const LOGO_FONT_SIZE := 110
+const LOGO_BOB_PX := 6.0
+const LOGO_BOB_SPEED := 2.0       # rad/s (art direction: idle bob 2.0 ± 0.3)
+const LOGO_PHASE_STEP := 0.35
+const LOGO_HUE_PERIOD := 9.0      # s for one gold -> magenta -> gold cycle
+const ROW_LIFT_PX := 4.0
+const ENTRY_SLIDE_PX := 520.0
+const LETTER_POP_STAGGER := 0.07
+
+@onready var _body: MarginContainer = $Body
+@onready var _logo: HBoxContainer = $Body/Column/LogoBox/Logo
+@onready var _play_panel: PanelContainer = $Body/Column/Columns/PlaySlot/PlayPanel
+@onready var _rooms_panel: PanelContainer = $Body/Column/Columns/RoomsSlot/RoomsPanel
+@onready var _name_edit: LineEdit = $Body/Column/Columns/PlaySlot/PlayPanel/VBox/NameEdit
+@onready var _room_name_edit: LineEdit = $Body/Column/Columns/PlaySlot/PlayPanel/VBox/RoomNameEdit
+@onready var _public_check: CheckBox = $Body/Column/Columns/PlaySlot/PlayPanel/VBox/Options/PublicCheck
+@onready var _max_players: OptionButton = $Body/Column/Columns/PlaySlot/PlayPanel/VBox/Options/MaxPlayers
+@onready var _create_btn: Button = $Body/Column/Columns/PlaySlot/PlayPanel/VBox/CreateBtn
+@onready var _code_edit: LineEdit = $Body/Column/Columns/PlaySlot/PlayPanel/VBox/JoinRow/CodeEdit
+@onready var _join_btn: Button = $Body/Column/Columns/PlaySlot/PlayPanel/VBox/JoinRow/JoinBtn
+@onready var _refresh_btn: Button = $Body/Column/Columns/RoomsSlot/RoomsPanel/VBox/Header/RefreshBtn
+@onready var _rooms_box: VBoxContainer = $Body/Column/Columns/RoomsSlot/RoomsPanel/VBox/Scroll/Rooms
+@onready var _rooms_empty: Label = $Body/Column/Columns/RoomsSlot/RoomsPanel/VBox/Empty
+@onready var _rooms_hint: Label = $Body/Column/Columns/RoomsSlot/RoomsPanel/VBox/Hint
+@onready var _chip_box: HBoxContainer = $Body/Column/Footer/ChipBox
+@onready var _version: Label = $Body/Column/Footer/ChipBox/Version
+@onready var _status: JuicyLabel = $Body/Column/Footer/Status
+@onready var _quit_btn: Button = $Body/Column/Footer/QuitBtn
+
 var _busy := false
+var _conn_chip: PanelContainer
+var _chip_tween: Tween
+var _chip_state := ""
+var _logo_letters: Array[JuicyLabel] = []
+var _logo_pop: Array = []             # Juice.Spring per letter: scale 0 -> 1 pop-in
+var _logo_mark: TextureRect
+var _logo_time := 0.0
+var _rooms_signature := ""
+var _was_connected := false
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(UI.background())
-	_build()
+	var bg := TableBackground.create()
+	add_child(bg)
+	move_child(bg, 0)
+	_apply_palette(bg)
+	var sparkles := Juice.sparkles(self, [UI.COLOR_PINK, UI.COLOR_PURPLE])
+	move_child(sparkles, 1)
+	_style_panels()
+	_fit_to_slot(_play_panel, true)
+	_fit_to_slot(_rooms_panel, false)
+	_build_logo()
+	_build_controls()
+	_build_chip()
+
 	Network.state_changed.connect(func(_s: int) -> void: _refresh_status())
 	Network.connection_error.connect(func(_m: String) -> void: _refresh_status())
 	GameState.room_list_changed.connect(_fill_rooms)
@@ -29,93 +96,162 @@ func _ready() -> void:
 	GameState.server_error.connect(_on_server_error)
 	_fill_rooms()
 	_refresh_status()
-	# One request subscribes this connection: the server pushes every change
-	# of the public list from then on (PROTOCOL.md, list_rooms).
+	# One request subscribes this connection: the server pushes list changes.
 	_request_rooms()
+	_play_entry()
 
 
-func _build() -> void:
-	var col := UI.centered_column(self, 760)
+func _process(delta: float) -> void:
+	_logo_time += delta
+	if _logo_mark != null:
+		_logo_mark.position.y = sin(_logo_time * LOGO_BOB_SPEED - LOGO_PHASE_STEP) * LOGO_BOB_PX
+		_logo_mark.rotation = sin(_logo_time * 1.2) * 0.04
+	for i in _logo_letters.size():
+		var l := _logo_letters[i]
+		var phase := i * LOGO_PHASE_STEP
+		var sp: Juice.Spring = _logo_pop[i]
+		l.scale = Vector2.ONE * maxf(0.0, sp.step(delta))
+		l.position.y = sin(_logo_time * LOGO_BOB_SPEED + phase) * LOGO_BOB_PX
+		l.rotation = sin(_logo_time * 1.2 + phase) * 0.02
+		# Mostly gold, with a magenta sweep passing through the letters.
+		var k := pow(0.5 - 0.5 * cos(_logo_time * TAU / LOGO_HUE_PERIOD + phase * 0.6), 3.0)
+		l.add_theme_color_override("font_color", UI.COLOR_GOLD.lerp(UI.COLOR_MAGENTA, k))
 
-	var title := UI.label("QUEENS", 96, UI.COLOR_ACCENT)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(title)
 
-	# Name
-	var name_row := UI.hbox()
-	name_row.add_child(UI.label("Your name"))
-	_name_edit = LineEdit.new()
+# --- build -------------------------------------------------------------------------
+
+## Menu aurora: purple -> magenta -> pink, lightness cap raised (ART-DIRECTION §0).
+func _apply_palette(bg: Control) -> void:
+	bg.set_shader_param("col_a", UI.COLOR_AURORA_DARK.lerp(UI.COLOR_PURPLE, 0.35))
+	bg.set_shader_param("col_b", UI.COLOR_PURPLE)
+	bg.set_shader_param("col_c", UI.COLOR_PINK)
+	bg.set_shader_param("ink", UI.COLOR_AURORA_DARK)
+	bg.set_shader_param("weight_b", 0.95)
+	bg.set_shader_param("weight_c", 0.8)
+	bg.set_shader_param("max_lightness", 0.55)
+	bg.set_shader_param("speed", 0.11)
+
+
+## Panels nest dark-on-aurora: deep ground fill, a lighter purple rim.
+func _style_panels() -> void:
+	for panel in [_play_panel, _rooms_panel]:
+		var sb := UI.panel_style(Color(UI.COLOR_AURORA_DARK, 0.9), UI.COLOR_PURPLE.lightened(0.25), 3)
+		sb.shadow_color = Color(UI.COLOR_AURORA_DARK, 0.9)
+		panel.add_theme_stylebox_override("panel", sb)
+		Juice.light_sweep(panel, Color(UI.COLOR_PINK, 0.10))
+
+
+func _build_logo() -> void:
+	# Crown mark (assets/logo_mark.png, 64 px) at 2x, nearest, bobbing with the letters.
+	var mark_slot := Control.new()
+	mark_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mark_slot.custom_minimum_size = Vector2(128, 128)
+	_logo_mark = TextureRect.new()
+	_logo_mark.texture = LOGO_MARK
+	_logo_mark.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_logo_mark.stretch_mode = TextureRect.STRETCH_SCALE
+	_logo_mark.size = Vector2(128, 128)
+	_logo_mark.pivot_offset = Vector2(64, 64)
+	_logo_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mark_slot.add_child(_logo_mark)
+	_logo.add_child(mark_slot)
+	for i in LOGO_TEXT.length():
+		var slot := Control.new()
+		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var l := UI.juicy_label(LOGO_TEXT[i], LOGO_FONT_SIZE, UI.COLOR_GOLD)
+		l.theme_type_variation = &"HeadingLabel"
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slot.add_child(l)
+		_logo.add_child(slot)   # in the tree first, so the theme font sizes it
+		var sz := l.get_combined_minimum_size()
+		slot.custom_minimum_size = sz
+		l.size = sz
+		l.pivot_offset = sz / 2.0
+		_logo_letters.append(l)
+		_logo_pop.append(Juice.Spring.new(1.0, 260.0, 14.0))
+
+
+func _build_controls() -> void:
 	_name_edit.max_length = Protocol.MAX_PLAYER_NAME
-	_name_edit.placeholder_text = "Player"
 	_name_edit.text = Network.player_name
-	_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_name_edit.text_changed.connect(func(_t: String) -> void: _store_name())
-	name_row.add_child(_name_edit)
-	col.add_child(name_row)
-
-	col.add_child(HSeparator.new())
-
-	# Create
-	var room_row := UI.hbox()
-	room_row.add_child(UI.label("Room name"))
-	_room_name_edit = LineEdit.new()
 	_room_name_edit.max_length = Protocol.MAX_ROOM_NAME
-	_room_name_edit.placeholder_text = "My room"
-	_room_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	room_row.add_child(_room_name_edit)
-	col.add_child(room_row)
-
-	var create_row := UI.hbox()
-	_create_btn = UI.button("Create room", _on_create)
-	_create_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	create_row.add_child(_create_btn)
-	_public_check = CheckBox.new()
-	_public_check.text = "Public"
-	_public_check.button_pressed = true
-	create_row.add_child(_public_check)
-	create_row.add_child(UI.label("Players"))
-	_max_players = OptionButton.new()
 	for n in range(Protocol.MIN_PLAYERS, Protocol.MAX_PLAYERS + 1):
 		_max_players.add_item(str(n), n)
 	_max_players.select(_max_players.item_count - 1)
-	create_row.add_child(_max_players)
-	col.add_child(create_row)
-
-	# Join by code
-	var join_row := UI.hbox()
-	_code_edit = LineEdit.new()
-	_code_edit.placeholder_text = "Room code"
 	_code_edit.max_length = Protocol.ROOM_CODE_LENGTH + 4
-	_code_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_code_edit.text_submitted.connect(func(_t: String) -> void: _on_join_code())
-	join_row.add_child(_code_edit)
-	_join_btn = UI.button("Join", _on_join_code)
-	join_row.add_child(_join_btn)
-	col.add_child(join_row)
+	_wire_button(_create_btn, _on_create)
+	_wire_button(_join_btn, _on_join_code)
+	_wire_button(_refresh_btn, _on_refresh_pressed)
+	_wire_button(_quit_btn, func() -> void: get_tree().quit())
+	_version.text = _version_text()
 
-	col.add_child(HSeparator.new())
 
-	# Public rooms
-	var rooms_header := UI.hbox()
-	var rooms_title := UI.label("Public rooms")
-	rooms_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rooms_header.add_child(rooms_title)
-	rooms_header.add_child(UI.button("Refresh", _request_rooms, 24))
-	col.add_child(rooms_header)
-	_room_list = ItemList.new()
-	_room_list.custom_minimum_size = Vector2(0, 240)
-	_room_list.add_theme_font_size_override("font_size", 26)
-	_room_list.item_activated.connect(_on_room_activated)
-	col.add_child(_room_list)
-	_rooms_empty = UI.label("No public rooms yet. Create one!", 24, UI.COLOR_MUTED)
-	col.add_child(_rooms_empty)
-	var hint := UI.label("Double-click a room to join.", 20, UI.COLOR_MUTED)
-	col.add_child(hint)
+## The panels sit in plain Control slots (laid out by the HBox) and take the
+## slot's size by hand, so tweening their position never fights anchors.
+## With `hug` the slot is as tall as the panel's content (the Play panel);
+## otherwise the slot's height comes from the HBox (the rooms list fills).
+func _fit_to_slot(panel: Control, hug: bool) -> void:
+	var slot := panel.get_parent() as Control
+	var fit := func() -> void: panel.size = slot.size
+	slot.resized.connect(fit)
+	if hug:
+		var hug_fn := func() -> void:
+			slot.custom_minimum_size.y = panel.get_combined_minimum_size().y
+		panel.minimum_size_changed.connect(hug_fn)
+		hug_fn.call()
+	fit.call()
 
-	_status = UI.label("", 22, UI.COLOR_MUTED)
-	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(_status)
 
+## Scene-built buttons get the same juice as UI.button() ones.
+func _wire_button(b: Button, on_pressed: Callable) -> void:
+	b.pressed.connect(on_pressed)
+	b.pivot_offset = b.size / 2.0
+	b.resized.connect(func() -> void: b.pivot_offset = b.size / 2.0)
+	Effects.add_button_effects(b)
+	Juice.wire_button(b)
+
+
+func _build_chip() -> void:
+	_conn_chip = UI.chip("OFFLINE", UI.COLOR_RED, UI.FS_SMALL)
+	_chip_box.add_child(_conn_chip)
+	_chip_box.move_child(_conn_chip, 0)
+
+
+func _version_text() -> String:
+	var v := str(ProjectSettings.get_setting("application/config/version", ""))
+	return ("v" + v) if not v.is_empty() else "dev build"
+
+
+# --- entry animation -------------------------------------------------------------
+
+func _play_entry() -> void:
+	# Letters start at scale 0 and pop in one after another (0 -> ~1.2 -> 1 on
+	# an underdamped spring); the whole screen rises from below on a spring.
+	for i in _logo_letters.size():
+		var sp: Juice.Spring = _logo_pop[i]
+		sp.snap(0.0)
+	_logo_mark.scale = Vector2.ZERO
+	_body.modulate.a = 0.0
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	Juice.slide_in_from_below(_body, ENTRY_SLIDE_PX)
+	var mark_tw := _logo_mark.create_tween()
+	mark_tw.tween_interval(0.15)
+	mark_tw.tween_property(_logo_mark, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	for i in _logo_letters.size():
+		var sp: Juice.Spring = _logo_pop[i]
+		var tw := create_tween()
+		tw.tween_interval(0.25 + i * LETTER_POP_STAGGER)
+		tw.tween_callback(func() -> void:
+			sp.velocity = 14.0   # kick so it overshoots to ~1.2 before settling
+			sp.target = 1.0
+			AudioManager.play("card_pick", 0.0, 1.0 + i * 0.06))
+
+
+# --- behaviour (unchanged protocol calls) --------------------------------------------
 
 func _store_name() -> String:
 	var n := _name_edit.text.strip_edges()
@@ -139,17 +275,21 @@ func _on_create() -> void:
 func _on_join_code() -> void:
 	var code := _code_edit.text.strip_edges()
 	if code.is_empty():
-		_status.text = "Enter a room code first."
-		_status.add_theme_color_override("font_color", UI.COLOR_ERROR)
+		_set_status("Enter a room code first.", UI.COLOR_RED)
+		Effects.shake(_code_edit, 8.0, 0.3)
+		Effects.flash(_code_edit, UI.COLOR_RED, 0.25)
+		AudioManager.play("error")
 		return
 	_join(code)
 
 
-func _on_room_activated(index: int) -> void:
-	_join(str(_room_list.get_item_metadata(index)))
+func _on_refresh_pressed() -> void:
+	_request_rooms()
 
 
 func _join(code: String) -> void:
+	if _busy:
+		return
 	var n := _store_name()
 	_set_busy(true)
 	Network.send(Protocol.join_room(n, code))
@@ -161,27 +301,134 @@ func _request_rooms() -> void:
 
 
 func _fill_rooms() -> void:
-	_room_list.clear()
+	# Rebuild only when the listing changed, so hover/lift state survives polls.
+	var sig := JSON.stringify(GameState.rooms)
+	if sig == _rooms_signature:
+		return
+	_rooms_signature = sig
+	var had := _rooms_box.get_child_count()
+	for c in _rooms_box.get_children():
+		_rooms_box.remove_child(c)
+		c.queue_free()
+	var i := 0
 	for r in GameState.rooms:
 		if not (r is Dictionary):
 			continue
-		var code := Protocol.listed_code(r)
-		var count := Protocol.listed_players(r)
-		var max_p := Protocol.listed_max_players(r)
-		var in_game := Protocol.listed_in_game(r)
-		var label := "%s   [%s]   %d/%d players   %s" % [
-			Protocol.listed_name(r), code, count, max_p, "in game" if in_game else "waiting"]
-		var idx := _room_list.add_item(label)
-		_room_list.set_item_metadata(idx, code)
-		if count >= max_p or in_game:
-			_room_list.set_item_disabled(idx, true)
-	_rooms_empty.visible = _room_list.item_count == 0
+		var row := _make_room_row(r)
+		_rooms_box.add_child(row)
+		row.custom_minimum_size = Vector2(0, (row.get_child(0) as Control).get_combined_minimum_size().y)
+		if had == 0:
+			_pop_in(row, i * 0.05)
+		i += 1
+	var none := _rooms_box.get_child_count() == 0
+	_rooms_empty.visible = none
+	_rooms_hint.visible = not none
+	if had == 0 and not none:
+		AudioManager.play("card_slide")
+
+
+func _make_room_row(r: Dictionary) -> Control:
+	var code := Protocol.listed_code(r)
+	var count := Protocol.listed_players(r)
+	var max_p := Protocol.listed_max_players(r)
+	var in_game := Protocol.listed_in_game(r)
+	var full := count >= max_p
+	var joinable := not (full or in_game)
+
+	# Slot (laid out by the VBox) holding the panel we lift on hover.
+	var slot := Control.new()
+	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var panel := PanelContainer.new()
+	var sb := UI.panel_style(Color(UI.COLOR_PURPLE.darkened(0.6), 0.9), UI.COLOR_PURPLE.lightened(0.15), 2)
+	sb.shadow_color = Color(UI.COLOR_AURORA_DARK, 0.9)
+	sb.set_content_margin_all(12)
+	sb.content_margin_left = 18
+	sb.content_margin_right = 18
+	sb.shadow_offset = Vector2(0, 5)
+	panel.add_theme_stylebox_override("panel", sb)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if joinable else Control.CURSOR_ARROW
+	panel.set_meta("code", code)
+	panel.set_meta("joinable", joinable)
+	panel.tooltip_text = "Click to join %s" % code if joinable else ("Full" if full else "A game is running")
+	slot.add_child(panel)
+
+	var row := UI.hbox(14)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(row)
+	var name_label := UI.label(Protocol.listed_name(r), UI.FS_BODY, UI.COLOR_TEXT if joinable else UI.COLOR_MUTED)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(name_label)
+	row.add_child(UI.chip(code, UI.COLOR_CYAN if joinable else UI.COLOR_MUTED))
+	var players := UI.label("%d/%d" % [count, max_p], UI.FS_BODY, UI.COLOR_GOLD if joinable else UI.COLOR_MUTED)
+	players.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(players)
+	if in_game:
+		row.add_child(UI.chip("IN GAME", UI.COLOR_RED))
+	elif full:
+		row.add_child(UI.chip("FULL", UI.COLOR_MUTED))
+	else:
+		row.add_child(UI.chip("WAITING", UI.COLOR_GREEN))
+
+	if not joinable:
+		panel.modulate = Color(0.75, 0.75, 0.75)
+	else:
+		panel.mouse_entered.connect(func() -> void: _lift_row(panel, true))
+		panel.mouse_exited.connect(func() -> void: _lift_row(panel, false))
+	panel.gui_input.connect(func(ev: InputEvent) -> void: _on_row_input(panel, ev))
+	return slot
+
+
+func _lift_row(panel: Control, up: bool) -> void:
+	if not is_instance_valid(panel):
+		return
+	var tw := panel.create_tween().set_parallel(true)
+	tw.tween_property(panel, "position:y", -ROW_LIFT_PX if up else 0.0, 0.15) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(panel, "modulate", Color(1.18, 1.18, 1.18) if up else Color.WHITE, 0.12)
+	if up:
+		Juice.juice_up(panel, 0.03, 0.004, 0.35)
+		AudioManager.play("button_hover", 0.08)
+
+
+func _on_row_input(panel: Control, ev: InputEvent) -> void:
+	if not (ev is InputEventMouseButton):
+		return
+	var mb := ev as InputEventMouseButton
+	if mb.button_index != MOUSE_BUTTON_LEFT or not mb.pressed:
+		return
+	# Single click joins; a double click arrives as press + press(double_click)
+	# and the busy flag swallows the second one.
+	if not panel.get_meta("joinable", false):
+		Effects.shake(panel, 6.0, 0.25)
+		AudioManager.play("error")
+		return
+	Juice.juice_up(panel, 0.08, 0.01)
+	AudioManager.play("button_press")
+	_on_room_activated(str(panel.get_meta("code")))
+
+
+## Kept for callers of the old ItemList API: joins the room with that code.
+func _on_room_activated(code: String) -> void:
+	_join(code)
+
+
+func _pop_in(node: Control, delay: float) -> void:
+	node.modulate.a = 0.0
+	var tw := node.create_tween()
+	tw.tween_interval(delay)
+	tw.tween_property(node, "modulate:a", 1.0, 0.2)
 
 
 func _on_server_error(_code: String, text: String, _request_type: String) -> void:
 	_set_busy(false)
-	_status.text = text
-	_status.add_theme_color_override("font_color", UI.COLOR_ERROR)
+	_set_status(text, UI.COLOR_RED)
+	Effects.shake(_play_panel, 8.0, 0.3)
+	AudioManager.play("error")
 
 
 func _set_busy(b: bool) -> void:
@@ -189,20 +436,62 @@ func _set_busy(b: bool) -> void:
 	_refresh_status()
 
 
+func _set_status(text: String, color: Color) -> void:
+	_status.add_theme_color_override("font_color", color)
+	if _status.set_text_juicy(text):
+		Juice.juice_up(_status, 0.08, 0.01)
+
+
 func _refresh_status() -> void:
 	var connected: bool = Network.is_connected_to_server()
 	_create_btn.disabled = _busy or not connected
 	_join_btn.disabled = _busy or not connected
+	_refresh_btn.disabled = not connected
 	var color := UI.COLOR_MUTED
 	var text := ""
+	var chip_state := "offline"
 	if connected:
 		text = "Connected to %s" % Network.url
+		chip_state = "online"
 		if _busy:
 			text = "Waiting for the server…"
 	elif Network.connection_state == Network.State.CONNECTING or Network.connection_state == Network.State.CONNECTED:
 		text = "Connecting to %s…" % Network.url
+		chip_state = "connecting"
 	else:
-		color = UI.COLOR_ERROR
+		color = UI.COLOR_RED
 		text = "Not connected to %s. %s" % [Network.url, Network.last_error]
-	_status.text = text
-	_status.add_theme_color_override("font_color", color)
+	_set_status(text, color)
+	_set_chip(chip_state)
+	if connected and not _was_connected:
+		AudioManager.play("card_pick")
+	_was_connected = connected
+
+
+func _set_chip(state: String) -> void:
+	if state == _chip_state:
+		return
+	_chip_state = state
+	var text := "OFFLINE"
+	var color := UI.COLOR_RED
+	match state:
+		"online":
+			text = "ONLINE"
+			color = UI.COLOR_GREEN
+		"connecting":
+			text = "CONNECTING"
+			color = UI.COLOR_GOLD
+	var sb := _conn_chip.get_theme_stylebox("panel") as StyleBoxFlat
+	if sb != null:
+		sb.bg_color = color
+		sb.border_color = color.darkened(0.45)
+	(_conn_chip.get_node("Text") as Label).text = text
+	Juice.juice_up(_conn_chip, 0.35, 0.12)
+	if _chip_tween != null:
+		_chip_tween.kill()
+		_chip_tween = null
+	_conn_chip.modulate.a = 1.0
+	if state == "connecting":
+		_chip_tween = _conn_chip.create_tween().set_loops()
+		_chip_tween.tween_property(_conn_chip, "modulate:a", 0.45, 0.5).set_trans(Tween.TRANS_SINE)
+		_chip_tween.tween_property(_conn_chip, "modulate:a", 1.0, 0.5).set_trans(Tween.TRANS_SINE)

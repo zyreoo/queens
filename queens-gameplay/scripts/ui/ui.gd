@@ -22,6 +22,13 @@ const COLOR_RED := Color("#FF4B5C")
 const COLOR_CYAN := Color("#3BD6FF")
 const COLOR_MAGENTA := Color("#E05BFF")
 const COLOR_GREEN := Color("#5CF59B")
+# Vividness mandate (docs/ART-DIRECTION.md §0): per-screen background palettes.
+const COLOR_PURPLE := Color("#7B2FFF")
+const COLOR_PINK := Color("#FF2E97")
+const COLOR_TEAL := Color("#14E0C8")
+const COLOR_LIME := Color("#B4FF3C")
+const COLOR_ORANGE := Color("#FF8A1F")
+const COLOR_AURORA_DARK := Color("#15082E")
 
 # Legacy names used by the screens (kept, retuned to the palette).
 const COLOR_BG := COLOR_BG_DEEP

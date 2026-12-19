@@ -16,6 +16,9 @@ extends RefCounted
 ## Command-line values are read from both OS.get_cmdline_user_args() (after
 ## "--") and OS.get_cmdline_args().
 ##
+## Effects settings (CRT, motion, game speed, volume) live in the [fx]
+## section, via load_section / save_section (see scripts/effects.gd).
+##
 ## Usage: const AppConfig = preload("res://scripts/app_config.gd")
 
 const DEFAULT_SERVER_URL := "ws://localhost:8080"
@@ -80,6 +83,26 @@ static func player_name() -> String:
 static func save_player_name(player_name: String) -> void:
 	var cfg := _settings()
 	cfg.set_value("player", _name_key(), player_name)
+	var err := cfg.save(SETTINGS_PATH)
+	if err != OK:
+		push_warning("Could not save %s (error %d)" % [SETTINGS_PATH, err])
+
+
+## Values of `section` in user://settings.cfg, falling back to `defaults`
+## (keys not in `defaults` are ignored; types follow the defaults).
+static func load_section(section: String, defaults: Dictionary) -> Dictionary:
+	var cfg := _settings()
+	var out := {}
+	for k in defaults:
+		out[k] = cfg.get_value(section, k, defaults[k])
+	return out
+
+
+## Writes every key of `values` into `section`, keeping the other sections.
+static func save_section(section: String, values: Dictionary) -> void:
+	var cfg := _settings()
+	for k in values:
+		cfg.set_value(section, k, values[k])
 	var err := cfg.save(SETTINGS_PATH)
 	if err != OK:
 		push_warning("Could not save %s (error %d)" % [SETTINGS_PATH, err])
