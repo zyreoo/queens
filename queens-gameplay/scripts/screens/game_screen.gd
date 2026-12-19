@@ -154,6 +154,13 @@ func _ready() -> void:
 
 	_banner = UI.banner(self, self)
 	_banner.rest_fraction = 0.29  # the band between the top plaque and the centre row
+	# The banner bar shares that band with the status line: fade the line out
+	# while a banner is up so the two never read through each other.
+	_banner.banner_started.connect(func(_t: String) -> void: _fade_status(0.0))
+	_banner.banner_finished.connect(func(_t: String) -> void:
+		# Deferred: the banner decides whether another one follows right after
+		# emitting, so is_busy() is only meaningful on the next idle frame.
+		_restore_status_if_idle.call_deferred())
 	Effects.wire_button(_queens_btn)
 	Effects.wire_button(_leave_btn)
 	Effects.wire_button(_discard_btn)
@@ -320,6 +327,7 @@ func _on_game_changed() -> void:
 	if not GameState.is_my_turn():
 		_queens_armed = false
 		_jack_pick = ""
+		_banner.drop_queued("YOUR TURN")  # a queued announcement for a turn that has passed
 	if Protocol.step(game) != Protocol.STEP_DECIDE:
 		_swap_pick = ""
 	if next.phase != Protocol.PHASE_SELECTING and not _selection.is_empty():
@@ -381,9 +389,16 @@ func _diff_and_animate(prev: Dictionary, next: Dictionary) -> void:
 	# Turn passed to me (phase playing, fresh step draw): banner -> pop the
 	# things I can click -> sound, sequenced so they read as one beat.
 	if next.phase == Protocol.PHASE_PLAYING and next.turn == me and prev.turn != me and next.step == Protocol.STEP_DRAW:
+		var turn_version: int = GameState.version
+		var still_my_turn := func() -> bool:
+			return GameState.is_my_turn() and Protocol.step(GameState.game) == Protocol.STEP_DRAW
 		var q := Effects.queue()
 		q.then(func() -> void:
-			_banner.show_banner("YOUR TURN", UI.COLOR_GOLD, 0.9)
+			# Announce only while it is still true: the banner queue may be busy
+			# with QUEENS! / KING and the turn can pass meanwhile.
+			if GameState.version != turn_version and not still_my_turn.call():
+				return
+			_banner.show_banner("YOUR TURN", UI.COLOR_GOLD, 0.9, 0.0, still_my_turn)
 			AudioManager.play("your_turn"))
 		q.add(0.18, func() -> void:
 			Effects.juice_up(_deck, 0.25, 0.06, 0.5)
@@ -633,6 +648,16 @@ func _queue_queens_called(by_other: bool, caller_name: String, caller_id: String
 				Effects.juice_up(seat, 0.2, 0.03, 0.5))
 	q.add(0.3, func() -> void:
 		Effects.confetti(_queens_btn.global_position + _queens_btn.size / 2.0, 30))
+
+
+func _restore_status_if_idle() -> void:
+	if not _banner.is_busy():
+		_fade_status(1.0)
+
+
+func _fade_status(alpha: float) -> void:
+	var tw: Tween = _status.create_tween()
+	tw.tween_property(_status, "modulate:a", alpha, 0.08)
 
 
 ## Floating value text after `delay` seconds (on the event queue).
