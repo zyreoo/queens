@@ -2,7 +2,8 @@
 
 Observations in words only, gathered from modding docs, community
 measurements and play; no Balatro asset is copied or embedded. The Queens
-deck (`tools/gen_deck.py`) borrows the *approach*, in the Queens palette.
+deck (`tools/gen_deck.py`) borrows the *approach*, in the semantic palette of the
+owner's canonical `docs/BALATRO-BRIEF.md` (section 1.3).
 
 ## Resolution and sheet layout
 
@@ -60,8 +61,8 @@ deck (`tools/gen_deck.py`) borrows the *approach*, in the Queens palette.
 | 71x95 cell, nearest scaling | 80x120 art px (the game's 2:3 card box), drawn at 2x = 160x240, nearest |
 | 1 px pad + dark outline + rounded alpha corners | 2 px `ink` outline, 5 px rounded alpha corners |
 | off-white stock with 1 px bevel | `#F3EFE4` paper, pure-white top/left highlight, `#D9D2C0` bottom/right shade |
-| one flat tone per suit, tinted blacks | one red (`#FF4B5C`) and one blue-black (`#1A2430`) |
+| one flat tone per suit, tinted blacks | brief palette: one red (`#FE5F55`) and one deep slate (`#1E2B2D`); every glyph and pip has a hard 1 art-px drop shadow in a darker paper shade, no blur |
 | big m6x11 rank over small pip, mirrored | same, glyph at 2x cell with a 2-cell fake-bold stroke |
 | multi-pip numbers | **one large centre pip**: Queens scores by rank, so the corner rank carries the value and the big pip keeps the suit readable at 60x90 |
-| framed bust courts | 20x31 art-px bust in a gold frame (magenta frame and gems on Queens, the game's namesake); crown / tiara / feathered cap |
-| coloured back with a motif | felt `#0F3A2E`, gold border, diagonal lattice, gold crown roundel; the same crown is `assets/logo_mark.png` |
+| framed bust courts | 20x31 art-px bust on a flat coloured slab with a darker 2 px base (blue `#009DFF` Jack, purple `#8867A5` Queen = "special", green `#4BC292` King); gold `#F3B958` crown / tiara / collar, pink gems and lips on the Queen |
+| coloured back with a motif | felt `#0F3A2E`, gold border, diagonal lattice, purple-and-gold crown slab; the same crown is `assets/logo_mark.png` |

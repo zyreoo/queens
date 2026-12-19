@@ -11,7 +11,7 @@ by an integer SCALE with nearest-neighbour, so every art pixel is a crisp
 SCALExSCALE block.  The default SCALE=2 gives 160x240 px, which is exactly the
 size the hand cards are drawn at in-game (card_lab / table), so they render 1:1.
 
-Style rules (see docs/CARD-ART-STUDY.md and docs/ART-DIRECTION.md):
+Style rules (docs/BALATRO-BRIEF.md is canonical; see docs/CARD-ART-STUDY.md):
   * 2-px ink outline, 5-px rounded corners (alpha outside the corner).
   * paper fill, 1-px lighter highlight on the inner top/left edge, 1-px shade
     on the inner bottom/right edge (the "stiff card stock" bevel).
@@ -20,7 +20,11 @@ Style rules (see docs/CARD-ART-STUDY.md and docs/ART-DIRECTION.md):
   * one large centre pip for A..10; a stylised bust for J/Q/K inside a framed
     panel (cap / tiara / crown), gold accents on all courts, magenta accents
     on Queens only.
-  * exactly one red and one near-black (blue-tinted) ink per suit colour.
+  * exactly one red and one near-black (slate) ink per suit colour, from the
+    brief's semantic palette; every glyph and pip carries a hard 1-art-px
+    drop shadow in a darker shade of the paper (no blur, no gradients).
+  * courts sit on a flat coloured "slab" (blue J, purple Q, green K) with a
+    darker base offset 2 art px down, like the UI panels.
 Requires Pillow.
 """
 from __future__ import annotations
@@ -41,19 +45,24 @@ SCALE = 2
 RADIUS = 5
 OUTLINE = 2
 
-# ---- palette (docs/ART-DIRECTION.md) ------------------------------------
+# ---- palette (docs/BALATRO-BRIEF.md 1.3 + docs/ART-DIRECTION.md) -----------
 PAPER = (0xF3, 0xEF, 0xE4, 255)
 PAPER_HI = (0xFF, 0xFF, 0xFF, 255)  # the one allowed pure white: specular edge
 PAPER_LO = (0xD9, 0xD2, 0xC0, 255)
+PAPER_SHADOW = (0xCF, 0xC7, 0xB3, 255)  # hard drop shadow of glyphs/pips on paper
 INK = (0x06, 0x10, 0x0F, 255)
-RED = (0xFF, 0x4B, 0x5C, 255)
-BLACK = (0x1A, 0x24, 0x30, 255)
-GOLD = (0xFF, 0xC5, 0x3D, 255)
-MAGENTA = (0xE0, 0x5B, 0xFF, 255)
+RED = (0xFE, 0x5F, 0x55, 255)       # brief: red
+BLACK = (0x1E, 0x2B, 0x2D, 255)     # brief: deep slate panel tone, never #000
+BLUE = (0x00, 0x9D, 0xFF, 255)      # brief: base value / primary
+GOLD = (0xF3, 0xB9, 0x58, 255)      # brief: gold / reward
+GREEN = (0x4B, 0xC2, 0x92, 255)     # brief: positive
+PURPLE = (0x88, 0x67, 0xA5, 255)    # brief: rare / special -> the Queen
+PINK = (0xFF, 0x2E, 0x97, 255)      # ART-DIRECTION extension: Queen gems/lips
 FELT = (0x0F, 0x3A, 0x2E, 255)
 FELT_LO = (0x0B, 0x2E, 0x24, 255)
 FELT_HI = (0x17, 0x48, 0x3A, 255)
 SKIN_SHADE = (0xC9, 0xC2, 0xAE, 255)
+COURT_SLAB = {"J": BLUE, "Q": PURPLE, "K": GREEN}
 CLEAR = (0, 0, 0, 0)
 
 SUITS = {
@@ -337,7 +346,7 @@ def bitmap_size(bitmap: str) -> tuple[int, int]:
 
 
 def blit_portrait(img: Image.Image, bitmap: str, x: int, y: int, suit_colour, scale: int):
-    key = {"K": INK, "P": PAPER, "D": SKIN_SHADE, "S": suit_colour, "G": GOLD, "M": MAGENTA}
+    key = {"K": INK, "P": PAPER, "D": SKIN_SHADE, "S": suit_colour, "G": GOLD, "M": PINK}
     r = rows(bitmap)
     px = img.load()
     for cy, ln in enumerate(r):
@@ -396,11 +405,12 @@ def corner_block(suit: str, rank: int) -> Image.Image:
     gw, gh = bitmap_size(g)
     pw, ph = bitmap_size(PIP_SMALL[suit])
     s = 2
-    w = max(gw, pw) * s
-    h = gh * s + 1 + ph * s
+    w = max(gw, pw) * s + 1
+    h = gh * s + 1 + ph * s + 1
     layer = Image.new("RGBA", (w, h), CLEAR)
-    blit_mask(layer, g, 0, 0, colour, scale=s)
-    blit_mask(layer, PIP_SMALL[suit], 0, gh * s + 1, colour, scale=s)
+    for (dx, dy, c) in ((1, 1, PAPER_SHADOW), (0, 0, colour)):
+        blit_mask(layer, g, dx, dy, c, scale=s)
+        blit_mask(layer, PIP_SMALL[suit], dx, gh * s + 1 + dy, c, scale=s)
     return layer
 
 
@@ -418,6 +428,7 @@ def draw_face(suit: str, rank: int) -> Image.Image:
         pw, ph = bitmap_size(PIP_BIG[suit])
         x = (BASE_W - pw * s) // 2
         y = (BASE_H - ph * s) // 2
+        blit_mask(img, PIP_BIG[suit], x + 1, y + 1, PAPER_SHADOW, scale=s)
         blit_mask(img, PIP_BIG[suit], x, y, colour, scale=s)
     else:
         key = RANK_TEXT[rank]
@@ -426,15 +437,17 @@ def draw_face(suit: str, rank: int) -> Image.Image:
         x = (BASE_W - pw * s) // 2
         y = (BASE_H - ph * s) // 2
         d = ImageDraw.Draw(img)
-        frame = MAGENTA if key == "Q" else GOLD
-        # framed panel behind the bust: ink line, gold/magenta inner line
-        d.rectangle((x - 3, y - 3, x + pw * s + 2, y + ph * s + 2), outline=INK)
-        d.rectangle((x - 2, y - 2, x + pw * s + 1, y + ph * s + 1), outline=frame)
-        d.rectangle((x - 1, y - 1, x + pw * s, y + ph * s), fill=PAPER)
+        slab = COURT_SLAB[key]
+        base = tuple(int(c * 0.55) for c in slab[:3]) + (255,)
+        x0, y0, x1, y1 = x - 3, y - 3, x + pw * s + 2, y + ph * s + 2
+        # "pressable slab": darker base 2 art px below, flat coloured top face
+        d.rectangle((x0, y0 + 2, x1, y1 + 2), fill=INK)
+        d.rectangle((x0 + 1, y0 + 3, x1 - 1, y1 + 1), fill=base)
+        d.rectangle((x0, y0, x1, y1), fill=INK)
+        d.rectangle((x0 + 1, y0 + 1, x1 - 1, y1 - 1), fill=slab)
         blit_portrait(img, PORTRAITS[key], x, y, colour, s)
-        # the bust is cut off by the bottom of the frame
-        d.rectangle((x - 3, y + ph * s + 1, x + pw * s + 2, y + ph * s + 2), outline=INK)
-        d.line((x - 2, y + ph * s + 1, x + pw * s + 1, y + ph * s + 1), fill=frame)
+        # the bust is cut off by the bottom edge of the slab
+        d.line((x0, y1, x1, y1), fill=INK)
     return img
 
 
@@ -463,10 +476,14 @@ def draw_back() -> Image.Image:
     ry0 = (BASE_H - ch * s) // 2 - 10
     rx1 = BASE_W - rx0 - 1
     ry1 = BASE_H - ry0 - 1
+    d.rounded_rectangle((rx0, ry0 + 2, rx1, ry1 + 2), radius=4, fill=INK)
+    d.rounded_rectangle((rx0 + 1, ry0 + 3, rx1 - 1, ry1 + 1), radius=3, fill=(0x8A, 0x69, 0x30, 255))
     d.rounded_rectangle((rx0, ry0, rx1, ry1), radius=4, fill=INK)
     d.rounded_rectangle((rx0 + 1, ry0 + 1, rx1 - 1, ry1 - 1), radius=3, fill=GOLD)
-    d.rounded_rectangle((rx0 + 2, ry0 + 2, rx1 - 2, ry1 - 2), radius=2, fill=FELT_LO)
-    blit_mask(img, CROWN, (BASE_W - cw * s) // 2, (BASE_H - ch * s) // 2, GOLD, outline=INK, scale=s)
+    d.rounded_rectangle((rx0 + 2, ry0 + 2, rx1 - 2, ry1 - 2), radius=2, fill=PURPLE)
+    cx, cy = (BASE_W - cw * s) // 2, (BASE_H - ch * s) // 2
+    blit_mask(img, CROWN, cx + 1, cy + 1, (0x5A, 0x44, 0x6E, 255), scale=s)
+    blit_mask(img, CROWN, cx, cy, GOLD, outline=INK, scale=s)
     return img
 
 
