@@ -92,6 +92,13 @@ theme_type_variation = &"ButtonGold"
 theme_override_font_sizes/font_size = 44
 text = "READY"
 
+[node name="InviteBtn" type="Button" parent="Body/Column/Buttons"]
+layout_mode = 2
+mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonCyan"
+theme_override_font_sizes/font_size = 33
+text = "INVITE FRIENDS"
+
 [node name="LeaveBtn" type="Button" parent="Body/Column/Buttons"]
 layout_mode = 2
 mouse_default_cursor_shape = 2
