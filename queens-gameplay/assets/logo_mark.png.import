@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://5khylipw5fxi"
-path="res://.godot/imported/card_back_3.png-505cc28ab2fa452f9e6ec0636fcfeaa5.ctex"
+uid="uid://bdqnvo4rvhkax"
+path="res://.godot/imported/logo_mark.png-b82083da0e585f9c87d9fbeb4e702c60.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/card_back_3.png"
-dest_files=["res://.godot/imported/card_back_3.png-505cc28ab2fa452f9e6ec0636fcfeaa5.ctex"]
+source_file="res://assets/logo_mark.png"
+dest_files=["res://.godot/imported/logo_mark.png-b82083da0e585f9c87d9fbeb4e702c60.ctex"]
 
 [params]
 
@@ -40,4 +40,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0
