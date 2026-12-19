@@ -24,6 +24,7 @@ var _overlay: Control
 var _players := 4
 var _me_wins := false
 var _abandoned := false
+var _reveal_done := false
 
 
 func _ready() -> void:
@@ -96,6 +97,9 @@ func _rebuild() -> void:
 	if _screen != null:
 		_screen.queue_free()
 	_screen = ResultScreen.instantiate()
+	_reveal_done = false
+	if _screen.has_signal("reveal_finished"):
+		_screen.reveal_finished.connect(func() -> void: _reveal_done = true)
 	add_child(_screen)
 	if _overlay != null:
 		move_child(_overlay, get_child_count() - 1)
@@ -136,7 +140,8 @@ func _shots(dir: String) -> void:
 	await get_tree().create_timer(5.0).timeout
 	Effects.save_screenshot("result_mid_" + tag)
 	if _screen.has_signal("reveal_finished"):
-		await _screen.reveal_finished
+		if not _reveal_done:
+			await _screen.reveal_finished
 		await get_tree().create_timer(1.0).timeout
 	else:
 		await get_tree().create_timer(8.0).timeout

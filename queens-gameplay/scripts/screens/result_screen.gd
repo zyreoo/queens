@@ -256,10 +256,10 @@ func _make_plaque(display_name: String, is_me: bool, is_winner: bool, hand: Arra
 	left.add_child(score_box)
 	var flame := ColorRect.new()
 	flame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	flame.offset_top = -26
-	flame.offset_left = -6
-	flame.offset_right = -30
-	flame.offset_bottom = 0
+	flame.offset_top = -8
+	flame.offset_left = -4
+	flame.offset_right = -56
+	flame.offset_bottom = 2
 	flame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var fm := ShaderMaterial.new()
 	fm.shader = FLAME_SHADER
