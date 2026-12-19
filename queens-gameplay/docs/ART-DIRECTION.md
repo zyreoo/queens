@@ -6,6 +6,47 @@ physical object that sways, tilts, pops and glows, and where every state
 change is over-communicated with motion. We borrow the *feel*, never the
 assets: no Balatro sprites, fonts, shader code or colour hexes.
 
+## 0. Vividness mandate (overrides anything quieter below)
+
+The owner's brief: **colourful, alive, animated, award-level ("awwwards")
+visual design.** Dark is the ground, not the mood. Every screen must look
+like it is lit from inside.
+
+- **Backgrounds are the show.** Each screen has its own full-screen animated
+  background with at least three saturated hues in motion, not a flat dark
+  wash: menu = electric purple → magenta → hot pink aurora with slow
+  drifting blobs; lobby = teal → cyan → lime waves; table = deep green felt
+  with gold/teal light rays sweeping and slow caustic ripples; result = gold
+  → orange → magenta burst radiating from the centre, confetti always
+  falling. Backgrounds never stand still; a noticeable change every 2 s.
+- **Lightness cap raised**: background mid-tones may reach 55% lightness in
+  highlights; the darkest 30% of the screen stays dark for contrast.
+- **Colour everywhere**: panel borders are animated gradients (hue cycling
+  slowly), buttons glow in their own colour on hover (outer glow 12 px),
+  every title has a two-colour gradient fill or a colour-cycling outline,
+  chips are saturated, score numbers are gold with a magenta rim.
+- **Always moving**: idle elements breathe, logos bob, light sweeps cross
+  panels every 4–6 s, particles drift in the background layer (slow
+  sparkles, 30–60 on screen), cards shimmer. Nothing on screen is static
+  for more than 3 s.
+- **Transitions are events**: screen changes use a full-screen colour wipe
+  (diagonal, 0.35 s, TRANS_BACK) in the next screen's hue, with the new
+  screen's elements staggering in.
+- **Keep the rules below** for motion timing, pixel font, readability
+  (text on ink shadow), and performance (60 fps on gl_compatibility): a
+  vivid screen that stutters is a failure.
+
+Palette extension for this mandate:
+
+| Token | Hex | Use |
+|---|---|---|
+| `purple` | `#7B2FFF` | menu aurora base |
+| `pink` | `#FF2E97` | menu aurora highlight, hover glows |
+| `teal` | `#14E0C8` | lobby waves, info glows |
+| `lime` | `#B4FF3C` | lobby highlight, ready state |
+| `orange` | `#FF8A1F` | result burst, positive punches |
+| `aurora_dark` | `#15082E` | menu ground |
+
 ## 1. What makes Balatro look like Balatro (study, from memory)
 
 - **Background is alive.** A slow, full-screen swirl of two or three dark hues
