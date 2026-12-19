@@ -196,7 +196,7 @@ func _set_busy(b: bool) -> void:
 
 
 func _refresh_status() -> void:
-	var connected := Network.is_connected_to_server()
+	var connected: bool = Network.is_connected_to_server()
 	_create_btn.disabled = _busy or not connected
 	_join_btn.disabled = _busy or not connected
 	var color := UI.COLOR_MUTED

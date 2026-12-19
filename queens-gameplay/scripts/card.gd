@@ -70,6 +70,9 @@ func _ready() -> void:
 
 
 func setup(card_size: Vector2) -> void:
+	# Clear card.tscn's minimum size first, or `size` is clamped to it.
+	custom_minimum_size = Vector2.ZERO
+	scale = Vector2.ONE
 	size = card_size
 	pivot_offset = card_size / 2.0
 

@@ -25,9 +25,9 @@ func _ready() -> void:
 
 
 ## cards: Array of {id, suit?, rank?} in hand order.
-func set_cards(cards: Array) -> void:
+func set_cards(card_list: Array) -> void:
 	var ids: Array = []
-	for c in cards:
+	for c in card_list:
 		if c is Dictionary:
 			ids.append(str(c.get("id", "")))
 	for id in _cards.keys():
@@ -35,7 +35,7 @@ func set_cards(cards: Array) -> void:
 			var gone = _cards[id]
 			_cards.erase(id)
 			gone.queue_free()
-	for c in cards:
+	for c in card_list:
 		if not (c is Dictionary):
 			continue
 		var id := str(c.get("id", ""))

@@ -167,11 +167,11 @@ static func _str(d: Dictionary, key: String) -> String:
 	return "" if v == null else str(v)
 
 
-static func _int(d: Dictionary, key: String, default: int = 0) -> int:
-	var v: Variant = d.get(key, default)
+static func _int(d: Dictionary, key: String, fallback: int = 0) -> int:
+	var v: Variant = d.get(key, fallback)
 	if v is int or v is float:
 		return int(v)
-	return default
+	return fallback
 
 
 static func _bool(d: Dictionary, key: String) -> bool:

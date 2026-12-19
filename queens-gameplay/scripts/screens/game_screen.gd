@@ -17,7 +17,7 @@ const LOCAL_CARD_SIZE := Vector2(120, 180)
 const CENTER_CARD_SIZE := Vector2(140, 210)
 const DROP_MARGIN := 60.0
 ## Re-render this long after showing a peeked face, so it turns back down.
-const PEEK_REFRESH_SECONDS := 3.6
+const PEEK_REFRESH_SECONDS := 4.1
 
 var _hand  # HandView, local player
 var _seats: Dictionary = {}  # player_id -> OpponentSeat
@@ -37,6 +37,7 @@ var _selection: Array = []
 var _selection_sent := false
 ## Card id we asked the server to play / reveal; greyed out until the next game_state.
 var _pending_id := ""
+var _pending_step := ""
 var _peek_timer: Timer
 
 
@@ -147,8 +148,16 @@ func _build() -> void:
 
 # --- rendering -------------------------------------------------------------------
 func _on_game_changed() -> void:
-	_pending_id = ""
 	var my_hand: Dictionary = GameState.hand_of(GameState.player_id)
+	# Keep the pending card greyed out until the server has handled our
+	# request: the card left the hand, the turn moved on or the step changed.
+	if not _pending_id.is_empty():
+		var still_in_hand := false
+		for c in Protocol.hand_cards(my_hand):
+			if c is Dictionary and Protocol.card_id(c) == _pending_id:
+				still_in_hand = true
+		if not still_in_hand or not GameState.is_my_turn() or Protocol.step(GameState.game) != _pending_step:
+			_pending_id = ""
 	if Protocol.hand_selection_done(my_hand) or GameState.phase() != Protocol.PHASE_SELECTING:
 		_selection.clear()
 		_selection_sent = false
@@ -242,7 +251,7 @@ func _render_center(game: Dictionary) -> void:
 	if _center_card.card_id != Protocol.card_id(c):
 		_center_card.set_card(c)
 		_center_card.scale = Vector2(1.15, 1.15)
-		var tw := _center_card.create_tween()
+		var tw: Tween = _center_card.create_tween()
 		tw.tween_property(_center_card, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK)
 
 
@@ -344,6 +353,7 @@ func _on_card_clicked(card: Control) -> void:
 		_refresh()
 	elif GameState.is_my_turn() and Protocol.step(game) == Protocol.STEP_KING_REVEAL:
 		_pending_id = id
+		_pending_step = Protocol.STEP_KING_REVEAL
 		Network.send(Protocol.king_reveal(id))
 		_refresh()
 
@@ -361,6 +371,7 @@ func _on_card_dropped(card: Control, global_pos: Vector2) -> void:
 	if not (GameState.is_my_turn() and Protocol.step(game) == Protocol.STEP_PLAY):
 		return
 	_pending_id = card.get("card_id")
+	_pending_step = Protocol.STEP_PLAY
 	Network.send(Protocol.play_card(_pending_id, _queens_armed))
 	_refresh()
 

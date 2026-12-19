@@ -74,7 +74,7 @@ func _render() -> void:
 		var id := Protocol.result_player_id(pr)
 		var row := UI.hbox(20)
 		var is_winner := winners.has(id)
-		var name_text := GameState.player_name(id) + (" (you)" if id == me else "")
+		var name_text: String = GameState.player_name(id) + (" (you)" if id == me else "")
 		var name_label := UI.label(name_text, 30, UI.COLOR_ACCENT if is_winner else UI.COLOR_TEXT)
 		name_label.custom_minimum_size = Vector2(260, 0)
 		row.add_child(name_label)

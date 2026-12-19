@@ -38,7 +38,7 @@ signal peek(msg: Dictionary)
 signal server_error(msg: Dictionary)
 signal pong(msg: Dictionary)
 
-const BACKOFF_SECONDS: Array[float] = [0.5, 1.0, 2.0, 4.0, 8.0, 15.0]
+const BACKOFF_SECONDS := [0.5, 1.0, 2.0, 4.0, 8.0, 15.0]
 const CONNECT_TIMEOUT_MSEC := 8000
 const MAX_QUEUE := 64
 

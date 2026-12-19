@@ -114,7 +114,10 @@ func peeked_face(card_id: String) -> Dictionary:
 
 # --- intents -----------------------------------------------------------------------
 func leave_room() -> void:
-	Network.send(Protocol.leave_room())
+	# Offline, the message would only reach the server after a reconnect
+	# without our token and fail with not_in_room; the seat expires anyway.
+	if Network.is_connected_to_server():
+		Network.send(Protocol.leave_room())
 	# Leaving cannot be refused; drop the room now so the UI does not hang if
 	# the server's `left` never arrives (e.g. the connection is down). The
 	# token is forgotten so we do not rejoin a room we chose to leave.

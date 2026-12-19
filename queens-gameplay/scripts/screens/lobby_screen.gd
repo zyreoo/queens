@@ -69,10 +69,10 @@ func _refresh() -> void:
 	var all_ready := true
 	for p in players:
 		var id := Protocol.player_id_of(p)
-		var ready := Protocol.player_ready(p)
-		all_ready = all_ready and ready
+		var is_ready := Protocol.player_ready(p)
+		all_ready = all_ready and is_ready
 		if id == GameState.player_id:
-			me_ready = ready
+			me_ready = is_ready
 		var row := UI.hbox()
 		var name_text := Protocol.player_name_of(p)
 		if id == GameState.player_id:
@@ -84,7 +84,7 @@ func _refresh() -> void:
 			row.add_child(UI.label("HOST", 24, UI.COLOR_ACCENT))
 		if not Protocol.player_connected(p):
 			row.add_child(UI.label("disconnected", 24, UI.COLOR_ERROR))
-		row.add_child(UI.label("READY" if ready else "not ready", 26, UI.COLOR_OK if ready else UI.COLOR_MUTED))
+		row.add_child(UI.label("READY" if is_ready else "not ready", 26, UI.COLOR_OK if is_ready else UI.COLOR_MUTED))
 		_players_box.add_child(row)
 
 	_ready_btn.text = "Not ready" if me_ready else "Ready"
