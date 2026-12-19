@@ -29,7 +29,6 @@ const Protocol = preload("res://scripts/protocol.gd")
 const AppConfig = preload("res://scripts/app_config.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 const TableBackground = preload("res://scripts/ui/table_background.gd")
-const Juice = preload("res://scripts/ui/juice.gd")
 const LOGO_MARK := preload("res://assets/logo_mark.png")
 
 const LOGO_TEXT := "QUEENS"
@@ -81,7 +80,7 @@ func _ready() -> void:
 	add_child(bg)
 	move_child(bg, 0)
 	bg.apply_preset("menu", 0.0)
-	var sparkles := Juice.sparkles(self, [UI.COLOR_PINK, UI.COLOR_PURPLE])
+	var sparkles := Effects.sparkles(self, [UI.COLOR_PINK, UI.COLOR_PURPLE])
 	move_child(sparkles, 1)
 	_style_panels()
 	_fit_to_slot(_play_panel, true)
@@ -132,7 +131,7 @@ func _style_panels() -> void:
 		var sb := UI.panel_style(Color(UI.COLOR_AURORA_DARK, 0.9), UI.COLOR_PURPLE.lightened(0.25), 3)
 		sb.shadow_color = Color(UI.COLOR_AURORA_DARK, 0.9)
 		panel.add_theme_stylebox_override("panel", sb)
-		Juice.light_sweep(panel, Color(UI.COLOR_PINK, 0.10))
+		Effects.light_sweep(panel, Color(UI.COLOR_PINK, 0.10))
 
 
 func _build_logo() -> void:
@@ -207,7 +206,7 @@ func _wire_button(b: Button, on_pressed: Callable) -> void:
 	b.pivot_offset = b.size / 2.0
 	b.resized.connect(func() -> void: b.pivot_offset = b.size / 2.0)
 	Effects.add_button_effects(b)
-	Juice.wire_button(b)
+	Effects.wire_button(b)
 
 
 func _build_chip() -> void:
@@ -235,10 +234,7 @@ func _play_entry() -> void:
 	if not is_inside_tree():
 		return
 	# Whole screen rises from below on a spring (brief §7), after the first layout.
-	var rest := _body.position
-	_body.position = rest + Vector2(0, ENTRY_SLIDE_PX)
-	Effects.spring_follow(_body, rest, 220.0, 20.0)
-	_body.create_tween().tween_property(_body, "modulate:a", 1.0, 0.2)
+	Effects.slide_in_from_below(_body, ENTRY_SLIDE_PX)
 	var mark_tw := _logo_mark.create_tween()
 	mark_tw.tween_interval(0.15)
 	mark_tw.tween_property(_logo_mark, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)

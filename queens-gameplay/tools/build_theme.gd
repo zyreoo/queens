@@ -16,9 +16,6 @@ const GREEN := Color("#5CF59B")
 const FELT := Color("#12332B")
 const INK := Color("#06100F")
 const BG_DEEP := Color("#0B1A20")
-const AURORA_DARK := Color("#15082E")
-const PURPLE := Color("#7B2FFF")
-const PINK := Color("#FF2E97")
 
 const FONT_SIZE := 33
 const LIP := 5          # hard bottom shadow of buttons, px
@@ -29,6 +26,9 @@ const SHADOW := 3       # ink drop shadow on labels, px
 var FELT_LIGHT := FELT.lightened(0.28)   # 2px panel borders
 var FELT_DARK := FELT.darkened(0.45)     # field backgrounds
 var GHOST_FACE := Color("#1E5446")
+# Dark aurora variants for fields sitting on the purple menu panel.
+const AURORA_DARK := Color("#15082E")
+const PURPLE := Color("#7B2FFF")
 
 
 func _init() -> void:
@@ -45,6 +45,7 @@ func _init() -> void:
 	_check(t)
 	_popup(t)
 	_scroll(t)
+	_dark_variants(t)
 
 	var err := ResourceSaver.save(t, OUT_PATH)
 	print("build_theme: saved %s (err %d)" % [OUT_PATH, err])
@@ -177,11 +178,6 @@ func _buttons(t: Theme) -> void:
 		"...#...",
 	], {"#": TEXT}, 3)
 	t.set_icon("arrow", "OptionButton", arrow)
-	t.set_type_variation("OptionButtonDark", "OptionButton")
-	_button_type(t, "OptionButtonDark", AURORA_DARK.lightened(0.12), AURORA_DARK, TEXT, PURPLE.darkened(0.3))
-	t.set_icon("arrow", "OptionButtonDark", arrow)
-	t.set_constant("arrow_margin", "OptionButtonDark", 14)
-	t.set_constant("modulate_arrow", "OptionButtonDark", 0)
 	t.set_constant("arrow_margin", "OptionButton", 14)
 	t.set_constant("modulate_arrow", "OptionButton", 0)
 
@@ -193,8 +189,15 @@ func _buttons(t: Theme) -> void:
 
 
 func _fields(t: Theme) -> void:
-	var normal := _flat(FELT_DARK, 8)
-	normal.border_color = FELT_LIGHT
+	_field_types(t, ["LineEdit", "TextEdit"], FELT_DARK, FELT_LIGHT)
+	t.set_color("clear_button_color", "LineEdit", MUTED)
+	t.set_color("clear_button_color_pressed", "LineEdit", GOLD)
+
+
+## Text field styles for `types` with the given fill and border colours.
+func _field_types(t: Theme, types: Array, fill: Color, border: Color) -> void:
+	var normal := _flat(fill, 8)
+	normal.border_color = border
 	normal.set_border_width_all(2)
 	normal.content_margin_left = 14
 	normal.content_margin_right = 14
@@ -208,9 +211,9 @@ func _fields(t: Theme) -> void:
 	focus.border_color = GOLD
 	focus.set_border_width_all(2)
 	var ro := normal.duplicate() as StyleBoxFlat
-	ro.bg_color = Color(FELT_DARK, 0.6)
-	ro.border_color = Color(FELT_LIGHT, 0.5)
-	for type in ["LineEdit", "TextEdit"]:
+	ro.bg_color = Color(fill, 0.6)
+	ro.border_color = Color(border, 0.5)
+	for type in types:
 		t.set_stylebox("normal", type, normal)
 		t.set_stylebox("focus", type, focus)
 		t.set_stylebox("read_only", type, ro)
@@ -223,17 +226,6 @@ func _fields(t: Theme) -> void:
 		t.set_color("font_outline_color", type, INK)
 		t.set_constant("outline_size", type, 0)
 		t.set_constant("caret_width", type, 3)
-	t.set_color("clear_button_color", "LineEdit", MUTED)
-	t.set_color("clear_button_color_pressed", "LineEdit", GOLD)
-	# Dark aurora variant for fields on the purple menu.
-	t.set_type_variation("LineEditDark", "LineEdit")
-	var dark := normal.duplicate() as StyleBoxFlat
-	dark.bg_color = AURORA_DARK
-	dark.border_color = Color(PURPLE, 0.45)
-	var dark_focus := focus.duplicate() as StyleBoxFlat
-	dark_focus.border_color = PINK
-	t.set_stylebox("normal", "LineEditDark", dark)
-	t.set_stylebox("focus", "LineEditDark", dark_focus)
 
 
 func _panel_box() -> StyleBoxFlat:
@@ -308,7 +300,12 @@ func _lists(t: Theme) -> void:
 
 
 func _check(t: Theme) -> void:
-	var box_pal := {"B": FELT_LIGHT, "i": FELT_DARK}
+	_check_type(t, ["CheckBox", "CheckButton"], "CheckBox", FELT_LIGHT, FELT_DARK)
+
+
+## Checkbox styles + icons for `types`; icons go on `icon_type`.
+func _check_type(t: Theme, types: Array, icon_type: String, box_border: Color, box_fill: Color) -> void:
+	var box_pal := {"B": box_border, "i": box_fill}
 	var on_pal := {"B": GOLD.darkened(0.45), "G": GOLD, "K": INK}
 	var off := _icon([
 		"BBBBBBBB",
@@ -333,8 +330,8 @@ func _check(t: Theme) -> void:
 	var off_dis := _icon([
 		"BBBBBBBB", "B......B", "B......B", "B......B",
 		"B......B", "B......B", "B......B", "BBBBBBBB",
-	], {"B": Color(FELT_LIGHT, 0.5)}, 3)
-	for type in ["CheckBox", "CheckButton"]:
+	], {"B": Color(box_border, 0.5)}, 3)
+	for type in types:
 		for s in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
 			t.set_stylebox(s, type, _empty(4, 4))
 		t.set_color("font_color", type, TEXT)
@@ -347,13 +344,13 @@ func _check(t: Theme) -> void:
 		t.set_constant("outline_size", type, OUTLINE)
 		t.set_constant("h_separation", type, 10)
 	for n in ["checked", "radio_checked"]:
-		t.set_icon(n, "CheckBox", on)
+		t.set_icon(n, icon_type, on)
 	for n in ["unchecked", "radio_unchecked"]:
-		t.set_icon(n, "CheckBox", off)
+		t.set_icon(n, icon_type, off)
 	for n in ["checked_disabled", "radio_checked_disabled"]:
-		t.set_icon(n, "CheckBox", off_dis)
+		t.set_icon(n, icon_type, off_dis)
 	for n in ["unchecked_disabled", "radio_unchecked_disabled"]:
-		t.set_icon(n, "CheckBox", off_dis)
+		t.set_icon(n, icon_type, off_dis)
 
 
 func _popup(t: Theme) -> void:
@@ -397,3 +394,19 @@ func _scroll(t: Theme) -> void:
 		var grab_hi := _flat(GOLD.darkened(0.2), 6)
 		t.set_stylebox("grabber_highlight", type, grab_hi)
 		t.set_stylebox("grabber_pressed", type, _flat(GOLD, 6))
+
+
+## Dark aurora variants for the purple menu panel: fill #15082E, border #7B2FFF at 40%.
+## Use with theme_type_variation = "LineEditDark" / "OptionButtonDark" / "CheckBoxDark".
+func _dark_variants(t: Theme) -> void:
+	var border := Color(PURPLE, 0.4)
+	t.set_type_variation("LineEditDark", "LineEdit")
+	_field_types(t, ["LineEditDark"], AURORA_DARK, border)
+	t.set_type_variation("OptionButtonDark", "OptionButton")
+	_button_type(t, "OptionButtonDark", AURORA_DARK, border, TEXT, AURORA_DARK.lightened(0.10))
+	for sb_name in ["normal", "hover", "disabled"]:
+		var sb := t.get_stylebox(sb_name, "OptionButtonDark") as StyleBoxFlat
+		sb.set_border_width_all(2)
+		sb.border_width_bottom = LIP
+	t.set_type_variation("CheckBoxDark", "CheckBox")
+	_check_type(t, ["CheckBoxDark"], "CheckBoxDark", border, AURORA_DARK)

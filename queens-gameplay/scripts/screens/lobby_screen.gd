@@ -26,7 +26,6 @@ extends Control
 const Protocol = preload("res://scripts/protocol.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 const TableBackground = preload("res://scripts/ui/table_background.gd")
-const Juice = preload("res://scripts/ui/juice.gd")
 
 const BREATHE_PERIOD := 3.0
 const BREATHE_AMPLITUDE := 0.0075     # 1.0 <-> 1.015
@@ -62,7 +61,7 @@ func _ready() -> void:
 	add_child(bg)
 	move_child(bg, 0)
 	bg.apply_preset("lobby", 0.0)
-	var sparkles := Juice.sparkles(self, [UI.COLOR_TEAL, UI.COLOR_LIME])
+	var sparkles := Effects.sparkles(self, [UI.COLOR_TEAL, UI.COLOR_LIME])
 	move_child(sparkles, 1)
 	_build_code_chip()
 	_wire_button(_ready_btn, _toggle_ready)
@@ -77,10 +76,7 @@ func _ready() -> void:
 	_body.modulate.a = 0.0
 	await get_tree().process_frame
 	if is_inside_tree():
-		var rest := _body.position
-		_body.position = rest + Vector2(0, 520.0)
-		Effects.spring_follow(_body, rest, 220.0, 20.0)
-		_body.create_tween().tween_property(_body, "modulate:a", 1.0, 0.2)
+		Effects.slide_in_from_below(_body)
 
 
 func _process(delta: float) -> void:
@@ -104,7 +100,7 @@ func _wire_button(b: Button, on_pressed: Callable) -> void:
 	b.pivot_offset = b.size / 2.0
 	b.resized.connect(func() -> void: b.pivot_offset = b.size / 2.0)
 	Effects.add_button_effects(b)
-	Juice.wire_button(b)
+	Effects.wire_button(b)
 
 
 func _build_code_chip() -> void:
@@ -281,7 +277,7 @@ func _upsert_plaque(id: String, p: Dictionary, is_host: bool, index: int) -> voi
 			pop.target = 1.0
 			pop.impulse(14.0)   # overshoot to ~1.15, then settle (brief §2.7)
 			Effects.play_chain("card_pick", index))
-		Juice.light_sweep(node, Color(UI.COLOR_LIME, 0.08), randf_range(1.0, 5.0))
+		Effects.light_sweep(node, Color(UI.COLOR_LIME, 0.08), randf_range(1.0, 5.0))
 	_plaques_box.move_child(node, mini(index, _plaques_box.get_child_count() - 1))
 	var ready_changed := not is_new and bool(entry.get("ready", false)) != is_ready
 	entry["ready"] = is_ready
