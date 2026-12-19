@@ -17,8 +17,9 @@ extends Control
 ##     with confetti always falling; the screen itself slides in from below.
 ##   - Anyone impatient can skip: a click or Space ends the whole sequence
 ##     instantly and leaves the final state (no partial animation left over).
-##   - Every delay is divided by the game-speed setting (Effects.game_speed
-##     when Effects exposes it; 1x otherwise).
+##   - The whole reveal is one Effects.queue() (event_queue.gd): every beat is
+##     an event with a delay, delays are divided by the game-speed setting, and
+##     Skip is queue.skip_all(): each event runs its instant path, in order.
 ##
 ## Scores and winners come only from `game.result` (PROTOCOL.md): nothing is
 ## computed client-side. The "+N" per card is the printed value of that
@@ -66,9 +67,11 @@ var _skip_hint: Label
 var _plaques: Array = []            # [{panel, hand, counter, flame, cards, score, winner, style, done, phase}]
 var _revealing := false
 var _skipped := false
+var _q = null                     # the reveal EventQueue (Effects.queue())
+var _best_score := 0               # lowest score in the result (lowest wins)
+var _worst_score := 0
 var _layout_card_size := CARD_SIZE_FULL
 var _time := 0.0
-var _mood_i := 0
 var _title_abandoned := false
 
 
@@ -77,14 +80,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_bg = TableBackground.create()
 	add_child(_bg)
-	_bg.set_mood(C_GOLD, 1.0)
-	_bg.set("speed_scale", 1.6)
-	_bg.set_shader_param("vignette_strength", 0.35)
-	# Result burst palette (ART-DIRECTION §0): warm orange / magenta swirl under the moods.
-	_bg.set_shader_param("col_b", Color("#6A2E10"))
-	_bg.set_shader_param("col_c", Color("#4E1452"))
-	_bg.set_shader_param("weight_b", 1.0)
-	_bg.set_shader_param("weight_c", 0.9)
+	_bg.apply_preset("result", 0.0)   # magenta / orange / gold burst (ART-DIRECTION §0)
 
 	_slide = Control.new()
 	_slide.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -157,15 +153,6 @@ func _ready() -> void:
 	_reveal()
 
 
-## Delay scaled by the game-speed setting (1x when Effects has none yet).
-func _d(seconds: float) -> float:
-	var v: Variant = Effects.get("game_speed")
-	var speed := 1.0
-	if v is float or v is int:
-		speed = maxf(0.25, float(v))
-	return seconds / speed
-
-
 # --- build --------------------------------------------------------------------------
 
 func _build() -> void:
@@ -196,9 +183,14 @@ func _build() -> void:
 	else:
 		_reason.text = reason
 
+	var first := true
 	for pr in Protocol.result_players(res):
 		if not (pr is Dictionary):
 			continue
+		var sc := Protocol.result_score(pr)
+		_best_score = sc if first else mini(_best_score, sc)
+		_worst_score = sc if first else maxi(_worst_score, sc)
+		first = false
 		var id := Protocol.result_player_id(pr)
 		var is_winner := winners.has(id)
 		var entry := _make_plaque(GameState.player_name(id), id == me, is_winner, Protocol.result_hand(pr), Protocol.result_score(pr))
@@ -342,14 +334,6 @@ func _on_resized() -> void:
 # --- ambience: nothing is static for 3 s ------------------------------------------------
 
 func _start_ambience() -> void:
-	# Background mood cycles gold → orange → magenta every 2 s.
-	var mood_timer := Timer.new()
-	mood_timer.wait_time = 2.0
-	mood_timer.autostart = true
-	mood_timer.timeout.connect(func() -> void:
-		_mood_i = (_mood_i + 1) % MOODS.size()
-		_bg.set_mood(MOODS[_mood_i], 1.0))
-	add_child(mood_timer)
 	# Confetti always falling from above the top edge.
 	var confetti_timer := Timer.new()
 	confetti_timer.wait_time = 0.7
@@ -370,116 +354,144 @@ func _process(delta: float) -> void:
 		c = MOODS[i].lerp(MOODS[(i + 1) % 3], k - i)
 	for i in _letters.size():
 		var l: Label = _letters[i]
-		l.position.y = sin(_time * 3.0 + i * 0.6) * 2.0
+		l.position.y = sin(_time * 3.0 + i * 0.6) * 2.0 * Effects.motion_scale
 		l.add_theme_color_override("font_color", c)
 	# Revealed plaques breathe.
 	for e in _plaques:
 		if e["done"]:
 			var p: Control = e["panel"]
-			p.scale = Vector2.ONE * (1.0 + 0.006 * sin(_time * 1.3 + e["phase"]))
+			p.scale = Vector2.ONE * (1.0 + 0.006 * Effects.motion_scale * sin(_time * 1.3 + e["phase"]))
 
 
-# --- reveal ---------------------------------------------------------------------------
+# --- reveal: one event queue -----------------------------------------------------------
 
+## Builds the whole scoring sequence as events on an Effects.queue(). Every
+## callable animates normally, or (after skip) jumps to its final state, so
+## `skip_all()` leaves exactly the end state with nothing half-way.
 func _reveal() -> void:
 	_revealing = true
 	_skipped = false
 	await get_tree().process_frame
 	if _skipped or not is_inside_tree():
 		return
-	# The whole screen slides in from below on a spring (brief §7).
-	var h := get_viewport_rect().size.y
-	_slide.position.y = h
-	var st := create_tween()
-	st.tween_property(_slide, "position:y", 0.0, _d(0.5)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	AudioManager.play("card_slide")
-	await st.finished
-	if _skipped:
-		return
-	# Letters pop in one by one: 0 → 1.2 → 1, with a rising flick.
-	for i in _letters.size():
-		var l: Label = _letters[i]
-		l.pivot_offset = l.size / 2.0
-		var lt := l.create_tween()
-		lt.tween_property(l, "scale", Vector2.ONE * 1.2, _d(0.12)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		lt.tween_property(l, "scale", Vector2.ONE, _d(0.08))
-		if l.text != " ":
-			AudioManager.play("card_flip", 0.02, 0.8 * pow(SEMITONE, i))
-		await get_tree().create_timer(_d(LETTER_GAP)).timeout
-		if _skipped:
-			return
-	Effects.screen_shake(_slide, 6.0, 0.3)
-	AudioManager.play("card_drop")
-	var rt := create_tween()
-	rt.tween_property(_reason, "modulate:a", 1.0, _d(0.25))
-	await get_tree().create_timer(_d(0.3)).timeout
-	if _skipped:
-		return
+	var q := Effects.queue()
+	_q = q
+	q.finished.connect(_on_reveal_done, CONNECT_ONE_SHOT)
 
-	for i in _plaques.size():
-		await _reveal_plaque(_plaques[i])
+	# The whole screen slides in from below on a spring (brief §7).
+	q.then(func() -> void:
 		if _skipped:
 			return
-		if i < _plaques.size() - 1:
-			await get_tree().create_timer(_d(PLAQUE_GAP)).timeout
-			if _skipped:
-				return
+		Effects.slide_in_from_below(_slide, get_viewport_rect().size.y)
+		AudioManager.play("card_slide"))
+	q.add_wait(0.45)
+
+	# Letters pop in one by one: 0 → 1.2 → 1, each a semitone higher.
+	for i in _letters.size():
+		q.add(LETTER_GAP, _pop_letter.bind(i))
+	q.then(func() -> void:
+		if _skipped:
+			return
+		Effects.screen_shake(self, 6.0, 0.3)
+		AudioManager.play("card_drop")
+		create_tween().tween_property(_reason, "modulate:a", 1.0, Effects.scaled(0.25)))
+	q.add_wait(0.3)
+
+	for p in _plaques.size():
+		var e: Dictionary = _plaques[p]
+		# Spring in from the left; the backs land during the slide.
+		q.then(_enter_plaque.bind(e))
+		q.add_wait(SLIDE_IN)
+		# Scoring sequence per card: flip + flick (pitch rising) → "+N" + juice.
+		var n: int = e["hand"].cards().size()
+		for i in n:
+			q.add(0.0 if i == 0 else FLIP_GAP - 0.1, _flip_card.bind(e, i))
+			q.add(0.1, _score_card.bind(e, i))
+		# The score box rolls up to the server's score, then the plaque settles.
+		q.add(FLIP_GAP - 0.1, _count_score.bind(e))
+		q.add_wait(COUNT_TIME + 0.1)
+		q.then(func() -> void: _finish_plaque(e, not _skipped))
+		if p < _plaques.size() - 1:
+			q.add_wait(PLAQUE_GAP)
+
+
+func _on_reveal_done() -> void:
 	_revealing = false
+	_q = null
 	_show_buttons()
 	reveal_finished.emit()
 
 
-func _reveal_plaque(e: Dictionary) -> void:
+func _pop_letter(i: int) -> void:
+	var l: Label = _letters[i]
+	if _skipped:
+		l.scale = Vector2.ONE
+		return
+	l.pivot_offset = l.size / 2.0
+	var lt := l.create_tween()
+	lt.tween_property(l, "scale", Vector2.ONE * 1.2, Effects.scaled(0.12)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	lt.tween_property(l, "scale", Vector2.ONE, Effects.scaled(0.08))
+	if l.text != " ":
+		Effects.play_chain("card_flip", i)
+
+
+func _enter_plaque(e: Dictionary) -> void:
 	var panel: PanelContainer = e["panel"]
 	var hv = e["hand"]
-	var counter = e["counter"]
-	# Spring in from the left with overshoot; deal the backs during the slide.
+	panel.modulate.a = 1.0
+	var cards: Array = hv.cards()
+	if _skipped:
+		for c in cards:
+			c.modulate.a = 1.0
+		return
 	panel.pivot_offset = panel.size / 2.0
 	var home := panel.position
 	panel.position = home + Vector2(-260.0, 0.0)
-	panel.modulate.a = 1.0
 	AudioManager.play("card_slide")
-	var tw := create_tween()
-	tw.tween_property(panel, "position", home, _d(SLIDE_IN)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	var cards: Array = hv.cards()
+	var tw := panel.create_tween()
+	e["tween"] = tw
+	tw.tween_property(panel, "position", home, Effects.scaled(SLIDE_IN)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	for i in cards.size():
 		var c = cards[i]
 		tw.parallel().tween_callback(func() -> void:
 			c.modulate.a = 1.0
 			c.play_land()
-			AudioManager.play("card_pick", 0.08)).set_delay(_d(0.1 + 0.05 * i))
-	await tw.finished
-	if _skipped:
-		return
-	# Scoring sequence per card: flip → juice → "+N" in the semantic colour →
-	# flick with the pitch one semitone higher each step.
+			AudioManager.play("card_pick", 0.08)).set_delay(Effects.scaled(0.1 + 0.05 * i))
+	tw.parallel().tween_callback(func() -> void: Effects.juice_up(panel, 0.12, 0.02, 0.3)).set_delay(Effects.scaled(SLIDE_IN * 0.6))
+
+
+func _flip_card(e: Dictionary, i: int) -> void:
+	var cards: Array = e["hand"].cards()
 	var faces: Array = e["cards"]
-	for i in cards.size():
-		if _skipped:
-			return
-		var face: Dictionary = faces[i] if faces[i] is Dictionary else {}
-		var card = cards[i]
-		card.set_card(face)
-		AudioManager.play("card_flip", 0.03, 0.9 * pow(SEMITONE, i))
-		await get_tree().create_timer(_d(0.1)).timeout
-		if _skipped:
-			return
-		card.play_land()
-		var rank := int(face.get("rank", 0))
-		var value := _card_value(rank)
-		var centre: Vector2 = card.get_global_rect().get_center()
-		Effects.float_text(centre + Vector2(0, -10), "+%d" % value, _value_color(rank), 40)
-		Effects.burst(centre, _value_color(rank), 8)
-		await get_tree().create_timer(_d(FLIP_GAP - 0.1)).timeout
+	var face: Dictionary = faces[i] if faces[i] is Dictionary else {}
+	cards[i].set_card(face)   # the card flips itself when its face changes
+	if not _skipped:
+		Effects.play_chain("card_flip", i)
+
+
+func _score_card(e: Dictionary, i: int) -> void:
 	if _skipped:
 		return
-	# The score box rolls up to the server's score (ticks accelerate under the ease).
+	var card = e["hand"].cards()[i]
+	var faces: Array = e["cards"]
+	var face: Dictionary = faces[i] if faces[i] is Dictionary else {}
+	var rank := int(face.get("rank", 0))
+	var value := _card_value(rank)
+	var centre: Vector2 = card.get_global_rect().get_center()
+	Effects.juice_up(card, 0.3, 0.1, 0.4)
+	Effects.float_text(centre + Vector2(0, -10), "+%d" % value, _value_color(rank), 40)
+	Effects.burst(centre, _value_color(rank), 8)
+
+
+func _count_score(e: Dictionary) -> void:
+	var counter = e["counter"]
 	counter.modulate.a = 1.0
-	counter.count_to(e["score"], _d(COUNT_TIME))
-	await counter.finished
 	if _skipped:
+		counter.set_immediate(e["score"])
 		return
-	_finish_plaque(e, true)
+	Effects.juice_up(counter, 0.3, 0.05, 0.4)
+	counter.count_to(e["score"], Effects.scaled(COUNT_TIME))
+	counter.finished.connect(func(_v: int) -> void: Effects.juice_up(counter, 0.4, 0.06, 0.4), CONNECT_ONE_SHOT)
 
 
 ## Printed value of a rank for the "+N" float (Q=0, J/K=10, A=1). Display only.
@@ -500,12 +512,15 @@ func _value_color(rank: int) -> Color:
 
 
 ## Final state of a plaque (also used by skip): glow and flame for winners.
-## Escalation by magnitude: the winner gets the big shake, flame, confetti and sting.
+## Escalation by magnitude (brief §3, Effects.escalation): the winner's shake,
+## confetti and burst grow with the margin over the worst score; a loser's
+## plaque rattles harder the further its score is above the best one.
 func _finish_plaque(e: Dictionary, animate: bool) -> void:
 	if e["done"]:
 		return
 	e["done"] = true
 	var panel: PanelContainer = e["panel"]
+	var score := int(e["score"])
 	if e["winner"]:
 		var style: StyleBoxFlat = e["style"]
 		style.border_color = C_GOLD
@@ -519,19 +534,23 @@ func _finish_plaque(e: Dictionary, animate: bool) -> void:
 		flame.visible = true
 		var fm: ShaderMaterial = flame.material
 		if animate:
+			# 0.3 for a tie with the worst score .. 1.0 for a 9x margin.
+			var k := Effects.escalation(float(_worst_score - score), float(maxi(score, 1)))
 			var ft := flame.create_tween()
-			ft.tween_method(func(v: float) -> void: fm.set_shader_parameter("intensity", v), 0.0, 1.0, _d(0.5))
-			Effects.punch_scale(panel, 1.08, 0.35)
-			Effects.screen_shake(_slide, 10.0, 0.4)
-			Effects.confetti(panel.get_global_rect().get_center(), 120)
-			Effects.burst(e["counter"].get_global_rect().get_center(), C_GOLD, 30)
+			ft.tween_method(func(v: float) -> void: fm.set_shader_parameter("intensity", v), 0.0, 1.0, Effects.scaled(0.5))
+			Effects.juice_up(panel, 0.35 + 0.25 * k, 0.04, 0.5)
+			Effects.screen_shake(self, 8.0 + 10.0 * k, 0.3 + 0.1 * k)
+			Effects.confetti(panel.get_global_rect().get_center(), int(80 + 100 * k))
+			Effects.burst(e["counter"].get_global_rect().get_center(), C_GOLD, int(20 + 30 * k))
 			AudioManager.play("win")
 			_bg.pulse(C_ORANGE)
 		else:
 			fm.set_shader_parameter("intensity", 1.0)
 		_pulse_border(e)
+		Effects.light_sweep(panel, Color(C_GOLD, 0.12), 1.5)
 	elif animate:
-		Effects.shake(panel, 3.0, 0.2)
+		var k := Effects.escalation(float(score), float(maxi(_best_score, 1)))
+		Effects.shake(panel, 2.0 + 5.0 * k, 0.2 + 0.1 * k)
 		AudioManager.play("card_drop", 0.05)
 
 
@@ -550,38 +569,31 @@ func _show_buttons() -> void:
 	_buttons.pivot_offset = _buttons.size / 2.0
 	_buttons.scale = Vector2.ONE * 0.8
 	var tw := create_tween().set_parallel(true)
-	tw.tween_property(_buttons, "modulate:a", 1.0, _d(0.2))
-	tw.tween_property(_buttons, "scale", Vector2.ONE, _d(0.3)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_buttons, "modulate:a", 1.0, Effects.scaled(0.2))
+	tw.tween_property(_buttons, "scale", Vector2.ONE, Effects.scaled(0.3)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	Effects.juice_up(_buttons, 0.15, 0.0, 0.4)
 
 
-## Jump to the final state: everything visible, no pending animation.
+## Jump to the final state: the remaining events run instantly, in order, on
+## their skip path; anything mid-flight is snapped to its resting place.
 func skip() -> void:
 	if not _revealing or _skipped:
 		return
 	_skipped = true
-	_revealing = false
+	Effects.spring_stop(_slide)
 	_slide.position = Vector2.ZERO
-	for l in _letters:
-		l.scale = Vector2.ONE
+	_slide.modulate.a = 1.0
 	_reason.modulate.a = 1.0
 	for e in _plaques:
-		var panel: PanelContainer = e["panel"]
-		panel.modulate.a = 1.0
-		panel.scale = Vector2.ONE
-		var hv = e["hand"]
-		var faces: Array = e["cards"]
-		var cards: Array = hv.cards()
-		for i in cards.size():
-			cards[i].modulate.a = 1.0
-			if faces[i] is Dictionary:
-				cards[i].set_card(faces[i])
-		var counter = e["counter"]
-		counter.modulate.a = 1.0
-		counter.set_immediate(e["score"])
-		_finish_plaque(e, false)
+		var tw: Variant = e.get("tween")
+		if tw is Tween and (tw as Tween).is_valid():
+			(tw as Tween).kill()
+		(e["panel"] as Control).scale = Vector2.ONE
+	if _q != null:
+		_q.skip_all()          # runs the rest instantly → finished → _on_reveal_done
+	else:
+		_on_reveal_done()
 	_plaques_box.queue_sort()   # snaps any mid-slide plaque back to its slot
-	_show_buttons()
-	reveal_finished.emit()
 
 
 func _unhandled_input(event: InputEvent) -> void:
