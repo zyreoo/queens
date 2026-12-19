@@ -162,7 +162,7 @@ func _ready() -> void:
 	_face.material = _face_mat
 	_foil_mat = ShaderMaterial.new()
 	_foil_mat.shader = FOIL_SHADER
-	_foil_mat.set_shader_parameter(U_INTENSITY, 0.35)
+	_foil_mat.set_shader_parameter(U_INTENSITY, 0.2)
 	_foil.material = _foil_mat
 	_shadow.self_modulate = Color(COLOR_INK, 0.5)
 	for i in GHOSTS:
