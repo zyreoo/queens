@@ -73,12 +73,14 @@ theme_type_variation = &"HeadingLabel"
 text = "PLAY"
 
 [node name="NameEdit" type="LineEdit" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox"]
+theme_type_variation = &"LineEditDark"
 layout_mode = 2
 placeholder_text = "Your name"
 max_length = 20
 caret_blink = true
 
 [node name="RoomNameEdit" type="LineEdit" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox"]
+theme_type_variation = &"LineEditDark"
 layout_mode = 2
 placeholder_text = "Room name (optional)"
 max_length = 32
@@ -99,6 +101,7 @@ layout_mode = 2
 text = "Players"
 
 [node name="MaxPlayers" type="OptionButton" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox/Options"]
+theme_type_variation = &"OptionButtonDark"
 layout_mode = 2
 
 [node name="CreateBtn" type="Button" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox"]
@@ -116,6 +119,7 @@ layout_mode = 2
 theme_override_constants/separation = 14
 
 [node name="CodeEdit" type="LineEdit" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox/JoinRow"]
+theme_type_variation = &"LineEditDark"
 layout_mode = 2
 size_flags_horizontal = 3
 placeholder_text = "Room code"

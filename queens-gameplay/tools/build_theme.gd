@@ -16,6 +16,9 @@ const GREEN := Color("#5CF59B")
 const FELT := Color("#12332B")
 const INK := Color("#06100F")
 const BG_DEEP := Color("#0B1A20")
+const AURORA_DARK := Color("#15082E")
+const PURPLE := Color("#7B2FFF")
+const PINK := Color("#FF2E97")
 
 const FONT_SIZE := 33
 const LIP := 5          # hard bottom shadow of buttons, px
@@ -174,6 +177,11 @@ func _buttons(t: Theme) -> void:
 		"...#...",
 	], {"#": TEXT}, 3)
 	t.set_icon("arrow", "OptionButton", arrow)
+	t.set_type_variation("OptionButtonDark", "OptionButton")
+	_button_type(t, "OptionButtonDark", AURORA_DARK.lightened(0.12), AURORA_DARK, TEXT, PURPLE.darkened(0.3))
+	t.set_icon("arrow", "OptionButtonDark", arrow)
+	t.set_constant("arrow_margin", "OptionButtonDark", 14)
+	t.set_constant("modulate_arrow", "OptionButtonDark", 0)
 	t.set_constant("arrow_margin", "OptionButton", 14)
 	t.set_constant("modulate_arrow", "OptionButton", 0)
 
@@ -217,6 +225,15 @@ func _fields(t: Theme) -> void:
 		t.set_constant("caret_width", type, 3)
 	t.set_color("clear_button_color", "LineEdit", MUTED)
 	t.set_color("clear_button_color_pressed", "LineEdit", GOLD)
+	# Dark aurora variant for fields on the purple menu.
+	t.set_type_variation("LineEditDark", "LineEdit")
+	var dark := normal.duplicate() as StyleBoxFlat
+	dark.bg_color = AURORA_DARK
+	dark.border_color = Color(PURPLE, 0.45)
+	var dark_focus := focus.duplicate() as StyleBoxFlat
+	dark_focus.border_color = PINK
+	t.set_stylebox("normal", "LineEditDark", dark)
+	t.set_stylebox("focus", "LineEditDark", dark_focus)
 
 
 func _panel_box() -> StyleBoxFlat:
