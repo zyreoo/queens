@@ -14,6 +14,12 @@ var spacing := 16.0
 var bob := false
 ## Where new cards fly in from (global position), e.g. the deck. Null = appear in place.
 var spawn_global: Variant = null
+## Balatro-style fan: the outermost cards rotate by up to this many degrees
+## (0 = flat row) and the row bends into an arc: edge cards sit `arc_px`
+## lower than the middle one. Rotation goes on the card root (the hit area),
+## which card.gd allows.
+var fan_degrees := 0.0
+var arc_px := 0.0
 
 var _cards: Dictionary = {}  # id -> card node
 var _order: Array = []
@@ -75,18 +81,47 @@ func count() -> int:
 	return _order.size()
 
 
-func _layout() -> void:
-	var n := _order.size()
-	if n == 0:
-		return
+## Re-size every card (e.g. compact layout) and lay the hand out again.
+func set_card_size(new_size: Vector2) -> void:
+	card_size = new_size
+	for id in _order:
+		_cards[id].setup(new_size)
+	_layout()
+
+
+## Global centre of the card `id`, or of the hand area when the id is unknown.
+func card_global_center(id: String) -> Vector2:
+	var node = _cards.get(id)
+	if node != null:
+		return node.global_position + card_size / 2.0
+	return global_position + size / 2.0
+
+
+## Global top-left where the i-th card (0-based) of a hand of n cards rests.
+func slot_global_position(i: int, n: int) -> Vector2:
+	return global_position + _slot_position(i, maxi(n, 1))
+
+
+func _slot_position(i: int, n: int) -> Vector2:
 	var step := card_size.x + spacing
 	var total := card_size.x + step * (n - 1)
 	if total > size.x and n > 1:
-		# Overlap the cards so the hand always fits.
 		step = maxf(card_size.x * 0.25, (size.x - card_size.x) / float(n - 1))
 		total = card_size.x + step * (n - 1)
 	var x0 := (size.x - total) / 2.0
 	var y := (size.y - card_size.y) / 2.0
+	var t := 0.0 if n <= 1 else (float(i) / float(n - 1)) * 2.0 - 1.0  # -1 .. 1
+	return Vector2(x0 + step * i, y + arc_px * t * t)
+
+
+func _layout() -> void:
+	var n := _order.size()
+	if n == 0:
+		return
 	for i in n:
 		var node = _cards[_order[i]]
-		node.home_position = Vector2(x0 + step * i, y)
+		# Cards overlap when the row would not fit (see _slot_position).
+		node.home_position = _slot_position(i, n)
+		var t := 0.0 if n <= 1 else (float(i) / float(n - 1)) * 2.0 - 1.0
+		node.pivot_offset = Vector2(card_size.x / 2.0, card_size.y)
+		node.rotation = deg_to_rad(fan_degrees * t)

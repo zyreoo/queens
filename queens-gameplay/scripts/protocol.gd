@@ -10,7 +10,7 @@ extends RefCounted
 ##
 ## Usage: const Protocol = preload("res://scripts/protocol.gd")
 
-const VERSION := 1
+const VERSION := 2  # bumped for the v2 server handshake; builders below are still v1 (see scripts/ui/table_intents.gd)
 
 # --- client -> server -------------------------------------------------------
 const C_LIST_ROOMS := "list_rooms"

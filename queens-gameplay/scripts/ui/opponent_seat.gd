@@ -1,59 +1,178 @@
 extends PanelContainer
-## An opponent around the table: name, card count, turn indicator, face-down hand.
+## An opponent's plaque around the table (ART-DIRECTION §6.2): felt panel with
+## a 2 px border, name, card-count chip, a face-down fan of their cards.
+## - their turn: cyan pulsing border and a "▶" chip;
+## - disconnected: the plaque dims and a red chip counts down `disconnected_until`;
+## - Jack target: red glow border, their cards become clickable (card_clicked).
+##
+## Usage: var seat := OpponentSeat.new(); add_child(seat)
+##        seat.update_seat(id, name, hand, info, is_turn, status_text)
+##        seat.set_target(true)            # red outline + clickable cards
+##        seat.hand_view.card_global_center(card_id)
 
 const Protocol = preload("res://scripts/protocol.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 const HandView = preload("res://scripts/ui/hand_view.gd")
 
-const SEAT_SIZE := Vector2(340, 200)
+signal card_clicked(seat: PanelContainer, card: Control)
+
+const SEAT_SIZE := Vector2(340, 196)
+const OPP_CARD_SIZE := Vector2(58, 87)
+const PULSE_SPEED := 4.2
 
 var player_id := ""
 var hand_view  # HandView
 
 var _name_label: Label
-var _info_label: Label
-var _style_idle: StyleBoxFlat
-var _style_turn: StyleBoxFlat
+var _count_chip: PanelContainer
+var _turn_chip: PanelContainer
+var _dc_chip: PanelContainer
+var _status_label: Label
+var _style: StyleBoxFlat
+var _is_turn := false
+var _is_target := false
+var _disconnected_until := 0.0
+var _time := 0.0
+var _dim := 1.0
+var _last_countdown := -1
 
 
 func _init() -> void:
 	custom_minimum_size = SEAT_SIZE
 	size = SEAT_SIZE
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_style_idle = UI.panel_style(Color(0, 0, 0, 0.35), Color(1, 1, 1, 0.15), 2)
-	_style_turn = UI.panel_style(Color(0.25, 0.2, 0.02, 0.6), UI.COLOR_ACCENT, 4)
-	add_theme_stylebox_override("panel", _style_idle)
+	_style = UI.panel_style(Color(UI.COLOR_FELT, 0.88), UI.COLOR_FELT_LIGHT, 2)
+	_style.set_content_margin_all(10)
+	_style.content_margin_top = 6
+	add_theme_stylebox_override("panel", _style)
 
-	var v := UI.vbox(4)
+	var v := UI.vbox(2)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(v)
-	_name_label = UI.label("", 28)
-	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(_name_label)
-	_info_label = UI.label("", 20, UI.COLOR_MUTED)
-	_info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(_info_label)
+
+	var row := UI.hbox(8)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(row)
+	_turn_chip = UI.chip("▶", UI.COLOR_CYAN, 22)
+	_turn_chip.visible = false
+	row.add_child(_turn_chip)
+	_name_label = UI.label("", 33)
+	_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	row.add_child(_name_label)
+	_count_chip = UI.chip("0", UI.COLOR_MUTED, 22)
+	row.add_child(_count_chip)
+	_dc_chip = UI.chip("", UI.COLOR_RED, 22)
+	_dc_chip.visible = false
+	row.add_child(_dc_chip)
+
+	_status_label = UI.label("", 22, UI.COLOR_MUTED)
+	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status_label.visible = false
+	v.add_child(_status_label)
+
 	hand_view = HandView.new()
-	hand_view.card_size = Vector2(60, 90)
+	hand_view.card_size = OPP_CARD_SIZE
 	hand_view.spacing = 6.0
-	hand_view.custom_minimum_size = Vector2(300, 100)
+	hand_view.fan_degrees = 4.0
+	hand_view.arc_px = 3.0
+	hand_view.custom_minimum_size = Vector2(300, 104)
 	hand_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	hand_view.card_clicked.connect(func(c: Control) -> void: card_clicked.emit(self, c))
 	v.add_child(hand_view)
 
 
-## hand: game.View hand entry; info: room player entry.
+## hand: game hand entry; info: room player entry.
 func update_seat(id: String, display_name: String, hand: Dictionary, info: Dictionary, is_turn: bool, status_text: String) -> void:
 	player_id = id
 	_name_label.text = display_name
 	var cards := Protocol.hand_cards(hand)
 	hand_view.set_cards(cards)
-	var parts := PackedStringArray(["%d cards" % cards.size()])
-	if not info.is_empty() and not Protocol.player_connected(info):
-		parts.append("disconnected")
-	if not status_text.is_empty():
-		parts.append(status_text)
-	_info_label.text = " · ".join(parts)
-	_info_label.add_theme_color_override("font_color",
-		UI.COLOR_ERROR if (not info.is_empty() and not Protocol.player_connected(info)) else UI.COLOR_MUTED)
-	add_theme_stylebox_override("panel", _style_turn if is_turn else _style_idle)
-	_name_label.add_theme_color_override("font_color", UI.COLOR_ACCENT if is_turn else UI.COLOR_TEXT)
+	_set_chip_text(_count_chip, "%d" % cards.size())
+	var connected := info.is_empty() or Protocol.player_connected(info)
+	var du: Variant = info.get("disconnected_until", 0.0)
+	_disconnected_until = 0.0 if (connected or not (du is float or du is int)) else float(du)
+	_dc_chip.visible = not connected
+	_status_label.text = status_text
+	_status_label.visible = not status_text.is_empty()
+	if is_turn != _is_turn:
+		_is_turn = is_turn
+		_turn_chip.visible = is_turn
+		if is_turn:
+			Effects.punch_scale(_turn_chip, 1.3, 0.3)
+	_name_label.add_theme_color_override("font_color", UI.COLOR_CYAN if is_turn else UI.COLOR_TEXT)
+	if _is_target:
+		set_target(true)  # new card nodes need the glow too
+	_update_countdown()
+	_apply_border()
+
+
+## Jack swap: outline the plaque red and make the cards clickable.
+func set_target(on: bool) -> void:
+	_is_target = on
+	for c in hand_view.cards():
+		c.set_interaction(false, on)
+		c.set_glow(Color(UI.COLOR_RED, 0.9) if on else Color(0, 0, 0, 0))
+	_apply_border()
+
+
+func is_target() -> bool:
+	return _is_target
+
+
+## Global centre of the hand (where a card given to this player flies).
+func hand_global_center() -> Vector2:
+	return hand_view.global_position + hand_view.size / 2.0
+
+
+func _process(delta: float) -> void:
+	_time += delta
+	var want := 0.45 if _dc_chip.visible else 1.0
+	_dim = move_toward(_dim, want, delta * 2.0)
+	modulate = Color(_dim, _dim, _dim, 1.0)
+	if _dc_chip.visible:
+		_update_countdown()
+	if _is_turn or _is_target:
+		_apply_border()
+
+
+func _update_countdown() -> void:
+	if not _dc_chip.visible:
+		return
+	var left := int(maxf(0.0, _disconnected_until - Time.get_unix_time_from_system()))
+	if left == _last_countdown:
+		return
+	_last_countdown = left
+	_set_chip_text(_dc_chip, "AWAY %d:%02d" % [left / 60, left % 60] if _disconnected_until > 0.0 else "AWAY", false)
+
+
+func _apply_border() -> void:
+	if _is_target:
+		var p := 0.5 + 0.5 * sin(_time * PULSE_SPEED * 1.3)
+		_style.border_color = Color(UI.COLOR_RED, 0.7 + 0.3 * p)
+		_style.set_border_width_all(4)
+		_style.shadow_color = Color(UI.COLOR_RED, 0.25 + 0.25 * p)
+		_style.shadow_size = 10
+		_style.shadow_offset = Vector2.ZERO
+	elif _is_turn:
+		var p := 0.5 + 0.5 * sin(_time * PULSE_SPEED)
+		_style.border_color = Color(UI.COLOR_CYAN, 0.6 + 0.4 * p)
+		_style.set_border_width_all(3)
+		_style.shadow_color = Color(UI.COLOR_CYAN, 0.2 + 0.25 * p)
+		_style.shadow_size = 8
+		_style.shadow_offset = Vector2.ZERO
+	else:
+		_style.border_color = UI.COLOR_FELT_LIGHT
+		_style.set_border_width_all(2)
+		_style.shadow_color = Color(UI.COLOR_INK, 0.8)
+		_style.shadow_size = 1
+		_style.shadow_offset = Vector2(0, 8)
+	queue_redraw()
+
+
+static func _set_chip_text(chip: PanelContainer, text: String, punch := true) -> void:
+	var l := chip.get_node_or_null("Text") as Label
+	if l != null and l.text != text:
+		l.text = text
+		if punch:
+			Effects.punch_scale(chip, 1.25, 0.25)
