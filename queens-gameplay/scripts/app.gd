@@ -1,0 +1,124 @@
+extends Control
+## Root of the client (scenes/main.tscn). Picks which screen to show from
+## GameState and hosts the overlays (connection dialog, toasts).
+##
+##   not in a room                                   -> Menu
+##   game selecting/playing                           -> Game
+##   game finished and its result not dismissed yet   -> Result
+##   otherwise (room.phase lobby, no game yet)        -> Lobby
+
+const Protocol = preload("res://scripts/protocol.gd")
+const UI = preload("res://scripts/ui/ui.gd")
+const ConnectionOverlay = preload("res://scripts/ui/connection_overlay.gd")
+
+const SCREENS := {
+	"menu": preload("res://scenes/screens/menu_screen.tscn"),
+	"lobby": preload("res://scenes/screens/lobby_screen.tscn"),
+	"game": preload("res://scenes/screens/game_screen.tscn"),
+	"result": preload("res://scenes/screens/result_screen.tscn"),
+}
+
+var _screen_host: Control
+var _current_name := ""
+var _current: Node = null
+var _toast: Label
+var _toast_tween: Tween
+
+
+func _ready() -> void:
+	theme = UI.make_theme()
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	_screen_host = Control.new()
+	_screen_host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_screen_host)
+
+	_toast = UI.label("", 28, UI.COLOR_TEXT)
+	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_toast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_toast.offset_left = -500
+	_toast.offset_right = 500
+	_toast.offset_top = 16
+	_toast.offset_bottom = 90
+	var toast_bg := UI.panel_style(Color(0.35, 0.05, 0.05, 0.9))
+	toast_bg.set_content_margin_all(10)
+	_toast.add_theme_stylebox_override("normal", toast_bg)
+	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast.visible = false
+	add_child(_toast)
+
+	add_child(ConnectionOverlay.new())
+
+	GameState.room_changed.connect(_route)
+	GameState.game_changed.connect(_route)
+	GameState.left_room.connect(_on_left_room)
+	GameState.server_error.connect(func(_code: String, text: String, _request_type: String) -> void: show_toast(text))
+	Network.connection_error.connect(_on_connection_error)
+
+	_route()
+	Network.connect_to_server()
+
+
+func _route() -> void:
+	var target := "menu"
+	if GameState.in_room():
+		var phase: String = GameState.phase()
+		if phase == Protocol.PHASE_SELECTING or phase == Protocol.PHASE_PLAYING:
+			target = "game"
+		elif phase == Protocol.PHASE_FINISHED and not GameState.result_acknowledged and _played_in_last_game():
+			target = "result"
+		else:
+			target = "lobby"
+	if target == _current_name:
+		return
+	if _current != null:
+		_current.queue_free()
+	_current_name = target
+	_current = SCREENS[target].instantiate()
+	_screen_host.add_child(_current)
+
+
+## A player who joined after the last game ended goes straight to the lobby.
+func _played_in_last_game() -> bool:
+	for pr in Protocol.result_players(Protocol.result(GameState.game)):
+		if pr is Dictionary and Protocol.result_player_id(pr) == GameState.player_id:
+			return true
+	return false
+
+
+func _on_left_room(reason: String) -> void:
+	match reason:
+		"", "left":
+			pass
+		"session_expired", "timeout":
+			show_toast("You were away too long and lost your seat.")
+		"room_closed":
+			show_toast("The room was closed after being idle.")
+		"replaced":
+			show_toast("You joined this room from another window.")
+		_:
+			show_toast("You left the room (%s)." % reason)
+
+
+func _on_connection_error(message: String) -> void:
+	# While disconnected the connection dialog shows the error; toast only otherwise.
+	if Network.is_connected_to_server():
+		show_toast(message)
+
+
+func show_toast(text: String) -> void:
+	_toast.text = text
+	_toast.visible = true
+	_toast.modulate.a = 1.0
+	if _toast_tween != null:
+		_toast_tween.kill()
+	_toast_tween = create_tween()
+	_toast_tween.tween_interval(4.0)
+	_toast_tween.tween_property(_toast, "modulate:a", 0.0, 0.6)
+	_toast_tween.tween_callback(func() -> void: _toast.visible = false)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		Network.disconnect_from_server()

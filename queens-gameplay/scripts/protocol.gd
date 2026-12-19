@@ -1,0 +1,479 @@
+extends RefCounted
+## Wire protocol between the Godot client and the Go server
+## (queens-server-go, PROTOCOL.md, protocol version 1).
+##
+## This is the ONLY file that knows message type names and field names on the
+## wire. Everything else uses these constants and helpers.
+##
+## The server rejects unknown fields, so builders send exactly the fields
+## PROTOCOL.md lists. JSON numbers arrive as floats: accessors convert with int().
+##
+## Usage: const Protocol = preload("res://scripts/protocol.gd")
+
+const VERSION := 1
+
+# --- client -> server -------------------------------------------------------
+const C_LIST_ROOMS := "list_rooms"
+const C_CREATE_ROOM := "create_room"
+const C_JOIN_ROOM := "join_room"
+const C_REJOIN := "rejoin"
+const C_LEAVE_ROOM := "leave_room"
+const C_SET_READY := "set_ready"
+const C_SELECT_INITIAL := "select_initial"
+const C_PLAY_CARD := "play_card"
+const C_KING_REVEAL := "king_reveal"
+const C_PING := "ping"
+
+# --- server -> client -------------------------------------------------------
+const S_HELLO := "hello"
+const S_ERROR := "error"
+const S_JOINED := "joined"
+const S_ROOM_LIST := "room_list"
+const S_LEFT := "left"
+const S_PEEK := "peek"
+const S_PONG := "pong"
+const S_STATE := "state"
+
+## Server message type -> Network signal name.
+const SIGNAL_FOR_TYPE := {
+	S_HELLO: "hello",
+	S_ERROR: "server_error",
+	S_JOINED: "joined",
+	S_ROOM_LIST: "room_list",
+	S_LEFT: "left",
+	S_PEEK: "peek",
+	S_PONG: "pong",
+	S_STATE: "state",
+}
+
+# --- values -----------------------------------------------------------------------
+const ROOM_LOBBY := "lobby"
+const ROOM_IN_GAME := "in_game"
+const PHASE_SELECTING := "selecting"
+const PHASE_PLAYING := "playing"
+const PHASE_FINISHED := "finished"
+const STEP_PLAY := "play"
+const STEP_KING_REVEAL := "king_reveal"
+const REASON_QUEENS := "queens"
+const REASON_DECK_EMPTY := "deck_empty"
+const REASON_ABANDONED := "abandoned"
+const PEEK_INITIAL := "initial"
+const PEEK_KING := "king"
+const ACTION_PLAY := "play"
+const ACTION_KING_REVEAL := "king_reveal"
+const EFFECT_NONE := "none"
+const EFFECT_KING := "king"
+const EFFECT_QUEEN := "queen"
+const LEFT_LEFT := "left"
+const LEFT_TIMEOUT := "timeout"
+const LEFT_ROOM_CLOSED := "room_closed"
+const LEFT_REPLACED := "replaced"
+
+const ERR_INVALID_SESSION_TOKEN := "invalid_session_token"
+const ERR_ALREADY_IN_ROOM := "already_in_room"
+
+const MIN_PLAYERS := 2
+const MAX_PLAYERS := 4
+const INITIAL_PEEKS := 2
+const MAX_PLAYER_NAME := 20
+const MAX_ROOM_NAME := 32
+const ROOM_CODE_LENGTH := 6
+
+## Player-facing text for stable error codes (PROTOCOL.md "Error codes").
+const ERROR_TEXT := {
+	"bad_message": "The server did not understand the client (bad message).",
+	"unknown_type": "The server does not know this request.",
+	"rate_limited": "Slow down: too many actions at once.",
+	"already_in_room": "You are already in a room.",
+	"not_in_room": "You are not in a room.",
+	"room_not_found": "No room with that code.",
+	"room_full": "That room is full.",
+	"game_in_progress": "A game is running in that room.",
+	"no_game": "No game is running.",
+	"invalid_player_name": "Pick a name of 1–20 characters.",
+	"name_taken": "Someone in that room already has this name.",
+	"invalid_room_name": "Pick a room name of 1–32 characters.",
+	"invalid_max_players": "A room holds 2 to 4 players.",
+	"invalid_room_code": "That is not a valid room code.",
+	"invalid_session_token": "Your previous session has expired.",
+	"too_many_rooms": "The server is full. Try again later.",
+	"wrong_phase": "You cannot do that right now.",
+	"not_your_turn": "It is not your turn.",
+	"wrong_step": "Finish your King reveal first.",
+	"card_not_in_hand": "That card is not in your hand.",
+	"invalid_selection": "Pick exactly 2 different cards.",
+	"already_selected": "You already picked your cards.",
+	"internal_error": "The server hit a bug. Please report it.",
+}
+
+
+# --- message builders (exact fields from PROTOCOL.md) -----------------------------
+static func list_rooms() -> Dictionary:
+	return {"type": C_LIST_ROOMS}
+
+
+static func create_room(player_name: String, room_name: String, is_public: bool, max_players: int) -> Dictionary:
+	return {"type": C_CREATE_ROOM, "player_name": player_name, "room_name": room_name,
+		"public": is_public, "max_players": max_players}
+
+
+static func join_room(player_name: String, code: String) -> Dictionary:
+	return {"type": C_JOIN_ROOM, "player_name": player_name, "code": code.strip_edges().to_upper()}
+
+
+static func rejoin(session_token: String) -> Dictionary:
+	return {"type": C_REJOIN, "session_token": session_token}
+
+
+static func leave_room() -> Dictionary:
+	return {"type": C_LEAVE_ROOM}
+
+
+static func set_ready(ready: bool) -> Dictionary:
+	return {"type": C_SET_READY, "ready": ready}
+
+
+static func select_initial(card_ids: Array) -> Dictionary:
+	return {"type": C_SELECT_INITIAL, "card_ids": card_ids}
+
+
+static func play_card(card_id: String, call_queens: bool) -> Dictionary:
+	var m := {"type": C_PLAY_CARD, "card_id": card_id}
+	if call_queens:
+		m["call_queens"] = true
+	return m
+
+
+static func king_reveal(card_id: String) -> Dictionary:
+	return {"type": C_KING_REVEAL, "card_id": card_id}
+
+
+static func ping() -> Dictionary:
+	return {"type": C_PING}
+
+
+# --- generic accessors --------------------------------------------------------------
+static func msg_type(msg: Dictionary) -> String:
+	return str(msg.get("type", ""))
+
+
+static func request_id(msg: Dictionary) -> String:
+	var r: Variant = msg.get("request_id", "")
+	return "" if r == null else str(r)
+
+
+static func _str(d: Dictionary, key: String) -> String:
+	var v: Variant = d.get(key, "")
+	return "" if v == null else str(v)
+
+
+static func _int(d: Dictionary, key: String, fallback: int = 0) -> int:
+	var v: Variant = d.get(key, fallback)
+	if v is int or v is float:
+		return int(v)
+	return fallback
+
+
+static func _bool(d: Dictionary, key: String) -> bool:
+	return d.get(key, false) == true
+
+
+static func _dict(d: Dictionary, key: String) -> Dictionary:
+	var v: Variant = d.get(key, null)
+	return v if v is Dictionary else {}
+
+
+static func _array(d: Dictionary, key: String) -> Array:
+	var v: Variant = d.get(key, null)
+	return v if v is Array else []
+
+
+# --- hello / joined / left / error / peek -------------------------------------------
+static func hello_protocol(msg: Dictionary) -> int:
+	return _int(msg, "protocol", -1)
+
+
+static func hello_server(msg: Dictionary) -> String:
+	return _str(msg, "server")
+
+
+static func joined_player_id(msg: Dictionary) -> String:
+	return _str(msg, "player_id")
+
+
+static func joined_token(msg: Dictionary) -> String:
+	return _str(msg, "session_token")
+
+
+static func joined_room_code(msg: Dictionary) -> String:
+	return _str(msg, "room_code")
+
+
+static func left_reason(msg: Dictionary) -> String:
+	return _str(msg, "reason")
+
+
+static func error_code(msg: Dictionary) -> String:
+	var c := _str(msg, "code")
+	return "error" if c.is_empty() else c
+
+
+static func error_message(msg: Dictionary) -> String:
+	return _str(msg, "message")
+
+
+## Text to show a player for an error message.
+static func error_text(msg: Dictionary) -> String:
+	var code := error_code(msg)
+	return str(ERROR_TEXT.get(code, error_message(msg) if not error_message(msg).is_empty() else code))
+
+
+static func peek_reason(msg: Dictionary) -> String:
+	return _str(msg, "reason")
+
+
+static func peek_cards(msg: Dictionary) -> Array:
+	return _array(msg, "cards")
+
+
+# --- room_list ------------------------------------------------------------------------
+static func rooms_of(msg: Dictionary) -> Array:
+	return _array(msg, "rooms")
+
+
+static func listed_code(entry: Dictionary) -> String:
+	return _str(entry, "code")
+
+
+static func listed_name(entry: Dictionary) -> String:
+	return _str(entry, "name")
+
+
+static func listed_players(entry: Dictionary) -> int:
+	return _int(entry, "players")
+
+
+static func listed_max_players(entry: Dictionary) -> int:
+	return _int(entry, "max_players", MAX_PLAYERS)
+
+
+static func listed_in_game(entry: Dictionary) -> bool:
+	return _bool(entry, "in_game")
+
+
+# --- state ------------------------------------------------------------------------------
+static func state_version(msg: Dictionary) -> int:
+	return _int(msg, "version", -1)
+
+
+static func state_player_id(msg: Dictionary) -> String:
+	return _str(msg, "player_id")
+
+
+static func state_room(msg: Dictionary) -> Dictionary:
+	return _dict(msg, "room")
+
+
+## game is null until the room's first game starts -> {}.
+static func state_game(msg: Dictionary) -> Dictionary:
+	return _dict(msg, "game")
+
+
+# --- room -------------------------------------------------------------------------------
+static func room_code(room: Dictionary) -> String:
+	return _str(room, "code")
+
+
+static func room_name(room: Dictionary) -> String:
+	return _str(room, "name")
+
+
+static func room_host(room: Dictionary) -> String:
+	return _str(room, "host_id")
+
+
+static func room_phase(room: Dictionary) -> String:
+	return _str(room, "phase")
+
+
+static func room_public(room: Dictionary) -> bool:
+	return _bool(room, "public")
+
+
+static func room_max_players(room: Dictionary) -> int:
+	return _int(room, "max_players", MAX_PLAYERS)
+
+
+static func room_games_played(room: Dictionary) -> int:
+	return _int(room, "games_played")
+
+
+static func room_players(room: Dictionary) -> Array:
+	return _array(room, "players")
+
+
+static func player_id_of(player: Dictionary) -> String:
+	return _str(player, "id")
+
+
+static func player_name_of(player: Dictionary) -> String:
+	return _str(player, "name")
+
+
+static func player_ready(player: Dictionary) -> bool:
+	return _bool(player, "ready")
+
+
+## A missing "connected" counts as connected.
+static func player_connected(player: Dictionary) -> bool:
+	return player.get("connected", true) == true
+
+
+static func player_is_host(player: Dictionary) -> bool:
+	return _bool(player, "is_host")
+
+
+# --- game -------------------------------------------------------------------------------
+static func phase(game: Dictionary) -> String:
+	return _str(game, "phase")
+
+
+static func step(game: Dictionary) -> String:
+	return _str(game, "step")
+
+
+static func turn_player(game: Dictionary) -> String:
+	return _str(game, "turn_player_id")
+
+
+static func turn_card_id(game: Dictionary) -> String:
+	return _str(game, "turn_card_id")
+
+
+static func deck_count(game: Dictionary) -> int:
+	return _int(game, "deck_count")
+
+
+static func center_card(game: Dictionary) -> Dictionary:
+	return _dict(game, "center_card")
+
+
+static func hands(game: Dictionary) -> Array:
+	return _array(game, "hands")
+
+
+static func hand_player(hand: Dictionary) -> String:
+	return _str(hand, "player_id")
+
+
+static func hand_cards(hand: Dictionary) -> Array:
+	return _array(hand, "cards")
+
+
+static func hand_selection_done(hand: Dictionary) -> bool:
+	return _bool(hand, "selection_done")
+
+
+static func last_action(game: Dictionary) -> Dictionary:
+	return _dict(game, "last_action")
+
+
+static func action_type(a: Dictionary) -> String:
+	return _str(a, "type")
+
+
+static func action_player(a: Dictionary) -> String:
+	return _str(a, "player_id")
+
+
+static func action_card(a: Dictionary) -> Dictionary:
+	return _dict(a, "card")
+
+
+static func action_effect(a: Dictionary) -> String:
+	return _str(a, "effect")
+
+
+static func action_to_player(a: Dictionary) -> String:
+	return _str(a, "to_player_id")
+
+
+static func action_called_queens(a: Dictionary) -> bool:
+	return _bool(a, "called_queens")
+
+
+static func action_reshuffled(a: Dictionary) -> bool:
+	return _bool(a, "reshuffled")
+
+
+static func result(game: Dictionary) -> Dictionary:
+	return _dict(game, "result")
+
+
+static func result_reason(res: Dictionary) -> String:
+	return _str(res, "reason")
+
+
+static func result_called_by(res: Dictionary) -> String:
+	return _str(res, "called_by")
+
+
+static func result_left_player(res: Dictionary) -> String:
+	return _str(res, "left_player_id")
+
+
+static func result_winners(res: Dictionary) -> Array:
+	return _array(res, "winners")
+
+
+static func result_players(res: Dictionary) -> Array:
+	return _array(res, "players")
+
+
+static func result_player_id(pr: Dictionary) -> String:
+	return _str(pr, "player_id")
+
+
+static func result_score(pr: Dictionary) -> int:
+	return _int(pr, "score")
+
+
+static func result_hand(pr: Dictionary) -> Array:
+	return _array(pr, "hand")
+
+
+# --- cards ------------------------------------------------------------------------------
+static func card_id(card: Dictionary) -> String:
+	return _str(card, "id")
+
+
+static func card_suit(card: Dictionary) -> String:
+	return _str(card, "suit")
+
+
+static func card_rank(card: Dictionary) -> int:
+	return _int(card, "rank")
+
+
+## A card without suit/rank is face down for this player.
+static func card_has_face(card: Dictionary) -> bool:
+	return card.has("rank") and card.has("suit") and card_rank(card) > 0
+
+
+static func rank_name(rank: int) -> String:
+	match rank:
+		1:
+			return "Ace"
+		11:
+			return "Jack"
+		12:
+			return "Queen"
+		13:
+			return "King"
+	return str(rank)
+
+
+static func card_name(card: Dictionary) -> String:
+	if not card_has_face(card):
+		return "a card"
+	return "%s of %s" % [rank_name(card_rank(card)), card_suit(card)]

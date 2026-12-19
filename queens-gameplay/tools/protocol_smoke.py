@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Protocol smoke test: plays a full game against a running queens-server-go
+using exactly the messages the Godot client builds (scripts/protocol.gd), in
+the same order (wait for hello -> rejoin? -> requests with request_id).
+
+It checks the wire contract, not the Godot code. Usage:
+
+    pip install websockets
+    python3 tools/protocol_smoke.py ws://localhost:8080/ws [players=2]
+
+Exit code 0 = a full game (create, list, join, ready, select, turns, King
+reveal if one comes up, disconnect + rejoin mid-game, QUEENS, result,
+rematch ready) worked with no unexpected error.
+"""
+import asyncio
+import json
+import sys
+
+import websockets
+
+URL = sys.argv[1] if len(sys.argv) > 1 else "ws://localhost:8080/ws"
+N = int(sys.argv[2]) if len(sys.argv) > 2 else 2
+
+
+class Client:
+    def __init__(self, name):
+        self.name = name
+        self.ws = None
+        self.req = 0
+        self.token = ""
+        self.player_id = ""
+        self.state = None
+        self.version = -1
+        self.peeks = []
+        self.inbox = asyncio.Queue()
+
+    async def connect(self):
+        self.ws = await websockets.connect(URL)
+        hello = json.loads(await self.ws.recv())
+        assert hello["type"] == "hello" and hello["protocol"] == 1, hello
+        if self.token:  # Network._on_hello: rejoin first
+            await self.ws.send(json.dumps({"type": "rejoin", "session_token": self.token, "request_id": "rejoin"}))
+        self.reader = asyncio.create_task(self._read())
+
+    async def _read(self):
+        try:
+            async for raw in self.ws:
+                msg = json.loads(raw)
+                t = msg["type"]
+                if t == "error":
+                    raise AssertionError(f"{self.name} got error {msg}")
+                if t == "joined":
+                    self.token = msg["session_token"]
+                    self.player_id = msg["player_id"]
+                    self.version = -1
+                if t == "state":
+                    if self.version >= 0 and msg["version"] < self.version:
+                        continue
+                    self.version = msg["version"]
+                    self.state = msg
+                if t == "peek":
+                    self.peeks.append(msg)
+                await self.inbox.put(msg)
+        except websockets.ConnectionClosed:
+            pass
+
+    async def send(self, msg):
+        self.req += 1
+        msg["request_id"] = f"c{self.req}"
+        await self.ws.send(json.dumps(msg))
+
+    async def wait(self, pred, what, timeout=5):
+        async def loop():
+            while True:
+                if self.state is not None and pred(self.state):
+                    return self.state
+                await self.inbox.get()
+        try:
+            return await asyncio.wait_for(loop(), timeout)
+        except asyncio.TimeoutError:
+            raise AssertionError(f"{self.name}: timed out waiting for {what}; last state={json.dumps(self.state)[:600]}")
+
+    def game(self):
+        return (self.state or {}).get("game") or {}
+
+    def my_hand(self):
+        for h in self.game().get("hands", []):
+            if h["player_id"] == self.player_id:
+                return h
+        return None
+
+
+async def main():
+    clients = [Client(f"P{i}") for i in range(N)]
+    a = clients[0]
+    await a.connect()
+    # menu_screen._on_create
+    await a.send({"type": "create_room", "player_name": "Alice", "room_name": "Alice's room", "public": True, "max_players": N})
+    await a.wait(lambda s: s["room"]["players"], "room state")
+    code = a.state["room"]["code"]
+    print("room", code)
+
+    for i, c in enumerate(clients[1:], 1):
+        await c.connect()
+        await c.send({"type": "list_rooms"})
+        msg = None
+        while msg is None or msg["type"] != "room_list":
+            msg = await asyncio.wait_for(c.inbox.get(), 5)
+        assert any(r["code"] == code for r in msg["rooms"]), msg
+        await c.send({"type": "join_room", "player_name": f"Bob{i}", "code": code.lower() + " "})
+        await c.wait(lambda s: len(s["room"]["players"]) == i + 1, "join")
+
+    for c in clients:  # lobby_screen._toggle_ready
+        await c.send({"type": "set_ready", "ready": True})
+    for c in clients:
+        await c.wait(lambda s: (s.get("game") or {}).get("phase") == "selecting", "selecting")
+
+    for c in clients:  # game_screen._on_card_clicked x2
+        ids = [card["id"] for card in c.my_hand()["cards"][:2]]
+        await c.send({"type": "select_initial", "card_ids": ids})
+    for c in clients:
+        await c.wait(lambda s: (s.get("game") or {}).get("phase") == "playing", "playing")
+        assert any(p["reason"] == "initial" for p in c.peeks), c.peeks
+
+    by_id = {c.player_id: c for c in clients}
+    turns = 0
+    rejoined = False
+    kings = 0
+    while True:
+        g = a.game()
+        if g["phase"] == "finished":
+            break
+        cur = by_id[g["turn_player_id"]]
+        await cur.wait(lambda s: s["version"] >= a.version, "sync")
+        g = cur.game()
+        if g["step"] == "king_reveal":
+            kings += 1
+            target = cur.my_hand()["cards"][0]["id"]
+            await cur.send({"type": "king_reveal", "card_id": target})
+        else:
+            turn_card = g["turn_card_id"]
+            faces = [c for c in cur.my_hand()["cards"] if c["id"] == turn_card]
+            assert faces, f"turn card {turn_card} not in {cur.name}'s hand: {json.dumps(cur.state)}"
+            face = faces[0]
+            assert "rank" in face, "current player must see the face of the turn card"
+            # play_card without call_queens has no call_queens field
+            msg = {"type": "play_card", "card_id": turn_card}
+            turns += 1
+            if turns >= 12:
+                msg["call_queens"] = True
+            await cur.send(msg)
+        v = a.version
+        await a.wait(lambda s, v=v: s["version"] > v, "next state")
+
+        if turns == 4 and not rejoined and N >= 2:
+            rejoined = True
+            b = clients[1]
+            await b.ws.close()
+            await a.wait(lambda s: any(not p["connected"] for p in s["room"]["players"]), "disconnected flag")
+            await b.connect()
+            await b.wait(lambda s: all(p["connected"] for p in s["room"]["players"]), "rejoin")
+            print("rejoin ok")
+
+    res = a.game()["result"]
+    print("result", res["reason"], "winners", res["winners"], [(p["player_id"], p["score"]) for p in res["players"]])
+    assert res["reason"] == "queens"
+    assert a.state["room"]["phase"] == "lobby"
+    # result_screen._on_again
+    for c in clients:
+        await c.send({"type": "set_ready", "ready": True})
+    for c in clients:
+        await c.wait(lambda s: (s.get("game") or {}).get("phase") == "selecting", "rematch")
+    # GameState.leave_room
+    await clients[-1].send({"type": "leave_room"})
+    print(f"OK: {turns} plays, {kings} king reveals, rejoin={rejoined}, rematch started")
+    for c in clients:
+        c.reader.cancel()
+        await c.ws.close()
+
+
+asyncio.run(main())
