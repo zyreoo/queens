@@ -38,10 +38,10 @@ const DASH := 12.0
 const GAP := 8.0
 ## Outline sits this far outside the card rect.
 const PAD := 6.0
-## Visible art inside the 200x300 card textures (faces 28..172 x 31..269,
-## back 32..176 x 34..272), as fractions of the texture size.
-const ART_POS := Vector2(0.15, 0.108)
-const ART_SIZE := Vector2(0.72, 0.793)
+## Visible art inside the card textures, as fractions of the texture size.
+## The 160x240 pixel deck has no transparent margins, so this is the full rect.
+const ART_POS := Vector2(0.0, 0.0)
+const ART_SIZE := Vector2(1.0, 1.0)
 const PULSE_SPEED := 4.2  # rad/s, ~1.5 s period
 const MARCH_SPEED := 30.0  # px/s
 

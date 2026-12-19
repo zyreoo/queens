@@ -1,0 +1,276 @@
+extends SceneTree
+## Table e2e bot for protocol v2: runs the real client (scenes/main.tscn with
+## its autoloads and screens) and plays through the table screen's own input
+## handlers, so the UI path is exercised, not just the wire.
+##
+##   Godot --path queens-gameplay -s res://tests/table_bot.gd -- \
+##       --server=ws://localhost:8080 --profile=host --name=Alice --bot=host --players=2
+##   Godot --headless --path queens-gameplay -s res://tests/table_bot.gd -- \
+##       --server=ws://localhost:8080 --profile=g1 --name=Bob --bot=guest
+##
+## Host creates a public room named --room ("TableBot"); guests join it by
+## name. Everyone picks 2 cards, then on their turn: draw, then discard the
+## drawn card (so Kings/Jacks/Queens trigger) or, every 3rd turn, swap it for
+## the first hand card. King: peek at the first card. Jack: swap the first
+## own card with the first card of the next opponent. --queens-after=N makes
+## this bot call QUEENS on its N-th draw step (0 = never).
+## --shots=1 saves a screenshot (Effects.save_screenshot) ~0.7 s after every
+## state change and after the final animations, named by phase/step.
+## --act-delay=S waits S seconds before acting (lets animations play).
+## Exits 0 when the game finishes (result screen), 1 on timeout or server error.
+
+const Protocol = preload("res://scripts/protocol.gd")
+const AppConfig = preload("res://scripts/app_config.gd")
+const TIMEOUT_MSEC := 420000
+
+var role := ""
+var room_name := "TableBot"
+var players := 2
+var queens_after := 0
+var shots := false
+var act_delay := 1.2
+var main: Node
+var acted_version := -2
+var ready_sent := false
+var started := 0
+var errors := 0
+var finishing := false
+var draws := 0
+var decisions := 0
+var last_shot_version := -1
+var shot_index := 0
+var seen_effects := {}
+var act_at_msec := 0
+var act_pending := false
+var next_list_msec := 0
+
+
+func _initialize() -> void:
+	role = AppConfig.cmdline_value("bot")
+	var rn := AppConfig.cmdline_value("room")
+	if not rn.is_empty():
+		room_name = rn
+	var p := AppConfig.cmdline_value("players")
+	if not p.is_empty():
+		players = int(p)
+	var q := AppConfig.cmdline_value("queens-after")
+	if not q.is_empty():
+		queens_after = int(q)
+	shots = AppConfig.cmdline_value("shots") == "1"
+	var d := AppConfig.cmdline_value("act-delay")
+	if not d.is_empty():
+		act_delay = float(d)
+	main = load("res://scenes/main.tscn").instantiate()
+	root.add_child(main)
+	started = Time.get_ticks_msec()
+	var gs := root.get_node("GameState")
+	gs.server_error.connect(func(code: String, text: String, req: String) -> void:
+		errors += 1
+		_log("SERVER ERROR %s (%s) for %s" % [code, text, req]))
+	gs.game_changed.connect(_on_game_changed)
+
+
+func _on_game_changed() -> void:
+	var gs := root.get_node("GameState")
+	if gs.game.is_empty():
+		return
+	var game: Dictionary = gs.game
+	var a := Protocol.last_action(game)
+	var tag := "%s_%s" % [Protocol.phase(game), Protocol.step(game)]
+	if Protocol.action_type(a) == Protocol.ACTION_DISCARD and Protocol.action_effect(a) != Protocol.EFFECT_NONE:
+		tag += "_" + Protocol.action_effect(a)
+		seen_effects[Protocol.action_effect(a)] = true
+	elif not Protocol.action_type(a).is_empty():
+		tag += "_" + Protocol.action_type(a)
+	if not Protocol.queens_called_by(game).is_empty():
+		tag += "_queens"
+	if gs.is_my_turn():
+		tag += "_mine"
+	if shots:
+		var v: int = gs.version
+		create_timer(0.75).timeout.connect(func() -> void:
+			if gs.version == v and not finishing:
+				_shot(tag))
+
+
+func _shot(tag: String) -> void:
+	shot_index += 1
+	var fx := root.get_node("Effects")
+	fx.save_screenshot("%02d_%s" % [shot_index, tag])
+
+
+func _process(_delta: float) -> bool:
+	if finishing:
+		return false
+	if Time.get_ticks_msec() - started > TIMEOUT_MSEC:
+		_log("TIMEOUT on screen %s" % main.get("_current_name"))
+		_finish(1)
+		return true
+	var gs := root.get_node("GameState")
+	var net := root.get_node("Network")
+	if not net.is_connected_to_server():
+		return false
+	var screen: Node = main.get("_current")
+	var sname: String = main.get("_current_name")
+	if screen == null:
+		return false
+	match sname:
+		"menu":
+			_menu(screen, gs)
+		"lobby":
+			_lobby(screen, gs)
+		"game":
+			_game(screen, gs)
+		"result":
+			_result(screen, gs)
+	return false
+
+
+func _menu(screen: Node, gs: Node) -> void:
+	if screen.get("_busy"):
+		return
+	if role == "host":
+		screen.get("_room_name_edit").text = room_name
+		var opt: OptionButton = screen.get("_max_players")
+		opt.select(players - Protocol.MIN_PLAYERS)
+		_log("create room")
+		screen.call("_on_create")
+	else:
+		for r in gs.rooms:
+			if Protocol.listed_name(r) == room_name and not Protocol.listed_in_game(r) \
+					and Protocol.listed_players(r) < Protocol.listed_max_players(r):
+				_log("join %s" % Protocol.listed_code(r))
+				screen.call("_join", Protocol.listed_code(r))
+				return
+		if Time.get_ticks_msec() >= next_list_msec:
+			next_list_msec = Time.get_ticks_msec() + 2000
+			screen.call("_request_rooms")
+
+
+func _lobby(screen: Node, gs: Node) -> void:
+	if ready_sent:
+		return
+	var me: Dictionary = gs.player_info(gs.player_id)
+	if me.is_empty() or Protocol.player_ready(me):
+		return
+	if role == "host" and gs.players().size() < players:
+		return
+	ready_sent = true
+	_log("ready (%d players)" % gs.players().size())
+	screen.call("_toggle_ready")
+
+
+func _game(screen: Node, gs: Node) -> void:
+	if gs.version == acted_version or not str(screen.get("_pending_rid")).is_empty():
+		return
+	var game: Dictionary = gs.game
+	var phase := Protocol.phase(game)
+	var hand_view = screen.get("_hand")
+	if phase == Protocol.PHASE_SELECTING:
+		if Protocol.hand_selection_done(gs.hand_of(gs.player_id)) or screen.get("_selection_sent"):
+			return
+		var cards: Array = hand_view.cards()
+		if cards.size() < 2:
+			return
+		if not act_pending:
+			act_pending = true
+			act_at_msec = Time.get_ticks_msec() + int(act_delay * 1000.0)
+			return
+		if Time.get_ticks_msec() < act_at_msec:
+			return
+		act_pending = false
+		acted_version = gs.version
+		_log("select 2 cards")
+		screen.call("_on_hand_card_clicked", cards[0])
+		screen.call("_on_hand_card_clicked", cards[1])
+		return
+	if phase != Protocol.PHASE_PLAYING or not gs.is_my_turn():
+		act_pending = false
+		return
+	# Let the previous animation / banner play before acting.
+	if not act_pending:
+		act_pending = true
+		act_at_msec = Time.get_ticks_msec() + int(act_delay * 1000.0)
+		return
+	if Time.get_ticks_msec() < act_at_msec:
+		return
+	act_pending = false
+	acted_version = gs.version
+	var step := Protocol.step(game)
+	match step:
+		Protocol.STEP_DRAW:
+			draws += 1
+			if queens_after > 0 and draws >= queens_after and Protocol.queens_called_by(game).is_empty():
+				_log("call QUEENS (press twice)")
+				screen.call("_on_queens_pressed")
+				screen.call("_on_queens_pressed")
+			else:
+				_log("draw")
+				screen.call("_on_deck_pressed")
+		Protocol.STEP_DECIDE:
+			decisions += 1
+			var drawn: Control = screen.get("_drawn_card")
+			if drawn == null:
+				_log("FAIL: no drawn card node in the slot")
+				_finish(1)
+				return
+			if not drawn.face_up:
+				_log("FAIL: my drawn card is not face up")
+				_finish(1)
+				return
+			var pile: Control = screen.get("_pile")
+			if decisions % 3 == 0 and hand_view.count() > 0:
+				var target: Control = hand_view.cards()[0]
+				_log("swap drawn %s for hand card %s" % [_cname(drawn), target.card_id])
+				screen.call("_on_drawn_dropped", drawn, target.global_position + target.size / 2.0)
+			else:
+				_log("discard drawn %s" % _cname(drawn))
+				screen.call("_on_drawn_dropped", drawn, pile.get_drop_rect().get_center())
+		Protocol.STEP_KING_PEEK:
+			_log("king peek")
+			screen.call("_on_hand_card_clicked", hand_view.cards()[0])
+		Protocol.STEP_JACK_SWAP:
+			var seats: Dictionary = screen.get("_seats")
+			if seats.is_empty() or hand_view.count() == 0:
+				_log("FAIL: nothing to jack-swap")
+				_finish(1)
+				return
+			var seat = seats.values()[0]
+			var their: Array = seat.hand_view.cards()
+			if their.is_empty():
+				_log("FAIL: opponent has no cards")
+				_finish(1)
+				return
+			_log("jack swap with %s" % seat.player_id)
+			screen.call("_on_hand_card_clicked", hand_view.cards()[0])
+			screen.call("_on_seat_card_clicked", seat, their[0])
+
+
+func _result(screen: Node, gs: Node) -> void:
+	var res := Protocol.result(gs.game)
+	var scores: Array = []
+	for pr in Protocol.result_players(res):
+		scores.append("%s=%d" % [gs.player_name(Protocol.result_player_id(pr)), Protocol.result_score(pr)])
+	_log("RESULT %s winners=%s scores=%s effects_seen=%s" % [Protocol.result_reason(res),
+		Protocol.result_winners(res).map(func(id: String) -> String: return gs.player_name(id)),
+		", ".join(scores), seen_effects.keys()])
+	if shots:
+		_shot("result")
+	gs.leave_room()
+	_finish(0)
+
+
+func _cname(card: Control) -> String:
+	return Protocol.card_name({"suit": card.suit, "rank": card.rank})
+
+
+func _log(text: String) -> void:
+	print("[bot %s %5.1fs] %s" % [role, (Time.get_ticks_msec() - started) / 1000.0, text])
+
+
+func _finish(code: int) -> void:
+	finishing = true
+	if errors > 0 and code == 0:
+		code = 1
+	_log("exit %d (errors=%d draws=%d)" % [code, errors, draws])
+	create_timer(0.5).timeout.connect(func() -> void: quit(code))

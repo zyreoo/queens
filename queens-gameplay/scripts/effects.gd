@@ -792,9 +792,14 @@ func _sfx(event_name: String, pitch_var := 0.05) -> void:
 ## F12 saves a PNG of the window to QUEENS_SHOT_DIR (default user://shots).
 ## If QUEENS_AUTOSHOT="3.5" is set, a screenshot is taken 3.5 s after start
 ## and the game quits (QUEENS_AUTOSHOT_STAY=1 keeps it running).
+## QUEENS_WINDOW="1920x1080" forces a windowed window of that pixel size
+## (project.godot asks for fullscreen) so screenshots have a known size;
+## QUEENS_VIEW_SIZE="1280x800" sets the logical viewport (content scale size)
+## to preview a smaller layout, e.g. Steam Deck, whatever the window is.
 var _autoshot_done := false
 
 func _ready() -> void:
+	_apply_window_env()
 	load_settings()
 	# AudioManager is a later autoload: apply the volume once it exists.
 	_apply_settings.call_deferred()
@@ -823,7 +828,35 @@ func save_screenshot(name_hint: String = "") -> String:
 	DirAccess.make_dir_recursive_absolute(dir)
 	var stamp := Time.get_datetime_string_from_system(false, true).replace(":", "-").replace(" ", "_")
 	var path := "%s/%s%s.png" % [dir, (name_hint + "_") if not name_hint.is_empty() else "", stamp]
+	# macOS stops the main loop's drawing while the window is occluded; force a
+	# frame so the readback is never stale.
+	RenderingServer.force_draw()
 	var img := get_viewport().get_texture().get_image()
 	img.save_png(path)
-	print("screenshot saved: ", path)
+	print("screenshot saved: %s (frame %d, %d fps)" % [path, Engine.get_frames_drawn(), int(Engine.get_frames_per_second())])
 	return path
+
+
+func _apply_window_env() -> void:
+	var win := OS.get_environment("QUEENS_WINDOW")
+	if win.contains("x"):
+		var parts := win.split("x")
+		var want := Vector2i(int(parts[0]), int(parts[1]))
+		var w := get_window()
+		w.mode = Window.MODE_WINDOWED
+		w.size = want
+		# macOS skips rendering an occluded window (stale screenshots): stay on top.
+		w.always_on_top = true
+		# macOS leaves fullscreen asynchronously: re-apply a few times.
+		for i in 4:
+			get_tree().create_timer(0.25 * (i + 1)).timeout.connect(func() -> void:
+				w.mode = Window.MODE_WINDOWED
+				w.size = want
+				w.move_to_center())
+	var view := OS.get_environment("QUEENS_VIEW_SIZE")
+	if view.contains("x"):
+		var p := view.split("x")
+		var root := get_tree().root
+		root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+		root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+		root.content_scale_size = Vector2i(int(p[0]), int(p[1]))
