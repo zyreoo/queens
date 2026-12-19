@@ -118,6 +118,7 @@ func _ready() -> void:
 	_bg = TableBackground.create()
 	add_child(_bg)
 	move_child(_bg, 0)
+	_bg.apply_preset("table", 0.0)  # lava-lamp felt: green / teal / a little gold
 	_build_center()
 	_build_panels()
 
@@ -293,7 +294,8 @@ func _on_game_changed() -> void:
 	var game: Dictionary = GameState.game
 	var next := _snapshot(game)
 	_reconcile_pending(next)
-	if next.phase == Protocol.PHASE_SELECTING and _prev.get("phase", "") != Protocol.PHASE_SELECTING:
+	var dealt: bool = next.phase == Protocol.PHASE_SELECTING and _prev.get("phase", "") != Protocol.PHASE_SELECTING
+	if dealt:
 		_new_game()
 	if _prev.is_empty() or game.is_empty():
 		# First render (or a rejoin): no animation, just the facts.
@@ -308,6 +310,8 @@ func _on_game_changed() -> void:
 	if Protocol.step(game) != Protocol.STEP_DECIDE:
 		_swap_pick = ""
 	_render()
+	if dealt:
+		_deal_in()
 
 
 func _new_game() -> void:
@@ -357,18 +361,19 @@ func _diff_and_animate(prev: Dictionary, next: Dictionary) -> void:
 		_animate_jack_swap(action)
 
 	if prev.queens_by.is_empty() and not next.queens_by.is_empty():
-		_banner.show_banner("QUEENS!", UI.COLOR_GOLD, 1.4, 6.0)
-		if next.queens_by != me:
-			_banner.show_banner("%s CALLED IT" % GameState.player_name(next.queens_by).to_upper(), UI.COLOR_RED, 0.8)
-		AudioManager.play("queens")
-		_bg.pulse(UI.COLOR_RED)
-		Effects.confetti(_queens_btn.global_position + _queens_btn.size / 2.0, 30)
+		_queue_queens_called(next.queens_by != me, GameState.player_name(next.queens_by))
 
-	# Turn passed to me (phase playing, fresh step draw).
+	# Turn passed to me (phase playing, fresh step draw): banner -> pop the
+	# things I can click -> sound, sequenced so they read as one beat.
 	if next.phase == Protocol.PHASE_PLAYING and next.turn == me and prev.turn != me and next.step == Protocol.STEP_DRAW:
-		_banner.show_banner("YOUR TURN", UI.COLOR_GOLD, 0.9)
-		AudioManager.play("your_turn")
-		Effects.punch_scale(_queens_btn, 1.15, 0.45)
+		var q := Effects.queue()
+		q.then(func() -> void:
+			_banner.show_banner("YOUR TURN", UI.COLOR_GOLD, 0.9)
+			AudioManager.play("your_turn"))
+		q.add(0.18, func() -> void:
+			Effects.juice_up(_deck, 0.25, 0.06, 0.5)
+			Effects.juice_up(_me_plaque, 0.08, 0.0, 0.4))
+		q.add(0.1, func() -> void: Effects.juice_up(_queens_btn, 0.3, 0.05, 0.5))
 	if prev.phase != Protocol.PHASE_PLAYING and next.phase == Protocol.PHASE_PLAYING:
 		AudioManager.play("shuffle")
 
@@ -380,7 +385,8 @@ func _diff_and_animate(prev: Dictionary, next: Dictionary) -> void:
 			_jack_pick = ""
 
 	if next.final_turns != prev.final_turns and next.final_turns >= 0 and not prev.queens_by.is_empty():
-		Effects.punch_scale(_last_round_chip, 1.3, 0.3)
+		Effects.juice_up(_last_round_chip, 0.3, 0.06, 0.4)
+		_bg.pulse(UI.COLOR_RED)
 
 
 ## Creates/updates the card node in the drawn slot. fly = it comes from the deck.
@@ -445,11 +451,9 @@ func _animate_decision(prev: Dictionary, next: Dictionary, action: Dictionary) -
 			else:
 				_fly_to_pile(card, played)
 				if effect == Protocol.EFFECT_KING:
-					_banner.show_banner("KING", UI.COLOR_CYAN, 0.8)
-					AudioManager.play("king")
+					_queue_effect_banner("KING", UI.COLOR_CYAN, "king")
 				elif effect == Protocol.EFFECT_JACK:
-					_banner.show_banner("JACK", UI.COLOR_RED, 0.8)
-					AudioManager.play("jack")
+					_queue_effect_banner("JACK", UI.COLOR_RED, "jack")
 		Protocol.ACTION_SWAP:
 			var actor := Protocol.action_player(action)
 			var out_card := Protocol.action_card(action)  # the hand card now face up in the centre
@@ -558,8 +562,15 @@ func _animate_jack_swap(action: Dictionary) -> void:
 		if is_instance_valid(tb):
 			tb.queue_free())
 	var mid := (a_from + b_from) / 2.0 + a_size / 2.0
-	get_tree().create_timer(0.15).timeout.connect(func() -> void: Effects.burst(mid, UI.COLOR_RED, 14))
 	AudioManager.play("card_slide")
+	var q := Effects.queue()
+	q.add(0.15, func() -> void: Effects.burst(mid, UI.COLOR_RED, 14))
+	q.add(0.2, func() -> void:
+		if hv_a != null:
+			Effects.juice_up(hv_a, 0.06, 0.0, 0.35)
+		if hv_b != null:
+			Effects.juice_up(hv_b, 0.06, 0.0, 0.35)
+		AudioManager.play("card_drop"))
 	for s in _seats.values():
 		s.set_target(false)
 
@@ -574,6 +585,73 @@ func _temp_card(data: Dictionary, global_pos: Vector2, card_size: Vector2) -> Co
 	c.mark_placed()
 	c.z_index = 100
 	return c
+
+
+## QUEENS!: banner + sound, then the button and plaque pop, then the caller's
+## name, then confetti. Sequenced on the event queue (brief 3 / 8).
+func _queue_queens_called(by_other: bool, caller_name: String) -> void:
+	var q := Effects.queue()
+	q.then(func() -> void:
+		_banner.show_banner("QUEENS!", UI.COLOR_GOLD, 1.4, 6.0)
+		AudioManager.play("queens")
+		_bg.pulse(UI.COLOR_RED))
+	q.add(0.25, func() -> void:
+		Effects.juice_up(_queens_btn, 0.5, 0.1, 0.6)
+		Effects.juice_up(_last_round_chip, 0.5, 0.08, 0.6)
+		Effects.screen_shake(self, 6.0, 0.35))
+	if by_other:
+		q.add(0.5, func() -> void:
+			_banner.show_banner("%s CALLED IT" % caller_name.to_upper(), UI.COLOR_RED, 0.8)
+			for seat in _seats.values():
+				Effects.juice_up(seat, 0.2, 0.03, 0.5))
+	q.add(0.3, func() -> void:
+		Effects.confetti(_queens_btn.global_position + _queens_btn.size / 2.0, 30))
+
+
+## KING / JACK: the card lands on the pile first, then the word slams in.
+func _queue_effect_banner(text: String, color: Color, sound: String) -> void:
+	var q := Effects.queue()
+	q.add(0.22, func() -> void:
+		_banner.show_banner(text, color, 0.8)
+		AudioManager.play(sound)
+		Effects.juice_up(_pile, 0.3, 0.08, 0.5)
+		Effects.screen_shake(self, 4.0, 0.25))
+
+
+## Round start: the hand cards are already in place; reveal them one by one,
+## 80 ms apart, each with a pop and a rising flip note (brief 1.3 "dealing").
+func _deal_in() -> void:
+	var nodes: Array = _hand.cards()
+	for node in nodes:
+		node.modulate.a = 0.0
+	var q := Effects.queue()
+	for i in nodes.size():
+		var node: Control = nodes[i]
+		q.add(0.08 if i > 0 else 0.15, func() -> void:
+			if not is_instance_valid(node):
+				return
+			node.modulate.a = 1.0
+			Effects.juice_up(node, 0.35, 0.1, 0.45)
+			Effects.play_chain("card_flip", i))
+	q.add(0.25, func() -> void:
+		for seat in _seats.values():
+			Effects.juice_up(seat, 0.12, 0.02, 0.45))
+
+
+## A plaque slides into its holder from off the table edge on a damped spring
+## (brief 2.1) instead of appearing.
+func _spring_seat_in(seat: Control, holder: Control) -> void:
+	var away := Vector2.ZERO
+	match holder.name:
+		"Left":
+			away = Vector2(-(holder.size.x + 60.0), 0.0)
+		"Right":
+			away = Vector2(holder.size.x + 60.0, 0.0)
+		_:
+			away = Vector2(0.0, -(holder.size.y + 60.0))
+	Effects.spring_stop(seat)
+	seat.position = away
+	Effects.spring_follow(seat, Vector2.ZERO, 220.0, 18.0)
 
 
 func _wiggle_hand() -> void:
@@ -664,7 +742,7 @@ func _render() -> void:
 		_me_turn_shown = show_turn
 		_me_turn_chip.visible = show_turn
 		if show_turn:
-			Effects.punch_scale(_me_turn_chip, 1.3, 0.3)
+			Effects.juice_up(_me_turn_chip, 0.3, 0.05, 0.4)
 		else:
 			_me_style.border_color = UI.COLOR_FELT_LIGHT
 		_me_style.set_border_width_all(3 if show_turn else 2)
@@ -720,11 +798,12 @@ func _layout_seats(_game: Dictionary, turn: String, phase: String, step: String,
 			_seats[id] = seat
 			seat.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 			seat.pivot_offset = seat.size / 2.0
-			Effects.punch_scale(seat, 1.08, 0.4)
+			_spring_seat_in(seat, holder)
 		elif seat.get_parent() != holder:
 			seat.get_parent().remove_child(seat)
 			holder.add_child(seat)
 			seat.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			_spring_seat_in(seat, holder)
 		var hand: Dictionary = GameState.hand_of(id)
 		var status_text := ""
 		if phase == Protocol.PHASE_SELECTING:
@@ -784,6 +863,8 @@ func _render_hand(game: Dictionary, phase: String, step: String, my_turn: bool, 
 		_hand.spawn_global = _deck.top_global_position()
 	_hand.set_cards(shown)
 	_hand.spawn_global = _deck.top_global_position()
+	for node in _hand.cards():
+		node.set_idle_strength(Effects.motion_scale)
 	if peek_pending and _peek_timer.is_stopped():
 		_peek_timer.start(PEEK_REFRESH_SECONDS)
 
@@ -894,7 +975,7 @@ func _set_chip(chip: PanelContainer, text: String) -> void:
 	if l != null and l.text != text:
 		l.text = text
 		if chip.is_visible_in_tree():
-			Effects.punch_scale(chip, 1.25, 0.25)
+			Effects.juice_up(chip, 0.25, 0.05, 0.35)
 
 
 # --- input -> intents ------------------------------------------------------------------
@@ -911,6 +992,7 @@ func _on_discard_pressed() -> void:
 	if not (GameState.is_my_turn() and Protocol.step(GameState.game) == Protocol.STEP_DECIDE and _pending_rid.is_empty()):
 		return
 	AudioManager.play("card_drop")
+	Effects.juice_up(_discard_btn, 0.3, 0.05)
 	_send(Protocol.discard_drawn(), Protocol.card_id(Protocol.drawn_card(GameState.game)))
 
 
@@ -920,6 +1002,7 @@ func _on_deck_pressed() -> void:
 	_queens_armed = false
 	_arm_timer.stop()
 	AudioManager.play("card_pick")
+	Effects.juice_up(_deck, 0.3, 0.08)
 	_send(Protocol.draw_card())
 
 
@@ -929,15 +1012,17 @@ func _on_queens_pressed() -> void:
 	if not _queens_armed:
 		_queens_armed = true
 		_arm_timer.start()
-		Effects.punch_scale(_queens_btn, 1.2, 0.4)
+		Effects.juice_up(_queens_btn, 0.3, 0.06)
 		_render()
 		return
 	_queens_armed = false
 	_arm_timer.stop()
+	Effects.juice_up(_queens_btn, 0.5, 0.1, 0.5)
 	_send(Protocol.call_queens())
 
 
 func _on_hand_card_clicked(card: Control) -> void:
+	Effects.juice_up(card, 0.25, 0.06, 0.35)
 	var game: Dictionary = GameState.game
 	var id: String = card.card_id
 	if Protocol.phase(game) == Protocol.PHASE_SELECTING:
@@ -974,6 +1059,7 @@ func _on_hand_card_clicked(card: Control) -> void:
 
 
 func _on_seat_card_clicked(seat: PanelContainer, card: Control) -> void:
+	Effects.juice_up(card, 0.3, 0.08, 0.35)
 	if _jack_pick.is_empty() or not _pending_rid.is_empty():
 		return
 	if not (GameState.is_my_turn() and Protocol.step(GameState.game) == Protocol.STEP_JACK_SWAP):
