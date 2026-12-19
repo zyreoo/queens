@@ -20,6 +20,11 @@ var spawn_global: Variant = null
 ## which card.gd allows.
 var fan_degrees := 0.0
 var arc_px := 0.0
+## Per-card rotation noise, +-degrees, seeded by the card id (brief 1.2).
+var jitter_degrees := 2.5
+## Selected / drop-target cards rise this fraction of the card height.
+var rise_fraction := 0.2
+var _rise_sig := ""
 
 var _cards: Dictionary = {}  # id -> card node
 var _order: Array = []
@@ -64,6 +69,28 @@ func set_cards(card_list: Array) -> void:
 	for i in _order.size():
 		move_child(_cards[_order[i]], i)
 	_layout()
+
+
+## Stable noise in -1..1 from the card id, so a card keeps its tilt all game.
+func _jitter_for(id: String) -> float:
+	if jitter_degrees <= 0.0:
+		return 0.0
+	var h := absi(id.hash())
+	return (float(h % 2001) / 1000.0 - 1.0) * jitter_degrees
+
+
+## Raise / lower cards when their selected or highlighted flag changes
+## (the screen flips those after set_cards, so the layout re-runs here).
+func _process(_delta: float) -> void:
+	if _order.is_empty():
+		return
+	var sig := ""
+	for id in _order:
+		var node = _cards[id]
+		sig += "1" if (node.selected or node.highlighted) else "0"
+	if sig != _rise_sig:
+		_rise_sig = sig
+		_layout()
 
 
 func get_card(id: String) -> Control:
@@ -121,7 +148,11 @@ func _layout() -> void:
 	for i in n:
 		var node = _cards[_order[i]]
 		# Cards overlap when the row would not fit (see _slot_position).
-		node.home_position = _slot_position(i, n)
+		var home: Vector2 = _slot_position(i, n)
+		var raised: bool = node.selected or node.highlighted
+		if raised:
+			home.y -= card_size.y * rise_fraction
+		node.home_position = home
 		var t := 0.0 if n <= 1 else (float(i) / float(n - 1)) * 2.0 - 1.0
 		node.pivot_offset = Vector2(card_size.x / 2.0, card_size.y)
-		node.rotation = deg_to_rad(fan_degrees * t)
+		node.rotation = deg_to_rad(fan_degrees * t + _jitter_for(_order[i]) * (0.0 if raised else 1.0))
