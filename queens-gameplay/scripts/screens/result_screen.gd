@@ -245,13 +245,16 @@ func _make_plaque(display_name: String, is_me: bool, is_winner: bool, hand: Arra
 	var score_box := Control.new()
 	score_box.custom_minimum_size = Vector2(200, 54)
 	score_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	score_box.clip_contents = true   # the flame never leaves the score box
 	left.add_child(score_box)
+	# The flame is added before the counter, so it draws behind the label; its
+	# width is set to the digits only in _fit_flame() once the score is known.
 	var flame := ColorRect.new()
-	flame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	flame.offset_top = -8
-	flame.offset_left = -4
-	flame.offset_right = -56
-	flame.offset_bottom = 2
+	flame.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	flame.offset_top = 0
+	flame.offset_left = -10
+	flame.offset_right = 60
+	flame.offset_bottom = 0
 	flame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var fm := ShaderMaterial.new()
 	fm.shader = FLAME_SHADER
@@ -531,6 +534,7 @@ func _finish_plaque(e: Dictionary, animate: bool) -> void:
 		for card in e["hand"].cards():
 			card.set_glow(Color(C_GOLD, 0.9))
 		var flame: ColorRect = e["flame"]
+		_fit_flame(e)
 		flame.visible = true
 		var fm: ShaderMaterial = flame.material
 		if animate:
@@ -552,6 +556,16 @@ func _finish_plaque(e: Dictionary, animate: bool) -> void:
 		var k := Effects.escalation(float(score), float(maxi(_best_score, 1)))
 		Effects.shake(panel, 2.0 + 5.0 * k, 0.2 + 0.1 * k)
 		AudioManager.play("card_drop", 0.05)
+
+
+## Size the flame to the digits of the score ("14" in "14 pts"), never the unit.
+func _fit_flame(e: Dictionary) -> void:
+	var counter: Label = e["counter"]
+	var flame: Control = e["flame"]
+	var font := counter.get_theme_font("font")
+	var fs := counter.get_theme_font_size("font_size")
+	var w := font.get_string_size("%d" % int(e["score"]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	flame.offset_right = w + 10.0
 
 
 ## Slow gold breathing on the winner border (the tween dies with the panel).
