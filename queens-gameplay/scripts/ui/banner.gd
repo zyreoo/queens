@@ -22,6 +22,9 @@ var shake_target: Node
 
 var _queue: Array = []
 var _busy := false
+var _tween: Tween
+var _current_text := ""
+var _current_valid := Callable()
 var _bar: ColorRect
 var _label: Label
 
@@ -87,6 +90,8 @@ func _next() -> void:
 		_next()
 		return
 	var text: String = item[0]
+	_current_text = text
+	_current_valid = still_valid
 	var color: Color = item[1]
 	var duration: float = item[2]
 	var shake: float = item[3]
@@ -121,6 +126,7 @@ func _next() -> void:
 		fx.spring_follow(_bar, Vector2(0, bar_y), 320.0, 16.0)
 
 	var tw := create_tween()
+	_tween = tw
 	tw.set_parallel(true)
 	tw.tween_property(_bar, "scale:x", 1.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.tween_property(_label, "position:y", rest_y, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
@@ -132,6 +138,40 @@ func _next() -> void:
 		var fx2 := get_node_or_null("/root/Effects")
 		if fx2 != null:
 			fx2.spring_stop(_bar)
+		_label.visible = false
+		_bar.visible = false
+		banner_finished.emit(text)
+		_next())
+
+
+## A playing banner whose still_valid turned false leaves at once (the turn
+## it announced passed while it was on screen); queued ones are dropped.
+func cancel(text: String) -> void:
+	drop_queued(text)
+	if _busy and _current_text == text:
+		_leave_now()
+
+
+func _process(_delta: float) -> void:
+	if _busy and _current_valid.is_valid() and not bool(_current_valid.call()):
+		_leave_now()
+
+
+func _leave_now() -> void:
+	_current_valid = Callable()
+	if _tween != null and _tween.is_valid():
+		_tween.kill()
+	var text := _current_text
+	var h := _label.size.y
+	var tw := create_tween()
+	_tween = tw
+	tw.set_parallel(true)
+	tw.tween_property(_label, "position:y", -h - 40.0, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+	tw.tween_property(_bar, "scale:y", 0.0, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(func() -> void:
+		var fx := get_node_or_null("/root/Effects")
+		if fx != null:
+			fx.spring_stop(_bar)
 		_label.visible = false
 		_bar.visible = false
 		banner_finished.emit(text)

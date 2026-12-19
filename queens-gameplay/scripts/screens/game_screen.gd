@@ -327,7 +327,7 @@ func _on_game_changed() -> void:
 	if not GameState.is_my_turn():
 		_queens_armed = false
 		_jack_pick = ""
-		_banner.drop_queued("YOUR TURN")  # a queued announcement for a turn that has passed
+		_banner.cancel("YOUR TURN")  # queued or already playing: the turn has passed
 	if Protocol.step(game) != Protocol.STEP_DECIDE:
 		_swap_pick = ""
 	if next.phase != Protocol.PHASE_SELECTING and not _selection.is_empty():
