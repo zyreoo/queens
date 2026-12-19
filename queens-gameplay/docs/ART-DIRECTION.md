@@ -1,5 +1,7 @@
 # Queens — Art Direction
 
+**Canonical brief: `docs/BALATRO-BRIEF.md` (the owner's). Where this file and the brief differ, the brief wins.** This file maps it onto Queens.
+
 Queens is a 2–4 player memory card game (Cabo/Cambio family). The reference
 feel is **Balatro**: a dark, saturated, tactile table where every card is a
 physical object that sways, tilts, pops and glows, and where every state
@@ -21,17 +23,21 @@ like it is lit from inside.
   falling. Backgrounds never stand still; a noticeable change every 2 s.
 - **Lightness cap raised**: background mid-tones may reach 55% lightness in
   highlights; the darkest 30% of the screen stays dark for contrast.
-- **Colour everywhere**: panel borders are animated gradients (hue cycling
-  slowly), buttons glow in their own colour on hover (outer glow 12 px),
-  every title has a two-colour gradient fill or a colour-cycling outline,
-  chips are saturated, score numbers are gold with a magenta rim.
+- **Colour everywhere, but flat**: per the brief, no soft gradients or blurred
+  shadows on UI. Colour comes from the animated background, from flat
+  semantic fills (slab buttons, value boxes), from hue-shifting flat outlines
+  and hard drop shadows in a darker shade, from particles and from shader
+  overlays on cards. Titles use a flat fill whose colour cycles slowly.
 - **Always moving**: idle elements breathe, logos bob, light sweeps cross
   panels every 4–6 s, particles drift in the background layer (slow
   sparkles, 30–60 on screen), cards shimmer. Nothing on screen is static
   for more than 3 s.
-- **Transitions are events**: screen changes use a full-screen colour wipe
-  (diagonal, 0.35 s, TRANS_BACK) in the next screen's hue, with the new
-  screen's elements staggering in.
+- **Transitions are events**: screens slide in from below on springs with
+  elements staggering in; the previous screen slides out. Never hard cuts.
+- **CRT post-process** over everything (barrel 2–4%, scanlines, 1 px chromatic
+  aberration, vignette, flicker), each toggleable in settings; plus a game
+  speed setting (1x/2x/4x scaling all sequence delays) and a reduce-motion
+  toggle that disables shake and CRT.
 - **Keep the rules below** for motion timing, pixel font, readability
   (text on ink shadow), and performance (60 fps on gl_compatibility): a
   vivid screen that stutters is a failure.
