@@ -1,6 +1,6 @@
 extends RefCounted
 ## Wire protocol between the Godot client and the Go server
-## (queens-server-go, PROTOCOL.md, protocol version 1).
+## (queens-server-go, PROTOCOL.md, protocol version 2).
 ##
 ## This is the ONLY file that knows message type names and field names on the
 ## wire. Everything else uses these constants and helpers.
@@ -10,7 +10,7 @@ extends RefCounted
 ##
 ## Usage: const Protocol = preload("res://scripts/protocol.gd")
 
-const VERSION := 1
+const VERSION := 2
 
 # --- client -> server -------------------------------------------------------
 const C_LIST_ROOMS := "list_rooms"
@@ -20,8 +20,12 @@ const C_REJOIN := "rejoin"
 const C_LEAVE_ROOM := "leave_room"
 const C_SET_READY := "set_ready"
 const C_SELECT_INITIAL := "select_initial"
-const C_PLAY_CARD := "play_card"
-const C_KING_REVEAL := "king_reveal"
+const C_DRAW_CARD := "draw_card"
+const C_CALL_QUEENS := "call_queens"
+const C_DISCARD_DRAWN := "discard_drawn"
+const C_SWAP_DRAWN := "swap_drawn"
+const C_KING_PEEK := "king_peek"
+const C_JACK_SWAP := "jack_swap"
 const C_PING := "ping"
 
 # --- server -> client -------------------------------------------------------
@@ -52,17 +56,24 @@ const ROOM_IN_GAME := "in_game"
 const PHASE_SELECTING := "selecting"
 const PHASE_PLAYING := "playing"
 const PHASE_FINISHED := "finished"
-const STEP_PLAY := "play"
-const STEP_KING_REVEAL := "king_reveal"
+const STEP_DRAW := "draw"
+const STEP_DECIDE := "decide"
+const STEP_KING_PEEK := "king_peek"
+const STEP_JACK_SWAP := "jack_swap"
 const REASON_QUEENS := "queens"
 const REASON_DECK_EMPTY := "deck_empty"
 const REASON_ABANDONED := "abandoned"
 const PEEK_INITIAL := "initial"
 const PEEK_KING := "king"
-const ACTION_PLAY := "play"
-const ACTION_KING_REVEAL := "king_reveal"
+const ACTION_DRAW := "draw"
+const ACTION_CALL_QUEENS := "call_queens"
+const ACTION_DISCARD := "discard"
+const ACTION_SWAP := "swap"
+const ACTION_KING_PEEK := "king_peek"
+const ACTION_JACK_SWAP := "jack_swap"
 const EFFECT_NONE := "none"
 const EFFECT_KING := "king"
+const EFFECT_JACK := "jack"
 const EFFECT_QUEEN := "queen"
 const LEFT_LEFT := "left"
 const LEFT_TIMEOUT := "timeout"
@@ -99,7 +110,9 @@ const ERROR_TEXT := {
 	"too_many_rooms": "The server is full. Try again later.",
 	"wrong_phase": "You cannot do that right now.",
 	"not_your_turn": "It is not your turn.",
-	"wrong_step": "Finish your King reveal first.",
+	"wrong_step": "You cannot do that at this point of your turn.",
+	"invalid_target": "Pick a card of another player.",
+	"queens_already_called": "QUEENS has already been called this game.",
 	"card_not_in_hand": "That card is not in your hand.",
 	"invalid_selection": "Pick exactly 2 different cards.",
 	"already_selected": "You already picked your cards.",
@@ -137,15 +150,31 @@ static func select_initial(card_ids: Array) -> Dictionary:
 	return {"type": C_SELECT_INITIAL, "card_ids": card_ids}
 
 
-static func play_card(card_id: String, call_queens: bool) -> Dictionary:
-	var m := {"type": C_PLAY_CARD, "card_id": card_id}
-	if call_queens:
-		m["call_queens"] = true
-	return m
+static func draw_card() -> Dictionary:
+	return {"type": C_DRAW_CARD}
 
 
-static func king_reveal(card_id: String) -> Dictionary:
-	return {"type": C_KING_REVEAL, "card_id": card_id}
+static func call_queens() -> Dictionary:
+	return {"type": C_CALL_QUEENS}
+
+
+static func discard_drawn() -> Dictionary:
+	return {"type": C_DISCARD_DRAWN}
+
+
+## Put the drawn card into the hand in place of card_id (which goes to the center).
+static func swap_drawn(card_id: String) -> Dictionary:
+	return {"type": C_SWAP_DRAWN, "card_id": card_id}
+
+
+static func king_peek(card_id: String) -> Dictionary:
+	return {"type": C_KING_PEEK, "card_id": card_id}
+
+
+## Blind swap after a discarded Jack: my card_id <-> target_card_id of target_player_id.
+static func jack_swap(card_id: String, target_player_id: String, target_card_id: String) -> Dictionary:
+	return {"type": C_JACK_SWAP, "card_id": card_id, "target_player_id": target_player_id,
+		"target_card_id": target_card_id}
 
 
 static func ping() -> Dictionary:
@@ -195,6 +224,10 @@ static func hello_protocol(msg: Dictionary) -> int:
 
 static func hello_server(msg: Dictionary) -> String:
 	return _str(msg, "server")
+
+
+static func hello_reconnect_grace(msg: Dictionary) -> int:
+	return _int(msg, "reconnect_grace_seconds")
 
 
 static func joined_player_id(msg: Dictionary) -> String:
@@ -333,6 +366,11 @@ static func player_is_host(player: Dictionary) -> bool:
 	return _bool(player, "is_host")
 
 
+## Unix time (seconds) when a disconnected player loses their seat; 0 if connected.
+static func player_disconnected_until(player: Dictionary) -> int:
+	return _int(player, "disconnected_until")
+
+
 # --- game -------------------------------------------------------------------------------
 static func phase(game: Dictionary) -> String:
 	return _str(game, "phase")
@@ -346,8 +384,21 @@ static func turn_player(game: Dictionary) -> String:
 	return _str(game, "turn_player_id")
 
 
-static func turn_card_id(game: Dictionary) -> String:
-	return _str(game, "turn_card_id")
+## The card the current player drew (step decide), {} otherwise. Face only for its owner.
+static func drawn_card(game: Dictionary) -> Dictionary:
+	return _dict(game, "drawn_card")
+
+
+static func queens_called_by(game: Dictionary) -> String:
+	return _str(game, "queens_called_by")
+
+
+static func final_turns_left(game: Dictionary) -> int:
+	return _int(game, "final_turns_left")
+
+
+static func discard_count(game: Dictionary) -> int:
+	return _int(game, "discard_count")
 
 
 static func deck_count(game: Dictionary) -> int:
@@ -398,8 +449,14 @@ static func action_to_player(a: Dictionary) -> String:
 	return _str(a, "to_player_id")
 
 
-static func action_called_queens(a: Dictionary) -> bool:
-	return _bool(a, "called_queens")
+## draw: the drawn card; swap: the drawn card now in the hand; king_peek: the
+## peeked card; jack_swap: the actor's own swapped card.
+static func action_card_id(a: Dictionary) -> String:
+	return _str(a, "card_id")
+
+
+static func action_target_card_id(a: Dictionary) -> String:
+	return _str(a, "target_card_id")
 
 
 static func action_reshuffled(a: Dictionary) -> bool:

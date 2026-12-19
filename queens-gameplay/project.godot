@@ -23,6 +23,7 @@ Effects="*res://scripts/effects.gd"
 Network="*res://scripts/network.gd"
 GameState="*res://scripts/game_state.gd"
 AudioManager="*res://scripts/audio_manager.gd"
+SteamManager="*res://scripts/steam_manager.gd"
 
 [display]
 

@@ -25,7 +25,6 @@ const AppConfig = preload("res://scripts/app_config.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 const TableBackground = preload("res://scripts/ui/table_background.gd")
 
-const ROOM_LIST_REFRESH_SECONDS := 4.0
 const LOGO_TEXT := "QUEENS"
 const LOGO_FONT_SIZE := 110
 const LOGO_BOB_PX := 6.0
@@ -55,7 +54,6 @@ const ENTRY_DURATION := 0.35
 @onready var _status: JuicyLabel = $Body/Column/Footer/Status
 @onready var _quit_btn: Button = $Body/Column/Footer/QuitBtn
 
-var _refresh_timer: Timer
 var _busy := false
 var _conn_chip: PanelContainer
 var _chip_tween: Tween
@@ -83,13 +81,9 @@ func _ready() -> void:
 	GameState.room_list_changed.connect(_fill_rooms)
 	Network.hello.connect(func(_m: Dictionary) -> void: _request_rooms())
 	GameState.server_error.connect(_on_server_error)
-	_refresh_timer = Timer.new()
-	_refresh_timer.wait_time = ROOM_LIST_REFRESH_SECONDS
-	_refresh_timer.timeout.connect(_request_rooms)
-	add_child(_refresh_timer)
-	_refresh_timer.start()
 	_fill_rooms()
 	_refresh_status()
+	# One request subscribes this connection: the server pushes list changes.
 	_request_rooms()
 	_play_entry()
 
@@ -238,7 +232,6 @@ func _on_join_code() -> void:
 
 func _on_refresh_pressed() -> void:
 	_request_rooms()
-	_refresh_timer.start()
 
 
 func _join(code: String) -> void:
