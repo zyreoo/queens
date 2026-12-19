@@ -7,7 +7,7 @@
 #   GODOT=/path/to/godot queens-gameplay/tools/export_all.sh
 #   DEBUG=1 queens-gameplay/tools/export_all.sh    # --export-debug instead
 #
-# Requires Godot 4.4.x and the matching export templates
+# Requires Godot 4.4+ (tested with 4.8.stable) and the matching export templates
 # (Editor > Manage Export Templates, or the .tpz from godotengine.org).
 # Output: queens-gameplay/build/<platform>/ (git-ignored).
 set -euo pipefail
@@ -27,9 +27,10 @@ fi
 
 VERSION="$("$GODOT" --version 2>/dev/null || true)"
 echo "Using $GODOT ($VERSION)"
-if [[ "$VERSION" != 4.4.* ]]; then
-  echo "Warning: project targets Godot 4.4.x; export templates must match the editor version." >&2
+if [[ "$VERSION" != 4.* ]]; then
+  echo "Warning: Queens needs Godot 4.4 or newer (GodotSteam GDExtension minimum)." >&2
 fi
+echo "Export templates must match this exact version (Editor > Manage Export Templates)."
 
 # Preset names as in export_presets.cfg; output goes to its export_path (build/<platform>/).
 PRESETS=("Windows Desktop" "Linux" "macOS")

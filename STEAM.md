@@ -57,9 +57,10 @@ Fluxul de invitație:
   - [ ] Regenerezi icon-urile cu `queens-gameplay/tools/make_icons.sh`.
 - [ ] 👤 `company_name` e pus provizoriu „Queens”, iar `bundle_identifier` e `com.games.simone`. Le schimbi după numele studioului sau al dezvoltatorului din Steamworks.
 - [x] `queens-gameplay/tools/export_all.sh` face întâi `--import` și apoi `--export-release` pentru fiecare preset. Merge și cu bash 3.2 de pe macOS.
-- [ ] 👤 Instalezi **Godot 4.4.x** (varianta standard, nu .NET) și **export templates 4.4.x**. Fără ele nu se poate exporta.
-- [ ] Repari problema **C7** din audit: `card.tscn` vs `Card.tscn`. Pe Linux și Steam Deck jocul crapă din cauza ei. O rezolvă sesiunea care rescrie `scripts/` și `scenes/`.
-- [ ] Repari problema **C9**: `config/icon` din `project.godot` arată spre `res://wakatime/icon.svg`, care nu există, iar plugin-ul Wakatime e activ. O rezolvă sesiunea de curățenie.
+- [x] Godot **4.8.stable** e instalat (`~/Downloads/Godot.app`; mută-l în `/Applications` sau setezi `GODOT=`). Templates: e instalat doar `macos.zip` pentru 4.8.
+- [ ] 👤 Instalezi toate export templates 4.8 (Editor → Manage Export Templates → Download) ca să poți exporta și Windows și Linux. Templates trebuie să aibă exact versiunea editorului. GodotSteam 4.24 cere Godot ≥ 4.4, deci merge și pe 4.8. Prima deschidere în 4.8 actualizează `config/features` din `project.godot`, ceea ce e OK.
+- [x] **C7** din audit (`card.tscn` vs `Card.tscn`, crash pe Linux/Deck) e rezolvată pe `main` de rescrierea clientului.
+- [x] **C9** (Wakatime și `config/icon` invalid) e rezolvată pe `main` de PR-ul de curățenie.
 - [ ] macOS pentru public: semnare **Developer ID** și **notarizare**. Ai nevoie de contul Apple Developer, 99 USD/an 👤. Setările sunt `codesign/*` și `notarization/*` în preset. Fără ele, Gatekeeper poate bloca aplicația. Alternativa e să lansezi la început doar pe Windows și Linux.
 
 ## 4. Depot-uri și SteamPipe
@@ -137,20 +138,21 @@ Sursele sunt [compat](https://partner.steamgames.com/doc/steamhardware/compat) �
   - varianta minimă acceptată pentru „Playable”: un template Steam Input de tip „mouse + trackpad”, configurat în Steamworks. Pentru „Verified” e nevoie de suport nativ pentru controller.
 - [ ] **Tastatură pe ecran.** Când jocul cere text (numele jucătorului, codul camerei), trebuie să deschidă automat tastatura Steam: `Steam.showFloatingGamepadTextInput(...)` când rulezi pe Deck (`OS.get_environment("SteamDeck") == "1"`) sau `Steam.isSteamInBigPictureMode()`. Se poate adăuga în `SteamManager` când apare UI-ul de input.
 - [ ] Fără launcher separat, cu performanță stabilă de 30 fps la 800p (ușor pentru un joc de cărți), și build-ul de Linux testat pe Deck sau în Proton.
-- [ ] Problema C7 (cale case-sensitive pentru `card.tscn`) trebuie reparată, altfel jocul **crapă pe Deck**.
+- [x] Calea case-sensitive `card.tscn` (C7) e reparată pe `main`. Rămâne de testat build-ul de Linux pe Deck sau în Proton.
 
 ## 9. Setări din `project.godot` care contează
 
 | Setare | Acum | Ce trebuie |
 |---|---|---|
-| `application/config/name` | `queens-gameplay` | `Queens`. Apare în titlul ferestrei și în folderul `user://`. |
+| `application/config/name` | `queens-gameplay` | `Queens`. Apare în titlul ferestrei, în folderul `user://` și ca `CFBundleName` / numele executabilului din `Queens.app`. |
 | `application/config/version` | lipsă | `0.1.0`, ca să se potrivească cu preset-urile |
-| `application/config/icon` | `res://wakatime/icon.svg` (nu există) | iconul propriu (C9) |
+| `application/config/icon` | `res://icon.svg` (logo Godot) | iconul propriu |
 | `display/window/size/mode` | `3` (fullscreen) | OK. Mai bine `4` (exclusive fullscreen) sau `3`, plus o opțiune în Settings pentru windowed. |
 | `display/window/size/viewport_*` | 1920×1080 | OK, dar e nevoie de **stretch mode** (vezi secțiunea 8). |
 | `display/window/stretch/*` | lipsă | `canvas_items` + `expand` |
 | `[input]` | lipsă | acțiuni pentru gamepad (vezi secțiunea 8) |
-| `[editor_plugins]` Wakatime | activ | scos (sesiunea de curățenie) |
+| `application/config/server_url` | `ws://localhost:8080/ws` | URL-ul `wss://` al serverului de producție, înainte de build-ul pentru Steam |
+| `[editor_plugins]` Wakatime | scos | – |
 | `rendering/renderer` | `gl_compatibility` | OK. Merge peste tot, inclusiv pe Deck. |
 | `[autoload] SteamManager` | **adăugat** | – |
 
@@ -158,7 +160,7 @@ Nu le-am schimbat aici, cu excepția autoload-ului, ca să nu intru în conflict
 
 ## 10. Verificare locală (cu Steam deschis)
 
-1. Instalezi Godot 4.4.x și templates. Le pui în `/Applications/Godot.app` sau setezi `GODOT=/cale/godot`.
+1. Instalezi Godot 4.4+ (testat cu 4.8.stable) și export templates pentru exact aceeași versiune. Le pui în `/Applications/Godot.app` sau setezi `GODOT=/cale/godot`.
 2. Rulezi `queens-gameplay/tools/export_all.sh macOS`.
 3. Deschizi clientul Steam și te loghezi.
 4. Rulezi `build/macos/Queens.app/Contents/MacOS/Queens` din Terminal, ca să vezi logul.
@@ -166,3 +168,12 @@ Nu le-am schimbat aici, cu excepția autoload-ului, ca să nu intru în conflict
 6. Repeți cu Steam închis. Trebuie să apară `Steam init failed ... running without Steam`, iar jocul trebuie să meargă normal.
 
 `steam_appid.txt` nu e necesar pentru acest test, pentru că `SteamManager` transmite App ID-ul direct la `steamInitEx`. Fișierul rămâne pentru rularea din editor și ca referință.
+
+### Rezultatul verificării (19.12.2026, Godot 4.8.stable, macOS)
+
+- [x] `tools/export_all.sh macOS` exportă `build/macos/Queens.app` fără erori:
+  - binar universal (x86_64 + arm64), semnat ad-hoc, versiune 0.1.0, icon `icon.icns`;
+  - `libgodotsteam…universal.dylib` și `libsteam_api.dylib` sunt în `Contents/Frameworks/`.
+- [x] Fără Steam pornit, GodotSteam se încarcă, `steamInitEx` întoarce status 1 („Could not determine Steam client install directory”), iar logul arată `[SteamManager] … running without Steam`. Jocul pornește normal.
+- [x] Fără biblioteca GodotSteam (dylib șters intenționat), Godot raportează că extensia nu s-a încărcat, logul arată `[SteamManager] GodotSteam extension not loaded …; running without Steam`, iar jocul pornește normal, fără parse error.
+- [ ] 👤 **Netestat încă:** init reușit cu Steam deschis (pașii 3–5 de mai sus). Așteptat: `[SteamManager] Steam ready: <nume> (<SteamID>), app 480`.
