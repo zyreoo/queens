@@ -1,0 +1,99 @@
+extends RefCounted
+## Client configuration: server URL, player name, per-instance profile.
+##
+## Server URL precedence (first non-empty wins):
+##   1. command line   --server=ws://host:port
+##   2. user://settings.cfg   [network] server_url
+##   3. project.godot   application/config/server_url
+##   4. DEFAULT_SERVER_URL
+## A URL without a path gets the server's WebSocket path "/ws" appended
+## (ws://localhost:8080 -> ws://localhost:8080/ws).
+##
+## --profile=NAME gives an instance its own session file
+## (user://session_NAME.cfg) so two clients on one machine do not share a
+## rejoin token. --name=NAME overrides the saved player name.
+##
+## Command-line values are read from both OS.get_cmdline_user_args() (after
+## "--") and OS.get_cmdline_args().
+##
+## Usage: const AppConfig = preload("res://scripts/app_config.gd")
+
+const DEFAULT_SERVER_URL := "ws://localhost:8080"
+const PROJECT_SETTING := "application/config/server_url"
+const SETTINGS_PATH := "user://settings.cfg"
+
+
+static func cmdline_value(key: String) -> String:
+	var prefix := "--%s=" % key
+	var args := PackedStringArray()
+	args.append_array(OS.get_cmdline_user_args())
+	args.append_array(OS.get_cmdline_args())
+	for a in args:
+		if a.begins_with(prefix):
+			return a.substr(prefix.length()).strip_edges()
+	return ""
+
+
+const WS_PATH := "/ws"
+
+
+static func server_url() -> String:
+	var v := cmdline_value("server")
+	if v.is_empty():
+		v = str(_settings().get_value("network", "server_url", "")).strip_edges()
+	if v.is_empty():
+		v = str(ProjectSettings.get_setting(PROJECT_SETTING, "")).strip_edges()
+	if v.is_empty():
+		v = DEFAULT_SERVER_URL
+	return normalize_url(v)
+
+
+static func normalize_url(u: String) -> String:
+	var scheme_end := u.find("://")
+	if scheme_end < 0:
+		u = "ws://" + u
+		scheme_end = 2
+	var rest := u.substr(scheme_end + 3)
+	if rest.find("/") < 0:
+		u += WS_PATH
+	return u
+
+
+static func profile() -> String:
+	return cmdline_value("profile").validate_filename()
+
+
+static func session_path() -> String:
+	var p := profile()
+	if p.is_empty():
+		return "user://session.cfg"
+	return "user://session_%s.cfg" % p
+
+
+static func player_name() -> String:
+	var n := cmdline_value("name")
+	if not n.is_empty():
+		return n
+	return str(_settings().get_value("player", _name_key(), "")).strip_edges()
+
+
+static func save_player_name(player_name: String) -> void:
+	var cfg := _settings()
+	cfg.set_value("player", _name_key(), player_name)
+	var err := cfg.save(SETTINGS_PATH)
+	if err != OK:
+		push_warning("Could not save %s (error %d)" % [SETTINGS_PATH, err])
+
+
+static func _name_key() -> String:
+	var p := profile()
+	return "name" if p.is_empty() else "name_" + p
+
+
+static func _settings() -> ConfigFile:
+	var cfg := ConfigFile.new()
+	# A missing file is normal on first launch; anything else is worth a warning.
+	var err := cfg.load(SETTINGS_PATH)
+	if err != OK and err != ERR_FILE_NOT_FOUND:
+		push_warning("Could not read %s (error %d)" % [SETTINGS_PATH, err])
+	return cfg
