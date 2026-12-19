@@ -108,6 +108,10 @@ func _process(delta: float) -> void:
 		_show()
 	_border_time += delta
 	_dots_time += delta
+	# Nothing is static: the panel breathes and the title bobs (brief §0).
+	if _show_tween == null or not _show_tween.is_running():
+		_panel.scale = Vector2.ONE * (1.0 + 0.008 * sin(_border_time * 2.0))
+	_title.position.y = sin(_border_time * 3.0) * 2.0
 
 	if Network.incompatible:
 		_title.text = "Update required"
