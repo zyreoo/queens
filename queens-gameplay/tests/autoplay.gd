@@ -186,9 +186,14 @@ func _game(screen: Node, gs: Node) -> void:
 				screen.call("_on_drawn_dropped", drawn, center.get_global_rect().get_center())
 			else:
 				var target = hand_cards[plays % hand_cards.size()]
-				_log("swap %s into the hand" % name)
 				_count("swap")
-				screen.call("_on_drawn_dropped", drawn, target.get_global_rect().get_center())
+				if plays % 4 == 1:
+					_log("swap %s into the hand (click, click)" % name)
+					screen.call("_on_card_clicked", target)
+					screen.call("_on_card_clicked", target)
+				else:
+					_log("swap %s into the hand (drag)" % name)
+					screen.call("_on_drawn_dropped", drawn, target.get_global_rect().get_center())
 		elif step == Protocol.STEP_KING_PEEK:
 			_log("king peek")
 			_count("king")

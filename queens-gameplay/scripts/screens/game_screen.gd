@@ -7,8 +7,8 @@ extends Control
 ## A turn (RULES.md):
 ##   step draw       click the deck to draw, or press QUEENS (twice, to confirm)
 ##   step decide     drag the drawn card to the center (discard, with its effect)
-##                   or onto one of your hand cards (swap); clicking a hand card
-##                   swaps too, the Discard button discards
+##                   or onto one of your hand cards (swap); or click a hand card
+##                   twice (select, confirm) to swap; the Discard button discards
 ##   step king_peek  click one of your cards to look at it
 ##   step jack_swap  click one of your cards, then a card of an opponent
 ##
@@ -60,6 +60,8 @@ var _selection: Array = []
 var _selection_sent := false
 ## Jack swap: my card picked first (then an opponent's card is clicked).
 var _jack_own := ""
+## Step decide: hand card clicked once; a second click on it confirms the swap.
+var _swap_pick := ""
 ## The intent we are waiting for: {"type", "card_id", "phase", "step", "turn", ...}.
 ## Cleared when the server answered: the phase, step or turn changed, or an error.
 var _pending: Dictionary = {}
@@ -80,6 +82,7 @@ func _ready() -> void:
 	GameState.room_changed.connect(_refresh)
 	GameState.peeked.connect(_on_peeked)
 	GameState.server_error.connect(_on_server_error)
+	Network.joined.connect(_on_rejoined)
 	_peek_timer = Timer.new()
 	_peek_timer.one_shot = true
 	_peek_timer.timeout.connect(_refresh)
@@ -212,6 +215,20 @@ func _on_game_changed() -> void:
 		_queens_armed = false
 	if not GameState.my_step_is(Protocol.STEP_JACK_SWAP):
 		_jack_own = ""
+	if not GameState.my_step_is(Protocol.STEP_DECIDE):
+		_swap_pick = ""
+	_refresh()
+
+
+## After a reconnect + rejoin the intent we were waiting for may have been
+## lost with the old socket: forget it and render the fresh state.
+func _on_rejoined(_msg: Dictionary) -> void:
+	_pending = {}
+	_selection.clear()
+	_selection_sent = false
+	_jack_own = ""
+	_swap_pick = ""
+	_queens_armed = false
 	_refresh()
 
 
@@ -385,7 +402,7 @@ func _render_hand(game: Dictionary, phase: String, step: String, can_act: bool) 
 	var pending_id: String = _pending.get("card_id", "")
 	for node in _hand.cards():
 		node.set_interaction(false, selecting or pick)
-		node.selected = _selection.has(node.card_id) or node.card_id == _jack_own
+		node.selected = _selection.has(node.card_id) or node.card_id == _jack_own or node.card_id == _swap_pick
 		node.pending = not pending_id.is_empty() and node.card_id == pending_id
 		node.highlighted = _drop_target == "hand" and node.card_id == _drop_card
 
@@ -409,6 +426,8 @@ func _render_status(game: Dictionary, phase: String, step: String, turn: String,
 					text = "Click QUEENS again to call it (you will not play again)"
 			elif step == Protocol.STEP_DECIDE:
 				text = "Drag the card to the center to discard it, or onto one of your cards to swap"
+				if not _swap_pick.is_empty():
+					text = "Click that card again to swap it with the drawn card"
 			elif step == Protocol.STEP_KING_PEEK:
 				text = "King! Click one of your cards to look at it"
 			elif step == Protocol.STEP_JACK_SWAP:
@@ -506,6 +525,12 @@ func _on_card_clicked(card: Control) -> void:
 	if not _pending.is_empty():
 		return
 	if GameState.my_step_is(Protocol.STEP_DECIDE):
+		# A swap cannot be undone: the first click only selects.
+		if _swap_pick != id:
+			_swap_pick = id
+			_refresh()
+			return
+		_swap_pick = ""
 		_send(Protocol.swap_drawn(id), id)
 	elif GameState.my_step_is(Protocol.STEP_KING_PEEK):
 		_send(Protocol.king_peek(id), id)

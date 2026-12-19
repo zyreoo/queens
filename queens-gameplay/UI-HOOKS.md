@@ -90,7 +90,7 @@ and `connection_error(text)` drive the connection overlay.
 | `_deck_card` | Deck. | Clickable in step `draw` → `draw_card`. |
 | `_drawn_slot` / `_drawn_card` | The drawn card, held apart from the hand. Face visible only to its owner. | Draggable in step `decide`: drop on `_center_slot` → discard, on a hand card → swap. |
 | `_center_slot` / `_center_card` | Center pile, face-up top card (`null` right after a Queen). | Drop target. |
-| `_hand` (`scripts/ui/hand_view.gd`) | My hand, cards keyed by id. | Click a card: initial selection; `decide` → swap; `king_peek` → peek; `jack_swap` → pick my card. |
+| `_hand` (`scripts/ui/hand_view.gd`) | My hand, cards keyed by id. | Click a card: initial selection; `decide` → select, click again → swap; `king_peek` → peek; `jack_swap` → pick my card. |
 | `_seats[player_id]` (`scripts/ui/opponent_seat.gd`) | Opponents around the table. `seat.hand_view` holds their face-down cards. | `jack_swap`, after picking my card: click an opponent card → `jack_swap`. |
 | `_queens_btn` | QUEENS. | Step `draw` only; first click arms, second click sends `call_queens`. |
 | `_discard_btn` | Discard without dragging. | Step `decide` only. |
