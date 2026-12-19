@@ -175,7 +175,7 @@ func _build() -> void:
 	_set_title(title)
 
 	if reason == Protocol.REASON_QUEENS:
-		_reason.text = "%s called QUEENS. Lowest score wins." % GameState.player_name(Protocol.result_called_by(res))
+		_reason.text = "%s called QUEENS. Lowest score wins; the caller loses ties." % GameState.player_name(Protocol.result_called_by(res))
 	elif reason == Protocol.REASON_DECK_EMPTY:
 		_reason.text = "No cards left to draw. Lowest score wins."
 	elif reason == Protocol.REASON_ABANDONED:
