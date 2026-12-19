@@ -160,9 +160,11 @@ func _report_overflow() -> void:
 	var stack: Array[Node] = [self]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
-		for c in n.get_children():
-			stack.append(c)
 		var ctl := n as Control
+		# Children of a clipping control are cut to its rect (e.g. Effects.light_sweep bars).
+		if ctl == null or not ctl.clip_contents:
+			for c in n.get_children():
+				stack.append(c)
 		if ctl == null or not ctl.is_visible_in_tree():
 			continue
 		var r := ctl.get_global_rect()
