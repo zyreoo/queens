@@ -1,33 +1,64 @@
-# Node.js
+# ---------- Godot 4 ----------
+# Cache-ul editorului / importurilor. *.import și *.uid SE COMIT (nu le ignora).
+.godot/
+/android/
+# Build-uri exportate
+/build/
+/export/
+queens-gameplay/build/
+queens-gameplay/export/
+*.pck
+*.dmg
+*.exe
+*.x86_64
+*.app/
+# Mono/C# (dacă va fi folosit)
+.mono/
+data_*/
+mono_crash.*.json
+
+# ---------- Node (legacy) ----------
 node_modules/
-npm-debug.log
-yarn-debug.log
-yarn-error.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.npm/
 
-# Environment variables
+# ---------- Go ----------
+/bin/
+*.test
+*.out
+coverage.*
+go.work
+go.work.sum
+vendor/
+
+# ---------- Secrets / TLS ----------
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+ssl/
 
-# IDE
+# ---------- macOS / OS ----------
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+Icon?
+Thumbs.db
+desktop.ini
+
+# ---------- Editoare ----------
 .idea/
 .vscode/
 *.swp
 *.swo
+*~
 
-# OS
-.DS_Store
-Thumbs.db
-
-# Build output
-dist/
-build/
-.next/
-
-# Logs
+# ---------- Logs ----------
 logs/
-*.log 
-# Secrets / TLS
-*.pem
-*.key
-ssl/
+*.log
