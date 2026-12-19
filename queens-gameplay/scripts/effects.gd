@@ -313,9 +313,12 @@ func save_screenshot(name_hint: String = "") -> String:
 	DirAccess.make_dir_recursive_absolute(dir)
 	var stamp := Time.get_datetime_string_from_system(false, true).replace(":", "-").replace(" ", "_")
 	var path := "%s/%s%s.png" % [dir, (name_hint + "_") if not name_hint.is_empty() else "", stamp]
+	# macOS stops the main loop's drawing while the window is occluded; force a
+	# frame so the readback is never stale.
+	RenderingServer.force_draw()
 	var img := get_viewport().get_texture().get_image()
 	img.save_png(path)
-	print("screenshot saved: ", path)
+	print("screenshot saved: %s (frame %d, %d fps)" % [path, Engine.get_frames_drawn(), int(Engine.get_frames_per_second())])
 	return path
 
 
@@ -327,6 +330,8 @@ func _apply_window_env() -> void:
 		var w := get_window()
 		w.mode = Window.MODE_WINDOWED
 		w.size = want
+		# macOS skips rendering an occluded window (stale screenshots): stay on top.
+		w.always_on_top = true
 		# macOS leaves fullscreen asynchronously: re-apply a few times.
 		for i in 4:
 			get_tree().create_timer(0.25 * (i + 1)).timeout.connect(func() -> void:

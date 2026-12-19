@@ -86,7 +86,6 @@ mouse_filter = 2
 theme_override_colors/font_color = Color(0.56, 0.64, 0.61, 1)
 theme_override_font_sizes/font_size = 22
 text = "Room"
-text_overrun_behavior = 3
 
 [node name="DeckLabel" type="Label" parent="LeftPanel/VBox"]
 layout_mode = 2
@@ -205,7 +204,6 @@ layout_mode = 2
 mouse_filter = 2
 theme_override_font_sizes/font_size = 33
 text = "You"
-text_overrun_behavior = 3
 
 [node name="Buttons" type="HBoxContainer" parent="."]
 layout_mode = 1

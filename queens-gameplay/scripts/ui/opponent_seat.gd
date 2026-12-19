@@ -60,7 +60,6 @@ func _init() -> void:
 	_turn_chip.visible = false
 	row.add_child(_turn_chip)
 	_name_label = UI.label("", 33)
-	_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	row.add_child(_name_label)
 	_count_chip = UI.chip("0", UI.COLOR_MUTED, 22)
 	row.add_child(_count_chip)

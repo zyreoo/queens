@@ -42,6 +42,7 @@ var shot_index := 0
 var seen_effects := {}
 var act_at_msec := 0
 var act_pending := false
+var next_list_msec := 0
 
 
 func _initialize() -> void:
@@ -141,7 +142,9 @@ func _menu(screen: Node, gs: Node) -> void:
 				_log("join %s" % Protocol.listed_code(r))
 				screen.call("_join", Protocol.listed_code(r))
 				return
-		screen.call("_request_rooms")
+		if Time.get_ticks_msec() >= next_list_msec:
+			next_list_msec = Time.get_ticks_msec() + 2000
+			screen.call("_request_rooms")
 
 
 func _lobby(screen: Node, gs: Node) -> void:
@@ -169,6 +172,13 @@ func _game(screen: Node, gs: Node) -> void:
 		var cards: Array = hand_view.cards()
 		if cards.size() < 2:
 			return
+		if not act_pending:
+			act_pending = true
+			act_at_msec = Time.get_ticks_msec() + int(act_delay * 1000.0)
+			return
+		if Time.get_ticks_msec() < act_at_msec:
+			return
+		act_pending = false
 		acted_version = gs.version
 		_log("select 2 cards")
 		screen.call("_on_hand_card_clicked", cards[0])

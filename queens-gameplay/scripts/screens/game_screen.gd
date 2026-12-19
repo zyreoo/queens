@@ -216,13 +216,16 @@ func _apply_layout() -> void:
 	if _hand.card_size != card:
 		_hand.set_card_size(card)
 	_hand.offset_top = -244.0 if compact else -290.0
-	_status.offset_top = -210.0 if compact else -240.0
+	_status.offset_top = -174.0 if compact else -240.0
 	_status.offset_bottom = _status.offset_top + 48.0
 	_action.offset_top = 118.0 if compact else 132.0
 	_action.offset_bottom = _action.offset_top + 32.0
 	for key in _seat_slots:
 		var s: Control = _seat_slots[key]
 		if key == "top":
+			# Shrink the top plaque so the status line clears it on short screens.
+			s.pivot_offset = Vector2(s.size.x * 0.5, 0.0)
+			s.scale = Vector2.ONE * (0.8 if compact else 1.0)
 			continue
 		s.offset_top = -200.0 if compact else -158.0
 		s.offset_bottom = s.offset_top + OpponentSeat.SEAT_SIZE.y
