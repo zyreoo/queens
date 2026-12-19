@@ -176,4 +176,4 @@ Nu le-am schimbat aici, cu excepția autoload-ului, ca să nu intru în conflict
   - `libgodotsteam…universal.dylib` și `libsteam_api.dylib` sunt în `Contents/Frameworks/`.
 - [x] Fără Steam pornit, GodotSteam se încarcă, `steamInitEx` întoarce status 1 („Could not determine Steam client install directory”), iar logul arată `[SteamManager] … running without Steam`. Jocul pornește normal.
 - [x] Fără biblioteca GodotSteam (dylib șters intenționat), Godot raportează că extensia nu s-a încărcat, logul arată `[SteamManager] GodotSteam extension not loaded …; running without Steam`, iar jocul pornește normal, fără parse error.
-- [ ] 👤 **Netestat încă:** init reușit cu Steam deschis (pașii 3–5 de mai sus). Așteptat: `[SteamManager] Steam ready: <nume> (<SteamID>), app 480`.
+- [x] **Cu Steam deschis și logat:** `steamInitEx(480)` reușește, iar logul arată `[SteamManager] Steam ready: <numele Steam> (<SteamID64>), app 480`. Dacă rulezi imediat după ce pornește Steam, înainte să termine logarea, primești `ConnectToGlobalUser failed` și jocul trece pe fallback fără Steam. Asta e normal.
