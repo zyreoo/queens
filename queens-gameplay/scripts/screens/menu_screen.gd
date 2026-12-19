@@ -67,7 +67,8 @@ var _conn_chip: PanelContainer
 var _chip_tween: Tween
 var _chip_state := ""
 var _logo_letters: Array[JuicyLabel] = []
-var _logo_pop: Array = []             # Juice.Spring per letter: scale 0 -> 1 pop-in
+var _logo_pop: Array = []             # Effects.Spring per letter: scale 0 -> 1 pop-in
+var _pending_code := ""               # room code from a Steam invite, joined once connected
 var _logo_mark: TextureRect
 var _logo_time := 0.0
 var _rooms_signature := ""
@@ -79,7 +80,7 @@ func _ready() -> void:
 	var bg := TableBackground.create()
 	add_child(bg)
 	move_child(bg, 0)
-	_apply_palette(bg)
+	bg.apply_preset("menu", 0.0)
 	var sparkles := Juice.sparkles(self, [UI.COLOR_PINK, UI.COLOR_PURPLE])
 	move_child(sparkles, 1)
 	_style_panels()
@@ -92,7 +93,12 @@ func _ready() -> void:
 	Network.state_changed.connect(func(_s: int) -> void: _refresh_status())
 	Network.connection_error.connect(func(_m: String) -> void: _refresh_status())
 	GameState.room_list_changed.connect(_fill_rooms)
-	Network.hello.connect(func(_m: Dictionary) -> void: _request_rooms())
+	Network.hello.connect(func(_m: Dictionary) -> void:
+		_request_rooms()
+		_join_pending())
+	# Steam friend invites: "Join game" while running, or a cold launch via invite.
+	SteamManager.room_join_requested.connect(_on_invite_code)
+	_on_invite_code(SteamManager.take_pending_room_code())
 	GameState.server_error.connect(_on_server_error)
 	_fill_rooms()
 	_refresh_status()
@@ -104,33 +110,21 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_logo_time += delta
 	if _logo_mark != null:
-		_logo_mark.position.y = sin(_logo_time * LOGO_BOB_SPEED - LOGO_PHASE_STEP) * LOGO_BOB_PX
-		_logo_mark.rotation = sin(_logo_time * 1.2) * 0.04
+		_logo_mark.position.y = sin(_logo_time * LOGO_BOB_SPEED - LOGO_PHASE_STEP) * LOGO_BOB_PX * Effects.motion_scale
+		_logo_mark.rotation = sin(_logo_time * 1.2) * 0.04 * Effects.motion_scale
 	for i in _logo_letters.size():
 		var l := _logo_letters[i]
 		var phase := i * LOGO_PHASE_STEP
-		var sp: Juice.Spring = _logo_pop[i]
-		l.scale = Vector2.ONE * maxf(0.0, sp.step(delta))
-		l.position.y = sin(_logo_time * LOGO_BOB_SPEED + phase) * LOGO_BOB_PX
-		l.rotation = sin(_logo_time * 1.2 + phase) * 0.02
+		var sp: Effects.Spring = _logo_pop[i]
+		l.scale = Vector2.ONE * maxf(0.0, float(sp.step(delta)))
+		l.position.y = sin(_logo_time * LOGO_BOB_SPEED + phase) * LOGO_BOB_PX * Effects.motion_scale
+		l.rotation = sin(_logo_time * 1.2 + phase) * 0.02 * Effects.motion_scale
 		# Mostly gold, with a magenta sweep passing through the letters.
 		var k := pow(0.5 - 0.5 * cos(_logo_time * TAU / LOGO_HUE_PERIOD + phase * 0.6), 3.0)
 		l.add_theme_color_override("font_color", UI.COLOR_GOLD.lerp(UI.COLOR_MAGENTA, k))
 
 
 # --- build -------------------------------------------------------------------------
-
-## Menu aurora: purple -> magenta -> pink, lightness cap raised (ART-DIRECTION §0).
-func _apply_palette(bg: Control) -> void:
-	bg.set_shader_param("col_a", UI.COLOR_AURORA_DARK.lerp(UI.COLOR_PURPLE, 0.35))
-	bg.set_shader_param("col_b", UI.COLOR_PURPLE)
-	bg.set_shader_param("col_c", UI.COLOR_PINK)
-	bg.set_shader_param("ink", UI.COLOR_AURORA_DARK)
-	bg.set_shader_param("weight_b", 0.95)
-	bg.set_shader_param("weight_c", 0.8)
-	bg.set_shader_param("max_lightness", 0.55)
-	bg.set_shader_param("speed", 0.11)
-
 
 ## Panels nest dark-on-aurora: deep ground fill, a lighter purple rim.
 func _style_panels() -> void:
@@ -168,12 +162,15 @@ func _build_logo() -> void:
 		l.size = sz
 		l.pivot_offset = sz / 2.0
 		_logo_letters.append(l)
-		_logo_pop.append(Juice.Spring.new(1.0, 260.0, 14.0))
+		_logo_pop.append(Effects.Spring.new(1.0, 260.0, 14.0))
 
 
 func _build_controls() -> void:
 	_name_edit.max_length = Protocol.MAX_PLAYER_NAME
-	_name_edit.text = Network.player_name
+	var saved := Network.player_name.strip_edges()
+	if saved.is_empty() or saved == "Player":
+		saved = SteamManager.player_name   # Steam persona when available, "Player" otherwise
+	_name_edit.text = saved
 	_name_edit.text_changed.connect(func(_t: String) -> void: _store_name())
 	_room_name_edit.max_length = Protocol.MAX_ROOM_NAME
 	for n in range(Protocol.MIN_PLAYERS, Protocol.MAX_PLAYERS + 1):
@@ -230,25 +227,29 @@ func _play_entry() -> void:
 	# Letters start at scale 0 and pop in one after another (0 -> ~1.2 -> 1 on
 	# an underdamped spring); the whole screen rises from below on a spring.
 	for i in _logo_letters.size():
-		var sp: Juice.Spring = _logo_pop[i]
+		var sp: Effects.Spring = _logo_pop[i]
 		sp.snap(0.0)
 	_logo_mark.scale = Vector2.ZERO
 	_body.modulate.a = 0.0
 	await get_tree().process_frame
 	if not is_inside_tree():
 		return
-	Juice.slide_in_from_below(_body, ENTRY_SLIDE_PX)
+	# Whole screen rises from below on a spring (brief §7), after the first layout.
+	var rest := _body.position
+	_body.position = rest + Vector2(0, ENTRY_SLIDE_PX)
+	Effects.spring_follow(_body, rest, 220.0, 20.0)
+	_body.create_tween().tween_property(_body, "modulate:a", 1.0, 0.2)
 	var mark_tw := _logo_mark.create_tween()
 	mark_tw.tween_interval(0.15)
 	mark_tw.tween_property(_logo_mark, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	for i in _logo_letters.size():
-		var sp: Juice.Spring = _logo_pop[i]
+		var sp: Effects.Spring = _logo_pop[i]
 		var tw := create_tween()
 		tw.tween_interval(0.25 + i * LETTER_POP_STAGGER)
 		tw.tween_callback(func() -> void:
-			sp.velocity = 14.0   # kick so it overshoots to ~1.2 before settling
 			sp.target = 1.0
-			AudioManager.play("card_pick", 0.0, 1.0 + i * 0.06))
+			sp.impulse(14.0)   # kick so it overshoots to ~1.2 before settling
+			Effects.play_chain("button_hover", i))
 
 
 # --- behaviour (unchanged protocol calls) --------------------------------------------
@@ -391,7 +392,7 @@ func _lift_row(panel: Control, up: bool) -> void:
 		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(panel, "modulate", Color(1.18, 1.18, 1.18) if up else Color.WHITE, 0.12)
 	if up:
-		Juice.juice_up(panel, 0.03, 0.004, 0.35)
+		Effects.juice_up(panel, 0.03, 0.004, 0.35)
 		AudioManager.play("button_hover", 0.08)
 
 
@@ -407,9 +408,28 @@ func _on_row_input(panel: Control, ev: InputEvent) -> void:
 		Effects.shake(panel, 6.0, 0.25)
 		AudioManager.play("error")
 		return
-	Juice.juice_up(panel, 0.08, 0.01)
+	Effects.juice_up(panel, 0.08, 0.01)
 	AudioManager.play("button_press")
 	_on_room_activated(str(panel.get_meta("code")))
+
+
+## A room code from a Steam invite: join now if connected, else once hello arrives.
+func _on_invite_code(code: String) -> void:
+	code = code.strip_edges()
+	if code.is_empty():
+		return
+	_pending_code = code
+	_code_edit.text = code
+	_set_status("Joining %s from your Steam invite…" % code, UI.COLOR_CYAN)
+	_join_pending()
+
+
+func _join_pending() -> void:
+	if _pending_code.is_empty() or not Network.is_connected_to_server():
+		return
+	var code := _pending_code
+	_pending_code = ""
+	_join(code)
 
 
 ## Kept for callers of the old ItemList API: joins the room with that code.
@@ -439,7 +459,7 @@ func _set_busy(b: bool) -> void:
 func _set_status(text: String, color: Color) -> void:
 	_status.add_theme_color_override("font_color", color)
 	if _status.set_text_juicy(text):
-		Juice.juice_up(_status, 0.08, 0.01)
+		Effects.juice_up(_status, 0.08, 0.01)
 
 
 func _refresh_status() -> void:
@@ -486,7 +506,7 @@ func _set_chip(state: String) -> void:
 		sb.bg_color = color
 		sb.border_color = color.darkened(0.45)
 	(_conn_chip.get_node("Text") as Label).text = text
-	Juice.juice_up(_conn_chip, 0.35, 0.12)
+	Effects.juice_up(_conn_chip, 0.35, 0.12)
 	if _chip_tween != null:
 		_chip_tween.kill()
 		_chip_tween = null
