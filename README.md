@@ -29,10 +29,14 @@ queens/
 Serverul activ e în repo-ul separat **`zyreoo/queens-server-go`** (privat).
 Protocolul (mesaje WebSocket JSON) e descris acolo în `PROTOCOL.md`.
 
-Rulare locală:
+Rulare locală (clonează-l lângă acest repo):
 
 ```bash
-cd ../queens-server-go && go run ./cmd/server
+git clone https://github.com/zyreoo/queens-server-go.git
+```
+
+```bash
+cd queens-server-go && go run ./cmd/server
 ```
 
 Ascultă pe `ws://localhost:8080/ws` (health check: `http://localhost:8080/health`).

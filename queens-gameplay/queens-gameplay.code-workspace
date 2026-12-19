@@ -4,7 +4,7 @@
 			"path": "."
 		},
 		{
-			"path": "../queens-server"
+			"path": "../legacy/queens-server-node"
 		}
 	]
 }
