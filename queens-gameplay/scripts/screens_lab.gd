@@ -205,7 +205,7 @@ func _report_overflow() -> void:
 		for c in n.get_children():
 			stack.append(c)
 		var ctl := n as Control
-		if ctl == null or not ctl.is_visible_in_tree():
+		if ctl == null or not ctl.is_visible_in_tree() or ctl.name == "LightSweep" or (ctl.get_parent() != null and ctl.get_parent().name == "LightSweep"):
 			continue
 		var r := ctl.get_global_rect()
 		if r.end.y > vp.y + 1.0 or r.end.x > vp.x + 1.0 or r.position.y < -1.0:

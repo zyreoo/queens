@@ -19,11 +19,18 @@ extends Control
 ##   letters drop in one after another and bounce into place.
 ## - Hover grows (buttons 1.06x, list rows lift 4 px and brighten), press
 ##   squashes into the hard shadow. The living swirl background never stops.
+## BALATRO-BRIEF pass (docs/BALATRO-BRIEF.md, ART-DIRECTION §0): the swirl is
+## the menu's own purple -> magenta -> pink aurora, the screen slides in from
+## below on a spring, letters pop in per letter (0 -> 1.2 -> 1) next to the
+## crown mark, every hover/click juices (wiggle + slab press), light bars
+## sweep the panels and pixel sparkles drift so nothing is static for 3 s.
 
 const Protocol = preload("res://scripts/protocol.gd")
 const AppConfig = preload("res://scripts/app_config.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 const TableBackground = preload("res://scripts/ui/table_background.gd")
+const Juice = preload("res://scripts/ui/juice.gd")
+const LOGO_MARK := preload("res://assets/logo_mark.png")
 
 const LOGO_TEXT := "QUEENS"
 const LOGO_FONT_SIZE := 110
@@ -32,9 +39,10 @@ const LOGO_BOB_SPEED := 2.0       # rad/s (art direction: idle bob 2.0 ± 0.3)
 const LOGO_PHASE_STEP := 0.35
 const LOGO_HUE_PERIOD := 9.0      # s for one gold -> magenta -> gold cycle
 const ROW_LIFT_PX := 4.0
-const ENTRY_SLIDE_PX := 640.0
-const ENTRY_DURATION := 0.35
+const ENTRY_SLIDE_PX := 520.0
+const LETTER_POP_STAGGER := 0.07
 
+@onready var _body: MarginContainer = $Body
 @onready var _logo: HBoxContainer = $Body/Column/LogoBox/Logo
 @onready var _play_panel: PanelContainer = $Body/Column/Columns/PlaySlot/PlayPanel
 @onready var _rooms_panel: PanelContainer = $Body/Column/Columns/RoomsSlot/RoomsPanel
@@ -59,7 +67,8 @@ var _conn_chip: PanelContainer
 var _chip_tween: Tween
 var _chip_state := ""
 var _logo_letters: Array[JuicyLabel] = []
-var _logo_drop: Array[float] = []     # extra y per letter while dropping in
+var _logo_pop: Array = []             # Juice.Spring per letter: scale 0 -> 1 pop-in
+var _logo_mark: TextureRect
 var _logo_time := 0.0
 var _rooms_signature := ""
 var _was_connected := false
@@ -70,6 +79,10 @@ func _ready() -> void:
 	var bg := TableBackground.create()
 	add_child(bg)
 	move_child(bg, 0)
+	_apply_palette(bg)
+	var sparkles := Juice.sparkles(self, [UI.COLOR_PINK, UI.COLOR_PURPLE])
+	move_child(sparkles, 1)
+	_style_panels()
 	_fit_to_slot(_play_panel, true)
 	_fit_to_slot(_rooms_panel, false)
 	_build_logo()
@@ -90,10 +103,16 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_logo_time += delta
+	if _logo_mark != null:
+		_logo_mark.position.y = sin(_logo_time * LOGO_BOB_SPEED - LOGO_PHASE_STEP) * LOGO_BOB_PX
+		_logo_mark.rotation = sin(_logo_time * 1.2) * 0.04
 	for i in _logo_letters.size():
 		var l := _logo_letters[i]
 		var phase := i * LOGO_PHASE_STEP
-		l.position.y = _logo_drop[i] + sin(_logo_time * LOGO_BOB_SPEED + phase) * LOGO_BOB_PX
+		var sp: Juice.Spring = _logo_pop[i]
+		l.scale = Vector2.ONE * maxf(0.0, sp.step(delta))
+		l.position.y = sin(_logo_time * LOGO_BOB_SPEED + phase) * LOGO_BOB_PX
+		l.rotation = sin(_logo_time * 1.2 + phase) * 0.02
 		# Mostly gold, with a magenta sweep passing through the letters.
 		var k := pow(0.5 - 0.5 * cos(_logo_time * TAU / LOGO_HUE_PERIOD + phase * 0.6), 3.0)
 		l.add_theme_color_override("font_color", UI.COLOR_GOLD.lerp(UI.COLOR_MAGENTA, k))
@@ -101,7 +120,41 @@ func _process(delta: float) -> void:
 
 # --- build -------------------------------------------------------------------------
 
+## Menu aurora: purple -> magenta -> pink, lightness cap raised (ART-DIRECTION §0).
+func _apply_palette(bg: Control) -> void:
+	bg.set_shader_param("col_a", UI.COLOR_AURORA_DARK.lerp(UI.COLOR_PURPLE, 0.35))
+	bg.set_shader_param("col_b", UI.COLOR_PURPLE)
+	bg.set_shader_param("col_c", UI.COLOR_PINK)
+	bg.set_shader_param("ink", UI.COLOR_AURORA_DARK)
+	bg.set_shader_param("weight_b", 0.95)
+	bg.set_shader_param("weight_c", 0.8)
+	bg.set_shader_param("max_lightness", 0.55)
+	bg.set_shader_param("speed", 0.11)
+
+
+## Panels nest dark-on-aurora: deep ground fill, a lighter purple rim.
+func _style_panels() -> void:
+	for panel in [_play_panel, _rooms_panel]:
+		var sb := UI.panel_style(Color(UI.COLOR_AURORA_DARK, 0.9), UI.COLOR_PURPLE.lightened(0.25), 3)
+		sb.shadow_color = Color(UI.COLOR_AURORA_DARK, 0.9)
+		panel.add_theme_stylebox_override("panel", sb)
+		Juice.light_sweep(panel, Color(UI.COLOR_PINK, 0.10))
+
+
 func _build_logo() -> void:
+	# Crown mark (assets/logo_mark.png, 64 px) at 2x, nearest, bobbing with the letters.
+	var mark_slot := Control.new()
+	mark_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mark_slot.custom_minimum_size = Vector2(128, 128)
+	_logo_mark = TextureRect.new()
+	_logo_mark.texture = LOGO_MARK
+	_logo_mark.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_logo_mark.stretch_mode = TextureRect.STRETCH_SCALE
+	_logo_mark.size = Vector2(128, 128)
+	_logo_mark.pivot_offset = Vector2(64, 64)
+	_logo_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mark_slot.add_child(_logo_mark)
+	_logo.add_child(mark_slot)
 	for i in LOGO_TEXT.length():
 		var slot := Control.new()
 		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -113,8 +166,9 @@ func _build_logo() -> void:
 		var sz := l.get_combined_minimum_size()
 		slot.custom_minimum_size = sz
 		l.size = sz
+		l.pivot_offset = sz / 2.0
 		_logo_letters.append(l)
-		_logo_drop.append(0.0)
+		_logo_pop.append(Juice.Spring.new(1.0, 260.0, 14.0))
 
 
 func _build_controls() -> void:
@@ -156,6 +210,7 @@ func _wire_button(b: Button, on_pressed: Callable) -> void:
 	b.pivot_offset = b.size / 2.0
 	b.resized.connect(func() -> void: b.pivot_offset = b.size / 2.0)
 	Effects.add_button_effects(b)
+	Juice.wire_button(b)
 
 
 func _build_chip() -> void:
@@ -172,30 +227,28 @@ func _version_text() -> String:
 # --- entry animation -------------------------------------------------------------
 
 func _play_entry() -> void:
-	# Letters start high and invisible, drop in staggered with an overshoot.
+	# Letters start at scale 0 and pop in one after another (0 -> ~1.2 -> 1 on
+	# an underdamped spring); the whole screen rises from below on a spring.
 	for i in _logo_letters.size():
-		var l := _logo_letters[i]
-		_logo_drop[i] = -260.0
-		l.modulate.a = 0.0
-		var tw := l.create_tween()
-		tw.tween_interval(0.05 + i * 0.07)
-		tw.set_parallel(true)
-		tw.tween_method(func(v: float) -> void: _logo_drop[i] = v, -260.0, 0.0, 0.45) \
-			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		tw.tween_property(l, "modulate:a", 1.0, 0.15)
-	# Panels slide in from their side (they sit in plain Control slots, so the
-	# container layout never fights the tween).
-	_slide_in(_play_panel, -ENTRY_SLIDE_PX)
-	_slide_in(_rooms_panel, ENTRY_SLIDE_PX)
-
-
-func _slide_in(panel: Control, from_x: float) -> void:
-	panel.position.x = from_x
-	panel.modulate.a = 0.0
-	var tw := panel.create_tween().set_parallel(true)
-	tw.tween_property(panel, "position:x", 0.0, ENTRY_DURATION) \
-		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(panel, "modulate:a", 1.0, ENTRY_DURATION * 0.6)
+		var sp: Juice.Spring = _logo_pop[i]
+		sp.snap(0.0)
+	_logo_mark.scale = Vector2.ZERO
+	_body.modulate.a = 0.0
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	Juice.slide_in_from_below(_body, ENTRY_SLIDE_PX)
+	var mark_tw := _logo_mark.create_tween()
+	mark_tw.tween_interval(0.15)
+	mark_tw.tween_property(_logo_mark, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	for i in _logo_letters.size():
+		var sp: Juice.Spring = _logo_pop[i]
+		var tw := create_tween()
+		tw.tween_interval(0.25 + i * LETTER_POP_STAGGER)
+		tw.tween_callback(func() -> void:
+			sp.velocity = 14.0   # kick so it overshoots to ~1.2 before settling
+			sp.target = 1.0
+			AudioManager.play("card_pick", 0.0, 1.0 + i * 0.06))
 
 
 # --- behaviour (unchanged protocol calls) --------------------------------------------
@@ -287,7 +340,8 @@ func _make_room_row(r: Dictionary) -> Control:
 	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var panel := PanelContainer.new()
-	var sb := UI.panel_style(UI.COLOR_PANEL, UI.COLOR_FELT_LIGHT, 2)
+	var sb := UI.panel_style(Color(UI.COLOR_PURPLE.darkened(0.6), 0.9), UI.COLOR_PURPLE.lightened(0.15), 2)
+	sb.shadow_color = Color(UI.COLOR_AURORA_DARK, 0.9)
 	sb.set_content_margin_all(12)
 	sb.content_margin_left = 18
 	sb.content_margin_right = 18
@@ -337,6 +391,7 @@ func _lift_row(panel: Control, up: bool) -> void:
 		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(panel, "modulate", Color(1.18, 1.18, 1.18) if up else Color.WHITE, 0.12)
 	if up:
+		Juice.juice_up(panel, 0.03, 0.004, 0.35)
 		AudioManager.play("button_hover", 0.08)
 
 
@@ -352,7 +407,7 @@ func _on_row_input(panel: Control, ev: InputEvent) -> void:
 		Effects.shake(panel, 6.0, 0.25)
 		AudioManager.play("error")
 		return
-	Effects.punch_scale(panel, 1.04, 0.2)
+	Juice.juice_up(panel, 0.08, 0.01)
 	AudioManager.play("button_press")
 	_on_room_activated(str(panel.get_meta("code")))
 
@@ -383,7 +438,8 @@ func _set_busy(b: bool) -> void:
 
 func _set_status(text: String, color: Color) -> void:
 	_status.add_theme_color_override("font_color", color)
-	_status.set_text_juicy(text)
+	if _status.set_text_juicy(text):
+		Juice.juice_up(_status, 0.08, 0.01)
 
 
 func _refresh_status() -> void:
@@ -430,7 +486,7 @@ func _set_chip(state: String) -> void:
 		sb.bg_color = color
 		sb.border_color = color.darkened(0.45)
 	(_conn_chip.get_node("Text") as Label).text = text
-	Effects.punch_scale(_conn_chip, 1.2, 0.25)
+	Juice.juice_up(_conn_chip, 0.35, 0.12)
 	if _chip_tween != null:
 		_chip_tween.kill()
 		_chip_tween = null
