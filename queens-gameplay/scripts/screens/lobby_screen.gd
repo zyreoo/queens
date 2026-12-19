@@ -18,16 +18,22 @@ extends Control
 ## - Join / leave are physical: a plaque pops in with an overshoot, shrinks
 ##   out when someone leaves. The primary button (READY) is the biggest and
 ##   turns green once set; LEAVE is a quiet ghost button beside it.
+## BALATRO-BRIEF pass (docs/BALATRO-BRIEF.md, ART-DIRECTION §0): the swirl is
+## the lobby's own teal -> cyan -> lime wave, the screen rises from below on a
+## spring, plaques pop in on springs, every hover/click juices (wiggle + slab
+## press), light bars sweep the plaques and pixel sparkles drift.
 
 const Protocol = preload("res://scripts/protocol.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 const TableBackground = preload("res://scripts/ui/table_background.gd")
+const Juice = preload("res://scripts/ui/juice.gd")
 
 const BREATHE_PERIOD := 3.0
 const BREATHE_AMPLITUDE := 0.0075     # 1.0 <-> 1.015
 const PLAQUE_MIN_SIZE := Vector2(250, 170)
 const COPIED_SECONDS := 1.2
 
+@onready var _body: MarginContainer = $Body
 @onready var _title: JuicyLabel = $Body/Column/RoomName
 @onready var _code_box: CenterContainer = $Body/Column/CodeBox
 @onready var _info: JuicyLabel = $Body/Column/Info
@@ -40,7 +46,7 @@ var _code_chip: PanelContainer
 var _code_label: Label
 var _code_text := ""
 var _copied_tween: Tween
-# player id -> {"node": PanelContainer, "phase": float, "pop": float, "ready": bool, "sig": String}
+# player id -> {"node": PanelContainer, "phase": float, "pop": Juice.Spring, "ready": bool, "sig": String}
 var _plaques: Dictionary = {}
 var _time := 0.0
 var _first_refresh := true
@@ -54,6 +60,9 @@ func _ready() -> void:
 	var bg := TableBackground.create()
 	add_child(bg)
 	move_child(bg, 0)
+	_apply_palette(bg)
+	var sparkles := Juice.sparkles(self, [UI.COLOR_TEAL, UI.COLOR_LIME])
+	move_child(sparkles, 1)
 	_build_code_chip()
 	_wire_button(_ready_btn, _toggle_ready)
 	_wire_button(_leave_btn, func() -> void: GameState.leave_room())
@@ -62,6 +71,10 @@ func _ready() -> void:
 	GameState.server_error.connect(func(_c: String, text: String, _t: String) -> void: _set_status(text, true))
 	_refresh()
 	_title.pop()
+	_body.modulate.a = 0.0
+	await get_tree().process_frame
+	if is_inside_tree():
+		Juice.slide_in_from_below(_body, 520.0)
 
 
 func _process(delta: float) -> void:
@@ -72,17 +85,31 @@ func _process(delta: float) -> void:
 		if not is_instance_valid(node):
 			continue
 		var breathe := 1.0 + BREATHE_AMPLITUDE + BREATHE_AMPLITUDE * sin(_time * TAU / BREATHE_PERIOD + float(p["phase"]))
+		var pop: Juice.Spring = p["pop"]
 		node.pivot_offset = node.size / 2.0
-		node.scale = Vector2.ONE * breathe * float(p["pop"])
+		node.scale = Vector2.ONE * breathe * maxf(0.0, pop.step(delta))
+		node.rotation = sin(_time * 1.2 + float(p["phase"])) * 0.01
 
 
 # --- build -------------------------------------------------------------------------
+
+## Lobby waves: teal -> cyan -> lime over the deep ground (ART-DIRECTION §0).
+func _apply_palette(bg: Control) -> void:
+	bg.set_shader_param("col_a", UI.COLOR_BG_DEEP.lerp(UI.COLOR_TEAL, 0.22))
+	bg.set_shader_param("col_b", UI.COLOR_TEAL)
+	bg.set_shader_param("col_c", UI.COLOR_LIME)
+	bg.set_shader_param("weight_b", 0.9)
+	bg.set_shader_param("weight_c", 0.7)
+	bg.set_shader_param("max_lightness", 0.46)
+	bg.set_shader_param("speed", 0.1)
+
 
 func _wire_button(b: Button, on_pressed: Callable) -> void:
 	b.pressed.connect(on_pressed)
 	b.pivot_offset = b.size / 2.0
 	b.resized.connect(func() -> void: b.pivot_offset = b.size / 2.0)
 	Effects.add_button_effects(b)
+	Juice.wire_button(b)
 
 
 func _build_code_chip() -> void:
@@ -112,8 +139,8 @@ func _build_ready_styles() -> void:
 		var sb := base.duplicate() as StyleBoxFlat
 		if sb == null:
 			continue
-		sb.bg_color = UI.COLOR_GREEN.darkened(0.08 if state == "pressed" else 0.0)
-		sb.border_color = UI.COLOR_GREEN.darkened(0.45)
+		sb.bg_color = UI.COLOR_LIME.darkened(0.08 if state == "pressed" else 0.0)
+		sb.border_color = UI.COLOR_LIME.darkened(0.45)
 		_ready_styles[state] = sb
 
 
@@ -129,11 +156,8 @@ func _set_ready_look(is_ready: bool) -> void:
 # --- code chip ---------------------------------------------------------------------
 
 func _hover_chip(on: bool) -> void:
-	_code_chip.pivot_offset = _code_chip.size / 2.0
-	var tw := _code_chip.create_tween()
-	tw.tween_property(_code_chip, "scale", Vector2.ONE * (1.06 if on else 1.0), 0.15) \
-		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	if on:
+		Juice.juice_up(_code_chip, 0.06, 0.04, 0.35)
 		AudioManager.play("button_hover", 0.08)
 
 
@@ -146,7 +170,7 @@ func _copy_code() -> void:
 	DisplayServer.clipboard_set(Protocol.room_code(GameState.room))
 	_set_status("Room code copied.", false)
 	AudioManager.play("button_press")
-	Effects.punch_scale(_code_chip, 1.25, 0.3)
+	Juice.juice_up(_code_chip, 0.4, 0.12)
 	Effects.burst(_code_chip.global_position + _code_chip.size / 2.0, UI.COLOR_GOLD, 14)
 	_code_label.text = "COPIED ✓"
 	if _copied_tween != null:
@@ -169,7 +193,7 @@ func _refresh() -> void:
 		_code_text = code
 		if _copied_tween == null or not _copied_tween.is_running():
 			_code_label.text = code
-		Effects.punch_scale(_code_chip, 1.15, 0.25)
+		Juice.juice_up(_code_chip, 0.3, 0.08)
 	var games := Protocol.room_games_played(room)
 	_info.set_text_juicy("%s room · %d/%d players · %s" % [
 		"Public" if Protocol.room_public(room) else "Private",
@@ -200,7 +224,7 @@ func _refresh() -> void:
 		_me_ready = me_ready
 		_set_ready_look(me_ready)
 		if not _first_refresh:
-			Effects.punch_scale(_ready_btn, 1.12, 0.3)
+			Juice.juice_up(_ready_btn, 0.3, 0.05)
 	var enough := players.size() >= Protocol.MIN_PLAYERS
 	_ready_btn.disabled = Protocol.room_phase(room) == Protocol.ROOM_IN_GAME
 
@@ -216,7 +240,7 @@ func _refresh() -> void:
 	var everyone_ready := enough and all_ready
 	if everyone_ready and not _all_ready_before:
 		AudioManager.play("your_turn")
-		Effects.punch_scale(_status, 1.1, 0.3)
+		Juice.juice_up(_status, 0.2, 0.02)
 	_all_ready_before = everyone_ready
 	_first_refresh = false
 
@@ -239,15 +263,17 @@ func _upsert_plaque(id: String, p: Dictionary, is_host: bool, index: int) -> voi
 		node.custom_minimum_size = PLAQUE_MIN_SIZE
 		node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_plaques_box.add_child(node)
-		entry = {"node": node, "phase": index * 1.1 + randf() * 0.3, "pop": 0.0, "ready": is_ready, "sig": ""}
+		var pop := Juice.Spring.new(0.0, 260.0, 14.0)
+		entry = {"node": node, "phase": index * 1.1 + randf() * 0.3, "pop": pop, "ready": is_ready, "sig": ""}
 		_plaques[id] = entry
-		var delay := index * 0.08 if _first_refresh else 0.0
+		var delay := 0.35 + index * 0.08 if _first_refresh else 0.0
 		var tw := node.create_tween()
 		tw.tween_interval(delay)
-		tw.tween_method(func(v: float) -> void: entry["pop"] = v, 0.0, 1.0, 0.35) \
-			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		if not _first_refresh:
-			AudioManager.play("card_pick")
+		tw.tween_callback(func() -> void:
+			pop.velocity = 14.0   # overshoot to ~1.15, then settle (brief §2.7)
+			pop.target = 1.0
+			AudioManager.play("card_pick", 0.0, 1.0 + index * 0.05))
+		Juice.light_sweep(node, Color(UI.COLOR_LIME, 0.08), randf_range(1.0, 5.0))
 	_plaques_box.move_child(node, mini(index, _plaques_box.get_child_count() - 1))
 	var ready_changed := not is_new and bool(entry.get("ready", false)) != is_ready
 	entry["ready"] = is_ready
@@ -259,7 +285,10 @@ func _upsert_plaque(id: String, p: Dictionary, is_host: bool, index: int) -> voi
 		border = UI.COLOR_GREEN
 	elif is_me:
 		border = UI.COLOR_CYAN
-	var sb := UI.panel_style(UI.COLOR_PANEL, border, 3 if is_ready else 2)
+	if is_ready:
+		border = UI.COLOR_LIME
+	var sb := UI.panel_style(Color(UI.COLOR_BG_DEEP, 0.9), border, 3 if is_ready else 2)
+	sb.shadow_color = Color(UI.COLOR_BG_DEEP, 0.9)
 	sb.set_content_margin_all(16)
 	node.add_theme_stylebox_override("panel", sb)
 	node.modulate = Color.WHITE if connected else Color(0.7, 0.7, 0.7)
@@ -304,7 +333,7 @@ func _upsert_plaque(id: String, p: Dictionary, is_host: bool, index: int) -> voi
 		chips.add_child(waiting)
 	col.add_child(chips)
 	if ready_changed:
-		Effects.punch_scale(node, 1.08, 0.25)
+		Juice.juice_up(node, 0.25, 0.04)
 		AudioManager.play("card_drop" if is_ready else "card_slide")
 
 
@@ -318,6 +347,7 @@ func _remove_plaque(id: String) -> void:
 	var tw := node.create_tween()
 	tw.tween_property(node, "scale", Vector2.ZERO, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
 	tw.tween_callback(node.queue_free)
+	Juice.juice_up(_plaques_box, 0.03, 0.0, 0.3)
 	AudioManager.play("card_slide")
 
 
@@ -329,7 +359,8 @@ func _toggle_ready() -> void:
 
 
 func _set_status(text: String, is_error: bool) -> void:
-	_status.add_theme_color_override("font_color", UI.COLOR_ERROR if is_error else UI.COLOR_MUTED)
+	# Warm white, not muted grey: the teal waves behind are bright (ART-DIRECTION §0).
+	_status.add_theme_color_override("font_color", UI.COLOR_ERROR if is_error else UI.COLOR_TEXT)
 	if _status.set_text_juicy(text) and is_error:
 		Effects.shake(_status, 8.0, 0.3)
 		AudioManager.play("error")
