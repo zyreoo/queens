@@ -73,13 +73,17 @@ theme_type_variation = &"HeadingLabel"
 text = "PLAY"
 
 [node name="NameEdit" type="LineEdit" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox"]
+theme_type_variation = &"LineEditDark"
 layout_mode = 2
+theme_type_variation = &"LineEditDark"
 placeholder_text = "Your name"
 max_length = 20
 caret_blink = true
 
 [node name="RoomNameEdit" type="LineEdit" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox"]
+theme_type_variation = &"LineEditDark"
 layout_mode = 2
+theme_type_variation = &"LineEditDark"
 placeholder_text = "Room name (optional)"
 max_length = 32
 caret_blink = true
@@ -90,6 +94,7 @@ theme_override_constants/separation = 14
 
 [node name="PublicCheck" type="CheckBox" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox/Options"]
 layout_mode = 2
+theme_type_variation = &"CheckBoxDark"
 size_flags_horizontal = 3
 button_pressed = true
 text = "Public"
@@ -99,7 +104,9 @@ layout_mode = 2
 text = "Players"
 
 [node name="MaxPlayers" type="OptionButton" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox/Options"]
+theme_type_variation = &"OptionButtonDark"
 layout_mode = 2
+theme_type_variation = &"OptionButtonDark"
 
 [node name="CreateBtn" type="Button" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox"]
 layout_mode = 2
@@ -116,7 +123,9 @@ layout_mode = 2
 theme_override_constants/separation = 14
 
 [node name="CodeEdit" type="LineEdit" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox/JoinRow"]
+theme_type_variation = &"LineEditDark"
 layout_mode = 2
+theme_type_variation = &"LineEditDark"
 size_flags_horizontal = 3
 placeholder_text = "Room code"
 max_length = 10

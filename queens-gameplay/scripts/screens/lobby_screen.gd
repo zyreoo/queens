@@ -26,7 +26,6 @@ extends Control
 const Protocol = preload("res://scripts/protocol.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 const TableBackground = preload("res://scripts/ui/table_background.gd")
-const Juice = preload("res://scripts/ui/juice.gd")
 
 const BREATHE_PERIOD := 3.0
 const BREATHE_AMPLITUDE := 0.0075     # 1.0 <-> 1.015
@@ -40,13 +39,14 @@ const COPIED_SECONDS := 1.2
 @onready var _plaques_box: HBoxContainer = $Body/Column/PlaquesBox/Plaques
 @onready var _ready_btn: Button = $Body/Column/Buttons/ReadyBtn
 @onready var _leave_btn: Button = $Body/Column/Buttons/LeaveBtn
+@onready var _invite_btn: Button = $Body/Column/Buttons/InviteBtn
 @onready var _status: JuicyLabel = $Body/Column/Status
 
 var _code_chip: PanelContainer
 var _code_label: Label
 var _code_text := ""
 var _copied_tween: Tween
-# player id -> {"node": PanelContainer, "phase": float, "pop": Juice.Spring, "ready": bool, "sig": String}
+# player id -> {"node": PanelContainer, "phase": float, "pop": Effects.Spring, "ready": bool, "sig": String}
 var _plaques: Dictionary = {}
 var _time := 0.0
 var _first_refresh := true
@@ -60,12 +60,14 @@ func _ready() -> void:
 	var bg := TableBackground.create()
 	add_child(bg)
 	move_child(bg, 0)
-	_apply_palette(bg)
-	var sparkles := Juice.sparkles(self, [UI.COLOR_TEAL, UI.COLOR_LIME])
+	bg.apply_preset("lobby", 0.0)
+	var sparkles := Effects.sparkles(self, [UI.COLOR_TEAL, UI.COLOR_LIME])
 	move_child(sparkles, 1)
 	_build_code_chip()
 	_wire_button(_ready_btn, _toggle_ready)
 	_wire_button(_leave_btn, func() -> void: GameState.leave_room())
+	_wire_button(_invite_btn, _invite_friends)
+	_invite_btn.visible = SteamManager.is_steam_ready
 	_build_ready_styles()
 	GameState.room_changed.connect(_refresh)
 	GameState.server_error.connect(func(_c: String, text: String, _t: String) -> void: _set_status(text, true))
@@ -74,7 +76,7 @@ func _ready() -> void:
 	_body.modulate.a = 0.0
 	await get_tree().process_frame
 	if is_inside_tree():
-		Juice.slide_in_from_below(_body, 520.0)
+		Effects.slide_in_from_below(_body)
 
 
 func _process(delta: float) -> void:
@@ -85,31 +87,20 @@ func _process(delta: float) -> void:
 		if not is_instance_valid(node):
 			continue
 		var breathe := 1.0 + BREATHE_AMPLITUDE + BREATHE_AMPLITUDE * sin(_time * TAU / BREATHE_PERIOD + float(p["phase"]))
-		var pop: Juice.Spring = p["pop"]
+		var pop: Effects.Spring = p["pop"]
 		node.pivot_offset = node.size / 2.0
-		node.scale = Vector2.ONE * breathe * maxf(0.0, pop.step(delta))
-		node.rotation = sin(_time * 1.2 + float(p["phase"])) * 0.01
+		node.scale = Vector2.ONE * breathe * maxf(0.0, float(pop.step(delta)))
+		node.rotation = sin(_time * 1.2 + float(p["phase"])) * 0.01 * Effects.motion_scale
 
 
 # --- build -------------------------------------------------------------------------
-
-## Lobby waves: teal -> cyan -> lime over the deep ground (ART-DIRECTION §0).
-func _apply_palette(bg: Control) -> void:
-	bg.set_shader_param("col_a", UI.COLOR_BG_DEEP.lerp(UI.COLOR_TEAL, 0.22))
-	bg.set_shader_param("col_b", UI.COLOR_TEAL)
-	bg.set_shader_param("col_c", UI.COLOR_LIME)
-	bg.set_shader_param("weight_b", 0.9)
-	bg.set_shader_param("weight_c", 0.7)
-	bg.set_shader_param("max_lightness", 0.46)
-	bg.set_shader_param("speed", 0.1)
-
 
 func _wire_button(b: Button, on_pressed: Callable) -> void:
 	b.pressed.connect(on_pressed)
 	b.pivot_offset = b.size / 2.0
 	b.resized.connect(func() -> void: b.pivot_offset = b.size / 2.0)
 	Effects.add_button_effects(b)
-	Juice.wire_button(b)
+	Effects.wire_button(b)
 
 
 func _build_code_chip() -> void:
@@ -157,7 +148,7 @@ func _set_ready_look(is_ready: bool) -> void:
 
 func _hover_chip(on: bool) -> void:
 	if on:
-		Juice.juice_up(_code_chip, 0.06, 0.04, 0.35)
+		Effects.juice_up(_code_chip, 0.06, 0.04, 0.35)
 		AudioManager.play("button_hover", 0.08)
 
 
@@ -166,11 +157,23 @@ func _on_code_input(ev: InputEvent) -> void:
 		_copy_code()
 
 
+## Steam overlay invite dialog; falls back to copying the code.
+func _invite_friends() -> void:
+	if SteamManager.open_invite_dialog(Protocol.room_code(GameState.room)):
+		_set_status("Pick friends in the Steam overlay.", false)
+	else:
+		_copy_code()
+
+
+func _exit_tree() -> void:
+	SteamManager.clear_room_presence()
+
+
 func _copy_code() -> void:
 	DisplayServer.clipboard_set(Protocol.room_code(GameState.room))
 	_set_status("Room code copied.", false)
 	AudioManager.play("button_press")
-	Juice.juice_up(_code_chip, 0.4, 0.12)
+	Effects.juice_up(_code_chip, 0.4, 0.12)
 	Effects.burst(_code_chip.global_position + _code_chip.size / 2.0, UI.COLOR_GOLD, 14)
 	_code_label.text = "COPIED ✓"
 	if _copied_tween != null:
@@ -191,9 +194,10 @@ func _refresh() -> void:
 	_title.set_text_juicy(Protocol.room_name(room))
 	if code != _code_text:
 		_code_text = code
+		SteamManager.set_room_presence(code)   # friends can "Join game" from Steam
 		if _copied_tween == null or not _copied_tween.is_running():
 			_code_label.text = code
-		Juice.juice_up(_code_chip, 0.3, 0.08)
+		Effects.juice_up(_code_chip, 0.3, 0.08)
 	var games := Protocol.room_games_played(room)
 	_info.set_text_juicy("%s room · %d/%d players · %s" % [
 		"Public" if Protocol.room_public(room) else "Private",
@@ -224,7 +228,7 @@ func _refresh() -> void:
 		_me_ready = me_ready
 		_set_ready_look(me_ready)
 		if not _first_refresh:
-			Juice.juice_up(_ready_btn, 0.3, 0.05)
+			Effects.juice_up(_ready_btn, 0.3, 0.05)
 	var enough := players.size() >= Protocol.MIN_PLAYERS
 	_ready_btn.disabled = Protocol.room_phase(room) == Protocol.ROOM_IN_GAME
 
@@ -240,7 +244,7 @@ func _refresh() -> void:
 	var everyone_ready := enough and all_ready
 	if everyone_ready and not _all_ready_before:
 		AudioManager.play("your_turn")
-		Juice.juice_up(_status, 0.2, 0.02)
+		Effects.juice_up(_status, 0.2, 0.02)
 	_all_ready_before = everyone_ready
 	_first_refresh = false
 
@@ -263,17 +267,17 @@ func _upsert_plaque(id: String, p: Dictionary, is_host: bool, index: int) -> voi
 		node.custom_minimum_size = PLAQUE_MIN_SIZE
 		node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_plaques_box.add_child(node)
-		var pop := Juice.Spring.new(0.0, 260.0, 14.0)
+		var pop := Effects.Spring.new(0.0, 260.0, 14.0)
 		entry = {"node": node, "phase": index * 1.1 + randf() * 0.3, "pop": pop, "ready": is_ready, "sig": ""}
 		_plaques[id] = entry
 		var delay := 0.35 + index * 0.08 if _first_refresh else 0.0
 		var tw := node.create_tween()
 		tw.tween_interval(delay)
 		tw.tween_callback(func() -> void:
-			pop.velocity = 14.0   # overshoot to ~1.15, then settle (brief §2.7)
 			pop.target = 1.0
-			AudioManager.play("card_pick", 0.0, 1.0 + index * 0.05))
-		Juice.light_sweep(node, Color(UI.COLOR_LIME, 0.08), randf_range(1.0, 5.0))
+			pop.impulse(14.0)   # overshoot to ~1.15, then settle (brief §2.7)
+			Effects.play_chain("card_pick", index))
+		Effects.light_sweep(node, Color(UI.COLOR_LIME, 0.08), randf_range(1.0, 5.0))
 	_plaques_box.move_child(node, mini(index, _plaques_box.get_child_count() - 1))
 	var ready_changed := not is_new and bool(entry.get("ready", false)) != is_ready
 	entry["ready"] = is_ready
@@ -333,7 +337,7 @@ func _upsert_plaque(id: String, p: Dictionary, is_host: bool, index: int) -> voi
 		chips.add_child(waiting)
 	col.add_child(chips)
 	if ready_changed:
-		Juice.juice_up(node, 0.25, 0.04)
+		Effects.juice_up(node, 0.25, 0.04)
 		AudioManager.play("card_drop" if is_ready else "card_slide")
 
 
@@ -347,7 +351,7 @@ func _remove_plaque(id: String) -> void:
 	var tw := node.create_tween()
 	tw.tween_property(node, "scale", Vector2.ZERO, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
 	tw.tween_callback(node.queue_free)
-	Juice.juice_up(_plaques_box, 0.03, 0.0, 0.3)
+	Effects.juice_up(_plaques_box, 0.03, 0.0, 0.3)
 	AudioManager.play("card_slide")
 
 
