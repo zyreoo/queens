@@ -5,8 +5,6 @@ const Protocol = preload("res://scripts/protocol.gd")
 const AppConfig = preload("res://scripts/app_config.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 
-const ROOM_LIST_REFRESH_SECONDS := 4.0
-
 var _name_edit: LineEdit
 var _room_name_edit: LineEdit
 var _public_check: CheckBox
@@ -17,7 +15,6 @@ var _rooms_empty: Label
 var _status: Label
 var _create_btn: Button
 var _join_btn: Button
-var _refresh_timer: Timer
 var _busy := false
 
 
@@ -30,13 +27,10 @@ func _ready() -> void:
 	GameState.room_list_changed.connect(_fill_rooms)
 	Network.hello.connect(func(_m: Dictionary) -> void: _request_rooms())
 	GameState.server_error.connect(_on_server_error)
-	_refresh_timer = Timer.new()
-	_refresh_timer.wait_time = ROOM_LIST_REFRESH_SECONDS
-	_refresh_timer.timeout.connect(_request_rooms)
-	add_child(_refresh_timer)
-	_refresh_timer.start()
 	_fill_rooms()
 	_refresh_status()
+	# One request subscribes this connection: the server pushes every change
+	# of the public list from then on (PROTOCOL.md, list_rooms).
 	_request_rooms()
 
 

@@ -18,6 +18,19 @@ signal left_room(reason: String)
 ## code: stable error code; text: player-facing text; request_type: what failed.
 signal server_error(code: String, text: String, request_type: String)
 
+# --- game events (for animations; see UI-HOOKS.md) ---------------------------------
+## The game phase changed: "selecting", "playing", "finished" ("" = no game).
+signal phase_changed(phase: String)
+## turn_player_id changed while playing.
+signal turn_changed(player_id: String)
+## game.step changed while playing (draw, decide, king_peek, jack_swap).
+signal step_changed(step: String)
+## A new game.last_action arrived (a move just happened). Not emitted for the
+## first snapshot after joining/rejoining. See PROTOCOL.md "last_action".
+signal action_applied(action: Dictionary)
+## Someone called QUEENS: the final round started.
+signal final_round_started(caller_id: String)
+
 ## How long a peeked card stays face-up in the local hand.
 const PEEK_SECONDS := 4.0
 
@@ -79,6 +92,25 @@ func phase() -> String:
 
 func is_my_turn() -> bool:
 	return Protocol.phase(game) == Protocol.PHASE_PLAYING and Protocol.turn_player(game) == player_id
+
+
+func step() -> String:
+	return Protocol.step(game) if Protocol.phase(game) == Protocol.PHASE_PLAYING else ""
+
+
+## True when it is my turn and the server waits for `step` from me.
+func my_step_is(s: String) -> bool:
+	return is_my_turn() and Protocol.step(game) == s
+
+
+## Opponent player IDs in turn order, starting after me.
+func opponents() -> Array:
+	var order := seat_order()
+	var mine := order.find(player_id)
+	var out: Array = []
+	for i in range(1, order.size()):
+		out.append(order[(maxi(mine, 0) + i) % order.size()])
+	return out
 
 
 ## Player IDs in seat (turn) order: from the game when there is one, else the room.
@@ -153,6 +185,7 @@ func _on_state(msg: Dictionary) -> void:
 	if not pid.is_empty():
 		player_id = pid
 
+	var prev_game := game
 	var prev_phase := Protocol.phase(game)
 	room = Protocol.state_room(msg)
 	game = Protocol.state_game(msg)
@@ -163,6 +196,31 @@ func _on_state(msg: Dictionary) -> void:
 		_peeked.clear()
 	room_changed.emit()
 	game_changed.emit()
+	_emit_game_events(prev_game)
+
+
+## Fine-grained events derived from the change between two snapshots. Purely
+## informational: everything is already rendered from `game` above.
+func _emit_game_events(prev: Dictionary) -> void:
+	var ph := Protocol.phase(game)
+	if ph != Protocol.phase(prev):
+		phase_changed.emit(ph)
+	if ph != Protocol.PHASE_PLAYING and ph != Protocol.PHASE_FINISHED:
+		return
+	var action := Protocol.last_action(game)
+	# After (re)joining `prev` is empty: do not replay the last move.
+	if not prev.is_empty() and not action.is_empty() and action != Protocol.last_action(prev):
+		action_applied.emit(action)
+	var caller := Protocol.queens_called_by(game)
+	if not caller.is_empty() and caller != Protocol.queens_called_by(prev) and not prev.is_empty():
+		final_round_started.emit(caller)
+	if ph == Protocol.PHASE_PLAYING:
+		var turn := Protocol.turn_player(game)
+		if turn != Protocol.turn_player(prev) or Protocol.phase(prev) != Protocol.PHASE_PLAYING:
+			turn_changed.emit(turn)
+		var st := Protocol.step(game)
+		if st != Protocol.step(prev) or turn != Protocol.turn_player(prev):
+			step_changed.emit(st)
 
 
 func _on_left(msg: Dictionary) -> void:
