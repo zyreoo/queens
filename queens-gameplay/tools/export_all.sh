@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Export Queens for every Steam platform.
+#
+# Usage (from anywhere):
+#   queens-gameplay/tools/export_all.sh            # all presets, release
+#   queens-gameplay/tools/export_all.sh macOS      # only the named preset(s)
+#   GODOT=/path/to/godot queens-gameplay/tools/export_all.sh
+#   DEBUG=1 queens-gameplay/tools/export_all.sh    # --export-debug instead
+#
+# Requires Godot 4.4.x and the matching export templates
+# (Editor > Manage Export Templates, or the .tpz from godotengine.org).
+# Output: queens-gameplay/build/<platform>/ (git-ignored).
+set -euo pipefail
+
+PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+if [[ -z "${GODOT:-}" ]]; then
+  if command -v godot >/dev/null 2>&1; then
+    GODOT="$(command -v godot)"
+  elif [[ -x "/Applications/Godot.app/Contents/MacOS/Godot" ]]; then
+    GODOT="/Applications/Godot.app/Contents/MacOS/Godot"
+  else
+    echo "Godot not found. Install Godot 4.4.x or set GODOT=/path/to/godot." >&2
+    exit 1
+  fi
+fi
+
+VERSION="$("$GODOT" --version 2>/dev/null || true)"
+echo "Using $GODOT ($VERSION)"
+if [[ "$VERSION" != 4.4.* ]]; then
+  echo "Warning: project targets Godot 4.4.x; export templates must match the editor version." >&2
+fi
+
+# Preset names as in export_presets.cfg; output goes to its export_path (build/<platform>/).
+PRESETS=("Windows Desktop" "Linux" "macOS")
+
+out_dir() {  # bash 3.2 (macOS) has no associative arrays
+  case "$1" in
+    "Windows Desktop") echo windows ;;
+    "Linux") echo linux ;;
+    "macOS") echo macos ;;
+    *) echo "" ;;
+  esac
+}
+
+if [[ $# -gt 0 ]]; then
+  PRESETS=("$@")
+fi
+
+MODE="--export-release"
+[[ "${DEBUG:-0}" == "1" ]] && MODE="--export-debug"
+
+cd "$PROJECT_DIR"
+
+# On a clean checkout .godot/ does not exist yet: import resources and register the
+# GodotSteam GDExtension first, otherwise the export misses them.
+echo "==> Importing project"
+"$GODOT" --headless --path "$PROJECT_DIR" --import
+
+for preset in "${PRESETS[@]}"; do
+  dir="$(out_dir "$preset")"
+  if [[ -z "$dir" ]]; then
+    echo "Unknown preset '$preset' (known: Windows Desktop, Linux, macOS)" >&2
+    exit 1
+  fi
+  rm -rf "build/$dir"
+  mkdir -p "build/$dir"
+  out="$(sed -n "/^name=\"$preset\"$/,/^export_path=/p" export_presets.cfg | sed -n 's/^export_path="\(.*\)"$/\1/p')"
+  echo "==> $preset -> $out"
+  "$GODOT" --headless --path "$PROJECT_DIR" "$MODE" "$preset" "$out"
+done
+
+echo "Done. Builds are in $PROJECT_DIR/build/"
