@@ -7,6 +7,7 @@ extends Control
 ##   banner.show_banner("QUEENS!", UI.COLOR_GOLD, 1.4, 8.0)
 ## Calls queue: each banner plays after the previous one leaves.
 
+signal banner_started(text: String)
 signal banner_finished(text: String)
 
 const THEME_PATH := "res://theme/queens_theme.tres"
@@ -48,10 +49,18 @@ func _ready() -> void:
 	add_child(_label)
 
 
-func show_banner(text: String, color: Color, duration := 1.2, shake := 0.0) -> void:
-	_queue.append([text, color, duration, shake])
+## still_valid: optional Callable -> bool, checked when the banner's turn to
+## play comes; a queued announcement that no longer applies (the turn it
+## announced has passed while QUEENS! was on screen) is skipped silently.
+func show_banner(text: String, color: Color, duration := 1.2, shake := 0.0, still_valid := Callable()) -> void:
+	_queue.append([text, color, duration, shake, still_valid])
 	if not _busy:
 		_next()
+
+
+## Remove queued (not yet playing) banners with this text.
+func drop_queued(text: String) -> void:
+	_queue = _queue.filter(func(item: Array) -> bool: return item[0] != text)
 
 
 func clear() -> void:
@@ -73,6 +82,10 @@ func _next() -> void:
 		if size.x <= 0.0 or size.y <= 0.0:
 			size = get_viewport_rect().size
 	var item: Array = _queue.pop_front()
+	var still_valid: Callable = item[4]
+	if still_valid.is_valid() and not bool(still_valid.call()):
+		_next()
+		return
 	var text: String = item[0]
 	var color: Color = item[1]
 	var duration: float = item[2]
@@ -80,6 +93,7 @@ func _next() -> void:
 
 	_label.text = text
 	_label.add_theme_color_override("font_color", color)
+	banner_started.emit(text)
 	var h := _label.get_combined_minimum_size().y
 	var w := size.x
 	var rest_y := size.y * rest_fraction - h / 2.0
