@@ -133,11 +133,11 @@ func _set_overlay(on: bool) -> void:
 func _shots(dir: String) -> void:
 	OS.set_environment("QUEENS_SHOT_DIR", dir)
 	var tag := "%dp" % _players
-	await get_tree().create_timer(1.6).timeout
+	await get_tree().create_timer(5.0).timeout
 	Effects.save_screenshot("result_mid_" + tag)
 	if _screen.has_signal("reveal_finished"):
 		await _screen.reveal_finished
-		await get_tree().create_timer(0.6).timeout
+		await get_tree().create_timer(1.0).timeout
 	else:
 		await get_tree().create_timer(8.0).timeout
 	Effects.save_screenshot("result_final_" + tag)
