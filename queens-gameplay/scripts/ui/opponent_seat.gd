@@ -15,6 +15,8 @@ const UI = preload("res://scripts/ui/ui.gd")
 const HandView = preload("res://scripts/ui/hand_view.gd")
 
 signal card_clicked(seat: PanelContainer, card: Control)
+## Same event with the player id (UI-HOOKS.md name).
+signal card_picked(player_id: String, card: Control)
 
 const SEAT_SIZE := Vector2(340, 196)
 const OPP_CARD_SIZE := Vector2(58, 87)
@@ -78,7 +80,9 @@ func _init() -> void:
 	hand_view.arc_px = 3.0
 	hand_view.custom_minimum_size = Vector2(300, 104)
 	hand_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	hand_view.card_clicked.connect(func(c: Control) -> void: card_clicked.emit(self, c))
+	hand_view.card_clicked.connect(func(c: Control) -> void:
+		card_clicked.emit(self, c)
+		card_picked.emit(player_id, c))
 	v.add_child(hand_view)
 
 
@@ -90,8 +94,7 @@ func update_seat(id: String, display_name: String, hand: Dictionary, info: Dicti
 	hand_view.set_cards(cards)
 	_set_chip_text(_count_chip, "%d" % cards.size())
 	var connected := info.is_empty() or Protocol.player_connected(info)
-	var du: Variant = info.get("disconnected_until", 0.0)
-	_disconnected_until = 0.0 if (connected or not (du is float or du is int)) else float(du)
+	_disconnected_until = 0.0 if connected else float(Protocol.player_disconnected_until(info))
 	_dc_chip.visible = not connected
 	_status_label.text = status_text
 	_status_label.visible = not status_text.is_empty()
@@ -114,6 +117,13 @@ func set_target(on: bool) -> void:
 		c.set_interaction(false, on)
 		c.set_glow(Color(UI.COLOR_RED, 0.9) if on else Color(0, 0, 0, 0))
 	_apply_border()
+
+
+## UI-HOOKS.md name for set_target().
+func set_pickable(on: bool, highlighted_id: String = "") -> void:
+	set_target(on)
+	for c in hand_view.cards():
+		c.selected = on and c.card_id == highlighted_id
 
 
 func is_target() -> bool:

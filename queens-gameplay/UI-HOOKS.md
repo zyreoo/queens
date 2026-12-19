@@ -1,0 +1,108 @@
+# UI hooks: what the game logic exposes to the visual layer
+
+The client is split in two:
+
+- **Logic** (network, protocol, game state, and which input is allowed when):
+  `scripts/network.gd`, `scripts/protocol.gd`, `scripts/game_state.gd`, and the
+  input/intent parts of `scripts/screens/*.gd`.
+- **Visuals** (look, layout, animation, sound): `scripts/card.gd` + `scenes/card.tscn`,
+  `scripts/effects.gd`, `scripts/ui/ui.gd`, themes, shaders, fonts, and the
+  `_build()` / layout code of the screens.
+
+The visual layer only **listens** to the signals below and **reads** state. It
+never sends messages to the server and never changes `GameState`. Everything
+on screen must still be renderable from `GameState.game` alone (a rejoin
+replays no events), so treat these signals as triggers for animation, not as
+the source of truth.
+
+Protocol: `queens-server-go/PROTOCOL.md` version 2. All wire names live in
+`scripts/protocol.gd`; read fields through its accessors
+(`Protocol.card_rank(card)`, `Protocol.action_type(a)`, …), not by key.
+
+## Autoload `GameState` (`scripts/game_state.gd`)
+
+### State you can read
+
+| Member | Meaning |
+|---|---|
+| `player_id` | Me. |
+| `room`, `game` | The last `state.room` / `state.game` from the server (`{}` if none). |
+| `version` | `state.version` of that snapshot. |
+| `players()` | `room.players` in seat order. |
+| `player_name(id)`, `player_info(id)` | Name / room entry of a player. |
+| `phase()` | `selecting`, `playing`, `finished` or `""`. |
+| `step()` | While playing: `draw`, `decide`, `king_peek`, `jack_swap`. |
+| `is_my_turn()`, `my_step_is(step)` | Turn helpers. |
+| `seat_order()`, `opponents()` | Player ids in turn order; opponents start after me. |
+| `hand_of(id)` | That player's `hands[]` entry (`cards` in hand order). |
+| `peeked_face(card_id)` | The face I peeked at (initial selection or King) for the next 4 s, else `{}`. |
+
+### Signals
+
+| Signal | When | Typical animation |
+|---|---|---|
+| `room_changed` | Every new `state` (and on leaving). | Re-render. |
+| `game_changed` | Every new `state` (and on leaving). | Re-render. |
+| `phase_changed(phase)` | `game.phase` changed (`selecting`, `playing`, `finished`, `""`). | Deal / reveal-all banner. |
+| `turn_changed(player_id)` | Whose turn it is changed (also on the first turn). | Move the turn marker, "your turn" sting. |
+| `step_changed(step)` | The step or the turn changed while playing. | Show the right prompt. |
+| `action_applied(action)` | A new `game.last_action` arrived. **Not** emitted for the first snapshot after a (re)join. | See below. |
+| `final_round_started(caller_id)` | Someone called QUEENS. | Big "QUEENS!" banner, final-round tint. |
+| `peeked(reason, cards)` | A private `peek`: `initial` (2 cards) or `king` (1 card). | Flip those cards up for a few seconds. |
+| `left_room(reason)` | I am out of the room. | Back to the menu. |
+| `server_error(code, text, request_type)` | The server refused something. `text` is ready to show. | Toast. |
+| `room_list_changed` | The public room list changed (pushed by the server). | Refresh the list. |
+
+`action_applied(action)`: read it with `Protocol.action_*`.
+
+| `Protocol.action_type(a)` | Fields | Suggested animation |
+|---|---|---|
+| `ACTION_DRAW` | `action_player`, `action_card_id` (the drawn card), `action_reshuffled` | Deck → drawn slot. Shuffle animation first if reshuffled. |
+| `ACTION_DISCARD` | `action_card` (face up), `action_effect` (`none`, `king`, `jack`, `queen`), `action_to_player` (Queen) | Drawn slot → center. Queen: drawn slot → end of the receiver's hand, face down. |
+| `ACTION_SWAP` | `action_card` (the hand card that went to the center, face up), `action_card_id` (drawn card now in the hand) | Drawn card → the hand slot; old card → center (flip on the way). |
+| `ACTION_KING_PEEK` | `action_card_id` | Lift / glow that card in the actor's hand. |
+| `ACTION_JACK_SWAP` | `action_card_id` (actor's card), `action_to_player`, `action_target_card_id` | Two face-down cards cross between the two hands. |
+| `ACTION_CALL_QUEENS` | `action_player` | Also see `final_round_started`. |
+
+Card ids are stable while a card is in a hand or in the center (also across
+a Jack swap), so you can find "the same card" before and after a move by id.
+
+### Network (`scripts/network.gd`, autoload `Network`)
+
+`state_changed(state)` (`DISCONNECTED`, `CONNECTING`, `CONNECTED`, `RECONNECTING`)
+and `connection_error(text)` drive the connection overlay.
+`Network.incompatible` is true when the server speaks another protocol version.
+
+## Game screen (`scripts/screens/game_screen.gd`)
+
+### Signals
+
+| Signal | When |
+|---|---|
+| `intent_sent(type, data)` | I just sent an intent (`Protocol.C_DRAW_CARD`, `C_DISCARD_DRAWN`, `C_SWAP_DRAWN`, `C_KING_PEEK`, `C_JACK_SWAP`, `C_CALL_QUEENS`, `C_SELECT_INITIAL`). The state has **not** changed yet. Good for a click sound or a small "sent" squash. |
+| `intent_rejected(code, text)` | The server refused it; nothing changed. The screen already calls `play_shake()` on the affected card if the card has that method. |
+| `drop_target_changed(target, card_id)` | While dragging the drawn card: `"center"` (discard), `"hand"` + `card_id` (swap with that card), or `""`. Use it for hover glows on the drop target. |
+
+### Nodes you may restyle or reposition (layout belongs to the visual layer)
+
+| Node | Role | Interaction (logic, keep it) |
+|---|---|---|
+| `_deck_card` | Deck. | Clickable in step `draw` → `draw_card`. |
+| `_drawn_slot` / `_drawn_card` | The drawn card, held apart from the hand. Face visible only to its owner. | Draggable in step `decide`: drop on `_center_slot` → discard, on a hand card → swap. |
+| `_center_slot` / `_center_card` | Center pile, face-up top card (`null` right after a Queen). | Drop target. |
+| `_hand` (`scripts/ui/hand_view.gd`) | My hand, cards keyed by id. | Click a card: initial selection; `decide` → select, click again → swap; `king_peek` → peek; `jack_swap` → pick my card. |
+| `_seats[player_id]` (`scripts/ui/opponent_seat.gd`) | Opponents around the table. `seat.hand_view` holds their face-down cards. | `jack_swap`, after picking my card: click an opponent card → `jack_swap`. |
+| `_queens_btn` | QUEENS. | Step `draw` only; first click arms, second click sends `call_queens`. |
+| `_discard_btn` | Discard without dragging. | Step `decide` only. |
+| `_status`, `_action_label`, `_final_label` | Prompt, last move, final-round counter. | Text only. |
+
+Card node flags the logic sets (`card.gd`): `selected` (picked for selection /
+Jack swap / chosen opponent card), `pending` (waiting for the server),
+`highlighted` (can be acted on now / current drop target),
+`set_interaction(draggable, clickable)`. Restyle how they look, but keep the
+properties and the `clicked`, `drag_moved` and `dropped` signals.
+
+## Requests
+
+If the visual layer needs something else from the logic (another signal, a
+helper), write it down in `UI-HOOKS-REQUESTS.md` on your branch.

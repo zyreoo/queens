@@ -20,7 +20,6 @@ extends SceneTree
 ## Exits 0 when the game finishes (result screen), 1 on timeout or server error.
 
 const Protocol = preload("res://scripts/protocol.gd")
-const Intents = preload("res://scripts/ui/table_intents.gd")
 const AppConfig = preload("res://scripts/app_config.gd")
 const TIMEOUT_MSEC := 420000
 
@@ -77,12 +76,12 @@ func _on_game_changed() -> void:
 	var game: Dictionary = gs.game
 	var a := Protocol.last_action(game)
 	var tag := "%s_%s" % [Protocol.phase(game), Protocol.step(game)]
-	if Protocol.action_type(a) == Intents.ACTION_DISCARD and Protocol.action_effect(a) != Intents.EFFECT_NONE:
+	if Protocol.action_type(a) == Protocol.ACTION_DISCARD and Protocol.action_effect(a) != Protocol.EFFECT_NONE:
 		tag += "_" + Protocol.action_effect(a)
 		seen_effects[Protocol.action_effect(a)] = true
 	elif not Protocol.action_type(a).is_empty():
 		tag += "_" + Protocol.action_type(a)
-	if not Intents.queens_called_by(game).is_empty():
+	if not Protocol.queens_called_by(game).is_empty():
 		tag += "_queens"
 	if gs.is_my_turn():
 		tag += "_mine"
@@ -189,16 +188,16 @@ func _game(screen: Node, gs: Node) -> void:
 	acted_version = gs.version
 	var step := Protocol.step(game)
 	match step:
-		Intents.STEP_DRAW:
+		Protocol.STEP_DRAW:
 			draws += 1
-			if queens_after > 0 and draws >= queens_after and Intents.queens_called_by(game).is_empty():
+			if queens_after > 0 and draws >= queens_after and Protocol.queens_called_by(game).is_empty():
 				_log("call QUEENS (press twice)")
 				screen.call("_on_queens_pressed")
 				screen.call("_on_queens_pressed")
 			else:
 				_log("draw")
 				screen.call("_on_deck_pressed")
-		Intents.STEP_DECIDE:
+		Protocol.STEP_DECIDE:
 			decisions += 1
 			var drawn: Control = screen.get("_drawn_card")
 			if drawn == null:
@@ -217,10 +216,10 @@ func _game(screen: Node, gs: Node) -> void:
 			else:
 				_log("discard drawn %s" % _cname(drawn))
 				screen.call("_on_drawn_dropped", drawn, pile.get_drop_rect().get_center())
-		Intents.STEP_KING_PEEK:
+		Protocol.STEP_KING_PEEK:
 			_log("king peek")
 			screen.call("_on_hand_card_clicked", hand_view.cards()[0])
-		Intents.STEP_JACK_SWAP:
+		Protocol.STEP_JACK_SWAP:
 			var seats: Dictionary = screen.get("_seats")
 			if seats.is_empty() or hand_view.count() == 0:
 				_log("FAIL: nothing to jack-swap")
