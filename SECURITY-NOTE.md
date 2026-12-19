@@ -6,6 +6,9 @@
 comise în repo-ul public `zyreoo/queens`. Certificatul este self-signed
 (`O=Hack Club, L=Dej`), valabil 21 mai 2025 – 21 mai 2026, deci deja expirat.
 
+Aceleași fișiere sunt publicate și în repo-ul public **`zyreoo/queens-server-host`**
+(folderul `ssl/`, verificat pe 19 dec 2026), vechiul repo de deploy al serverului Node.
+
 Fișierele au fost scoase din tree și `*.pem`, `*.key`, `ssl/` sunt acum în `.gitignore`,
 dar **ele rămân în istoricul git** și în orice clonă/fork făcută până acum.
 Trebuie considerate compromise.
@@ -41,15 +44,22 @@ brew install git-filter-repo
 Lucrează pe o clonă proaspătă (nu pe folderul din iCloud):
 
 ```bash
-git clone --mirror https://github.com/zyreoo/queens.git queens-purge.git
+git clone --mirror https://github.com/zyreoo/queens.git ~/queens-purge.git
 ```
 
 ```bash
-cd queens-purge.git && git filter-repo --invert-paths --path queens-server/ssl/key.pem --path queens-server/ssl/cert.pem
+cd ~/queens-purge.git && git filter-repo --invert-paths --path queens-server/ssl/key.pem --path queens-server/ssl/cert.pem
+```
+
+`git filter-repo` șterge remote-ul `origin` după rescriere, așa că îl adaugi înapoi
+și împingi branch-urile și tag-urile (nu `--mirror`: GitHub refuză `refs/pull/*`):
+
+```bash
+git remote add origin https://github.com/zyreoo/queens.git
 ```
 
 ```bash
-git push --force --mirror
+git push --force --all origin && git push --force --tags origin
 ```
 
 Apoi:
@@ -61,7 +71,13 @@ Apoi:
   Dacă vrei ștergere completă, deschide un tichet la GitHub Support
   („Remove cached views / sensitive data”) cu lista hash-urilor afectate.
 
-### 3. Verificare rapidă după
+### 3. Repo-ul vechi `zyreoo/queens-server-host`
+
+Serverul Node e abandonat, deci cea mai simplă variantă e să faci repo-ul privat sau să-l ștergi
+(GitHub → Settings → Danger Zone). Dacă vrei să-l păstrezi public, repetă pasul 2 pe el cu
+`--path ssl/key.pem --path ssl/cert.pem`.
+
+### 4. Verificare rapidă după
 
 ```bash
 git ls-files | grep -E '\.(pem|key)$'
