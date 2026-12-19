@@ -22,6 +22,8 @@ extends Control
 ## Scores and winners come only from `game.result` (PROTOCOL.md): nothing is
 ## computed client-side.
 
+signal reveal_finished
+
 const Protocol = preload("res://scripts/protocol.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 const HandView = preload("res://scripts/ui/hand_view.gd")
@@ -44,6 +46,7 @@ var _again_btn: Button
 var _menu_btn: Button
 var _status: Label
 var _skip_hint: Label
+var _col: VBoxContainer
 
 var _plaques: Array = []          # [{panel, hand, counter, cards, score, winner, style, done}]
 var _revealing := false
@@ -67,7 +70,8 @@ func _ready() -> void:
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(margin)
 
-	var col := UI.vbox(10)
+	_col = UI.vbox(10)
+	var col := _col
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.add_child(col)
@@ -106,6 +110,7 @@ func _ready() -> void:
 
 	_status = UI.label("", UI.FS_SMALL, UI.COLOR_MUTED)
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status.visible = false
 	col.add_child(_status)
 
 	_skip_hint = UI.label("Space / click to skip", UI.FS_SMALL, Color(UI.COLOR_MUTED, 0.7))
@@ -231,30 +236,37 @@ func _size_hand(hand_view: Control, n: int) -> void:
 	var cs: Vector2 = hand_view.card_size
 	var sp: float = hand_view.spacing
 	var w: float = cs.x * maxi(n, 4) + sp * maxi(n - 1, 3) + 8.0
-	hand_view.custom_minimum_size = Vector2(w, cs.y + 16.0)
+	hand_view.custom_minimum_size = Vector2(w, cs.y + (8.0 if cs == CARD_SIZE_SMALL else 16.0))
 
 
-## Smaller cards on small viewports / many players so four plaques fit at 1280x800.
+## Compact mode on small viewports (1280x800 with 3-4 players): smaller cards,
+## tighter margins and a smaller title so every plaque and the buttons fit.
 func _on_resized() -> void:
-	var vp := size
+	var vp := get_viewport_rect().size
 	if vp.y <= 0.0:
 		return
 	var n := maxi(_plaques.size(), 2)
-	var want := CARD_SIZE_FULL
-	# title + reason + buttons + margins, then one plaque row each.
-	var needed := 110.0 + 36.0 + 70.0 + 60.0 + n * (CARD_SIZE_FULL.y + 16.0 + 28.0 + 12.0)
-	if needed > vp.y:
-		want = CARD_SIZE_SMALL
+	# title + reason + buttons + margins + column gaps, then one plaque row each.
+	var needed := 110.0 + 36.0 + 70.0 + 40.0 + 10.0 * 4 + n * (CARD_SIZE_FULL.y + 16.0 + 28.0 + 12.0)
+	var want := CARD_SIZE_SMALL if needed > vp.y else CARD_SIZE_FULL
 	if want == _layout_card_size:
 		return
 	_layout_card_size = want
+	var compact := want == CARD_SIZE_SMALL
+	_title.add_theme_font_size_override("font_size", UI.FS_BANNER if compact else UI.FS_LOGO)
+	_plaques_box.add_theme_constant_override("separation", 8 if compact else 12)
+	_col.add_theme_constant_override("separation", 6 if compact else 10)
 	for e in _plaques:
+		var style: StyleBoxFlat = e["style"]
+		style.set_content_margin_all(8 if compact else 14)
 		var hv: Control = e["hand"]
 		hv.card_size = want
 		_size_hand(hv, e["cards"].size())
 		for card in hv.cards():
 			card.setup(want)
 		hv.call("_layout")
+		for card in hv.cards():
+			card.snap_home()
 
 
 # --- reveal ---------------------------------------------------------------------------
@@ -290,6 +302,7 @@ func _reveal() -> void:
 				return
 	_revealing = false
 	_show_buttons()
+	reveal_finished.emit()
 
 
 func _reveal_plaque(e: Dictionary) -> void:
@@ -404,6 +417,7 @@ func skip() -> void:
 		_finish_plaque(e, false)
 	_plaques_box.queue_sort()   # snaps any mid-slide plaque back to its slot
 	_show_buttons()
+	reveal_finished.emit()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -424,6 +438,7 @@ func _gui_input(event: InputEvent) -> void:
 
 func _on_server_error(_code: String, text: String, _request_type: String) -> void:
 	_status.text = text
+	_status.visible = not text.is_empty()
 	_again_btn.disabled = false
 	_again_btn.text = "Play again"
 

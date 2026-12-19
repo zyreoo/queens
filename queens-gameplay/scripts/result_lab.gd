@@ -135,7 +135,11 @@ func _shots(dir: String) -> void:
 	var tag := "%dp" % _players
 	await get_tree().create_timer(1.6).timeout
 	Effects.save_screenshot("result_mid_" + tag)
-	await get_tree().create_timer(8.0).timeout
+	if _screen.has_signal("reveal_finished"):
+		await _screen.reveal_finished
+		await get_tree().create_timer(0.6).timeout
+	else:
+		await get_tree().create_timer(8.0).timeout
 	Effects.save_screenshot("result_final_" + tag)
 	_report_overflow()
 	_set_overlay(true)
