@@ -17,14 +17,65 @@ extends Control
 ##   pulse(color)                       0.4 s flash on top of the mood, then back
 ##   set_shader_param(name, value)      direct access to any uniform
 ##   var speed_scale: float             multiplies animation time (1 = default)
+##   set_palette(a, b, c)               tween the three hues (dark -> bright), 0.8 s
+##   apply_preset(name_or_dict)         tween palette + style + tuning, 0.8 s:
+##       "menu"   PRESET_MENU    purple / magenta over aurora dark, lava lamp
+##       "lobby"  PRESET_LOBBY   teal / cyan / lime over dark, lava lamp
+##       "table"  PRESET_TABLE   felt green / teal / a little gold, lava lamp
+##       "result" PRESET_RESULT  magenta / orange / gold burst, lava lamp
+##       "default" PRESET_DEFAULT the original dark swirl (style 0)
+##   e.g.  var bg := TableBackground.create(); add_child(bg); bg.apply_preset("menu", 0.0)
 ##
-## Shader uniforms worth tuning: speed, spin, twist, noise_scale, weight_b,
-## weight_c, vignette_strength (0.6), vignette_radius, grain (0.025).
+## Shader uniforms worth tuning: style (0 swirl .. 1 lava lamp), speed, spin,
+## twist, noise_scale, weight_b, weight_c, lava_speed, lava_q, lava_dark,
+## lava_intensity, max_lightness, vignette_strength (0.6), vignette_radius,
+## grain (0.025). With Effects.motion_scale < 1 (reduce motion) the clock slows.
 
 const SHADER := preload("res://shaders/table_background.gdshader")
 const MOOD_DURATION := 0.6
 const PULSE_IN := 0.08
 const PULSE_OUT := 0.32
+const PALETTE_DURATION := 0.8
+
+## Shader defaults: the original dark swirl.
+const PRESET_DEFAULT := {
+	"col_a": Color("#0B1A20"), "col_b": Color("#0F3A2E"), "col_c": Color("#2A1A2E"),
+	"ink": Color("#06100F"), "style": 0.0, "max_lightness": 0.35,
+	"vignette_strength": 0.6, "lava_q": Vector2(0.55, 0.85), "lava_dark": 0.3,
+	"lava_intensity": 0.85, "lava_speed": 0.35,
+}
+## Menu: electric purple -> magenta aurora on a deep violet ground.
+const PRESET_MENU := {
+	"col_a": Color("#15082E"), "col_b": Color("#7B2FFF"), "col_c": Color("#FF2E97"),
+	"ink": Color("#0A0418"), "style": 1.0, "max_lightness": 0.55,
+	"vignette_strength": 0.45, "lava_q": Vector2(0.62, 0.86), "lava_dark": 0.3,
+	"lava_intensity": 0.9, "lava_speed": 0.35,
+}
+## Lobby: teal / cyan / lime waves over dark.
+const PRESET_LOBBY := {
+	"col_a": Color("#14E0C8"), "col_b": Color("#3BD6FF"), "col_c": Color("#B4FF3C"),
+	"ink": Color("#04161C"), "style": 1.0, "max_lightness": 0.46,
+	"vignette_strength": 0.45, "lava_q": Vector2(0.6, 0.86), "lava_dark": 0.32,
+	"lava_intensity": 0.58, "lava_speed": 0.35,
+}
+## Table: deep felt green, teal light, a little gold (cards must stay readable).
+const PRESET_TABLE := {
+	"col_a": Color("#0F3A2E"), "col_b": Color("#14E0C8"), "col_c": Color("#FFC53D"),
+	"ink": Color("#06100F"), "style": 1.0, "max_lightness": 0.42,
+	"vignette_strength": 0.5, "lava_q": Vector2(0.7, 0.93), "lava_dark": 0.3,
+	"lava_intensity": 0.6, "lava_speed": 0.3,
+}
+## Result: magenta / orange / gold burst.
+const PRESET_RESULT := {
+	"col_a": Color("#E05BFF"), "col_b": Color("#FF8A1F"), "col_c": Color("#FFC53D"),
+	"ink": Color("#1A0820"), "style": 1.0, "max_lightness": 0.5,
+	"vignette_strength": 0.45, "lava_q": Vector2(0.58, 0.84), "lava_dark": 0.3,
+	"lava_intensity": 0.68, "lava_speed": 0.45,
+}
+const PRESETS := {
+	"default": PRESET_DEFAULT, "menu": PRESET_MENU, "lobby": PRESET_LOBBY,
+	"table": PRESET_TABLE, "result": PRESET_RESULT,
+}
 
 ## Multiplies the shared animation clock (0 pauses the swirl). With several
 ## live instances the one processed first in a frame decides the step.
@@ -39,6 +90,7 @@ var _rect: ColorRect
 var _mat: ShaderMaterial
 var _mood_tween: Tween
 var _pulse_tween: Tween
+var _palette_tween: Tween
 
 
 static func create() -> Control:
@@ -57,6 +109,8 @@ func _init() -> void:
 	_mat.set_shader_parameter("mood_strength", 0.0)
 	_mat.set_shader_parameter("flash_color", Color(1.0, 0.294, 0.361))
 	_mat.set_shader_parameter("flash_strength", 0.0)
+	for k in PRESET_DEFAULT:
+		_mat.set_shader_parameter(k, PRESET_DEFAULT[k])
 	_rect = ColorRect.new()
 	_rect.name = "Swirl"
 	_rect.color = Color(0.043, 0.102, 0.125)  # bg_deep, shown if the shader fails
@@ -81,7 +135,9 @@ func _process(delta: float) -> void:
 	var frame := Engine.get_process_frames()
 	if frame != _shared_frame:
 		_shared_frame = frame
-		_shared_time += delta * speed_scale
+		var fx := get_node_or_null("/root/Effects")
+		var calm: float = 1.0 if fx == null else 0.4 + 0.6 * float(fx.get("motion_scale"))
+		_shared_time += delta * speed_scale * calm
 		# Keep float precision on the GPU (one visible jump every ~2.8 h).
 		if _shared_time > 10000.0:
 			_shared_time -= 10000.0
@@ -122,6 +178,38 @@ func pulse(color: Color) -> void:
 	_pulse_tween = create_tween()
 	_pulse_tween.tween_method(setter, from, 1.0, PULSE_IN).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	_pulse_tween.tween_method(setter, 1.0, 0.0, PULSE_OUT).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+
+
+## Tween the three hues (darkest / mid / brightest band) over 0.8 s.
+func set_palette(a: Color, b: Color, c: Color, duration := PALETTE_DURATION) -> void:
+	_tween_params({"col_a": a, "col_b": b, "col_c": c}, duration)
+
+
+## Tween to a named preset ("menu", "lobby", "table", "result", "default") or a
+## Dictionary of uniform -> value. duration 0 applies it instantly.
+func apply_preset(preset: Variant, duration := PALETTE_DURATION) -> void:
+	var d: Dictionary = preset if preset is Dictionary else PRESETS.get(str(preset), {})
+	if d.is_empty():
+		push_warning("TableBackground: unknown preset %s" % str(preset))
+		return
+	_tween_params(d, duration)
+
+
+func _tween_params(values: Dictionary, duration: float) -> void:
+	if _palette_tween != null and _palette_tween.is_valid():
+		_palette_tween.kill()
+	if duration <= 0.0 or not is_inside_tree():
+		for k in values:
+			_mat.set_shader_parameter(k, values[k])
+		return
+	_palette_tween = create_tween().set_parallel(true)
+	for k in values:
+		var from: Variant = _mat.get_shader_parameter(k)
+		if from == null:
+			from = values[k]
+		var key: StringName = k
+		_palette_tween.tween_method(func(v: Variant) -> void: _mat.set_shader_parameter(key, v),
+			from, values[k], duration).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 
 func set_shader_param(param: StringName, value: Variant) -> void:

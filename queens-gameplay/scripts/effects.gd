@@ -4,14 +4,70 @@ extends Node
 ##   Effects.shake(ctrl, 8, 0.3)             sine-decay x shake (invalid action)
 ##   Effects.punch_scale(node, 1.2, 0.25)    scale punch, TRANS_BACK settle
 ##   Effects.flash(node, Color.RED, 0.2)     modulate flash back to normal
-##   Effects.screen_shake(root, 8, 0.4)      random-decay shake of a CanvasLayer/Control/Node2D
+##   Effects.screen_shake(root, 8, 0.4)      random offset + tiny rotation, exponential decay
 ##   Effects.burst(global_pos, color, 16)    one-shot pixel sparks
 ##   Effects.confetti(global_pos, 60)        multicolour confetti fountain
 ##   Effects.float_text(global_pos, "+10", color)  rising, fading label
 ## Tweens are created on the animated node, so they die with it. A new effect of
 ## the same kind kills the previous one and restarts from the stored base value.
+##
+## Feel layer (docs/BALATRO-BRIEF.md sections 1.1, 2, 3, 4, 8):
+##   Effects.install_crt(root)               CRT post-process over everything (CanvasLayer 100,
+##                                           never blocks input). app.gd calls it once.
+##   Effects.juice_up(node, 0.3, 0.1, 0.4)   universal pop (brief 2.3): extra scale/rotation on
+##                                           top of the node's own, removed cleanly at the end.
+##                                           hover 0.05, trigger 0.3, big event 0.5+
+##   Effects.spring_follow(node, pos, 300, 22)  node.position chases pos on a damped spring
+##                                           (fixed 60 Hz substeps, interpolated for display)
+##   Effects.spring_stop(node) / spring_velocity(node) -> Vector2
+##   Effects.Spring.new(initial)             standalone spring (float / Vector2), see spring.gd
+##   Effects.velocity_tilt(vel_x, 0.35)      velocity -> rotation (brief 2.2)
+##   Effects.queue() -> EventQueue           sequenced events: add(delay, fn), add_wait(s),
+##                                           then(fn), skip_all(), signal finished (event_queue.gd)
+##   Effects.delay(seconds) -> Signal        await Effects.delay(0.2)   (divided by game speed)
+##   Effects.scaled(seconds) -> float        seconds / speed, for your own tweens
+##   Effects.play_chain("score_tick", i)     pitch rises one semitone per step
+##   Effects.escalation(value, target) -> float  clamp(log10(value/target + 1), 0, 1)
+##
+## Settings (persisted in user://settings.cfg, section [fx], via AppConfig):
+##   Effects.setting("game_speed")           read
+##   Effects.set_setting("game_speed", 2.0)  apply live + save (pass false as 3rd arg to not save)
+##   Effects.settings_changed(name, value)   signal for settings UIs
+##     crt_enabled   bool   true   CRT post-process on/off
+##     crt_curvature float  0.03   barrel distortion (0 = flat)
+##     crt_scanlines float  0.12   scanline strength (0 = none)
+##     screen_shake  bool   true   screen_shake() does nothing when off
+##     reduce_motion bool   false  no shake, no CRT flicker/noise, motion_scale 0.3
+##     game_speed    float  1.0    1 / 2 / 4: every delay helper and EventQueue divides by it
+##     sfx_volume    float  1.0    0..1 linear, sent to AudioManager.set_volume_db
+##   Effects.speed         float  current game speed (read-only use)
+##   Effects.motion_scale  float  1.0, or 0.3 with reduce_motion: multiply idle bob/sway/tilt
+##                                amplitudes by it. juice_up and springs already respect it.
+## Env overrides for testing (not saved): QUEENS_CRT=0|1, QUEENS_GAME_SPEED=2,
+## QUEENS_REDUCE_MOTION=1.
+
+signal settings_changed(setting_name: String, value: Variant)
 
 const Particles = preload("res://scripts/ui/particles.gd")
+const AppConfig = preload("res://scripts/app_config.gd")
+const Spring = preload("res://scripts/ui/spring.gd")
+const EventQueue = preload("res://scripts/ui/event_queue.gd")
+const CRT_SHADER := preload("res://shaders/crt.gdshader")
+const CRT_LAYER_NAME := "QueensCrtLayer"
+const CRT_LAYER := 100
+const SETTINGS_SECTION := "fx"
+const SETTING_DEFAULTS := {
+	"crt_enabled": true,
+	"crt_curvature": 0.03,
+	"crt_scanlines": 0.12,
+	"screen_shake": true,
+	"reduce_motion": false,
+	"game_speed": 1.0,
+	"sfx_volume": 1.0,
+}
+const REDUCED_MOTION_SCALE := 0.3
+const SPRING_STEP := 1.0 / 60.0
+const SPRING_MAX_SUBSTEPS := 8
 const THEME_PATH := "res://theme/queens_theme.tres"
 const FX_LAYER_NAME := "QueensFxLayer"
 const FX_LAYER := 90
@@ -25,6 +81,20 @@ const CARD_MOVE_DURATION := 0.3
 const TEXT_FADE_DURATION := 0.5
 
 var _theme: Theme
+
+## Live settings (see header). Change them with set_setting().
+var settings: Dictionary = SETTING_DEFAULTS.duplicate()
+## Game speed multiplier (1, 2, 4): delays are divided by it.
+var speed := 1.0
+## 1.0 normally, REDUCED_MOTION_SCALE with reduce_motion. Read by idle animations.
+var motion_scale := 1.0
+
+var _crt_layer: CanvasLayer
+var _crt_mat: ShaderMaterial
+var _juices: Dictionary = {}   # instance id -> juice state
+var _springs: Dictionary = {}  # instance id -> spring state
+var _spring_accum := 0.0
+var _queues: Array = []
 
 
 # --- buttons ---------------------------------------------------------------------
@@ -124,26 +194,340 @@ func flash(node: CanvasItem, color: Color, dur := 0.2) -> void:
 	tw.tween_callback(func() -> void: _end_base(node, "_fx_flash", "modulate"))
 
 
-## Random-decay shake. CanvasLayer -> offset, Control/Node2D -> position.
+## Screen shake (brief 4): random offset + tiny rotation, decaying
+## exponentially over `dur` (clamped to 0.15-0.3 s). Amplitude capped at 1 % of
+## the viewport width. CanvasLayer -> offset/rotation about the screen centre,
+## Control -> position/rotation about its centre, Node2D -> position/rotation.
+## Skipped when the screen_shake setting is off, with reduce_motion, or < 50 fps.
 func screen_shake(root: Node, px := 8.0, dur := 0.4) -> void:
 	if not is_instance_valid(root):
 		return
-	var prop := "offset" if root is CanvasLayer else "position"
 	if not (root is CanvasLayer or root is CanvasItem):
+		return
+	if not bool(settings.screen_shake) or bool(settings.reduce_motion):
 		return
 	# Art direction: no screen shake when the game is already struggling.
 	var fps := Engine.get_frames_per_second()
 	if fps > 0.0 and fps < 50.0:
 		return
-	px = minf(px, 10.0)
+	var vp_w := 1920.0
+	if root.is_inside_tree():
+		vp_w = root.get_viewport().get_visible_rect().size.x
+	px = minf(px, vp_w * 0.01) * motion_scale
+	dur = clampf(dur, 0.15, 0.3)
+	var prop := "offset" if root is CanvasLayer else "position"
 	var base: Vector2 = _base_value(root, "_fx_sshake", prop)
+	var base_rot: float = _base_value(root, "_fx_sshake_rot", "rotation")
+	if root is Control:
+		var c := root as Control
+		if c.scale == Vector2.ONE and is_zero_approx(base_rot):
+			c.pivot_offset = c.size / 2.0
+	var centre := Vector2.ZERO
+	if root is CanvasLayer and root.is_inside_tree():
+		centre = root.get_viewport().get_visible_rect().size / 2.0
+	var max_rot := px * 0.0004  # 10 px -> 0.23 deg
 	var tw := _restart_tween(root, "_fx_sshake_tween")
 	var step := func(t: float) -> void:
-		if is_instance_valid(root):
-			var k := px * pow(1.0 - t, 2.0)
-			root.set(prop, base + Vector2(randf_range(-k, k), randf_range(-k, k)))
+		if not is_instance_valid(root):
+			return
+		var k := exp(-5.0 * t) * (1.0 - t)  # exponential decay, exactly 0 at the end
+		var rot := randf_range(-max_rot, max_rot) * k
+		var off := Vector2(randf_range(-px, px), randf_range(-px, px)) * k
+		if root is CanvasLayer:
+			# Rotate about the screen centre instead of the top-left corner.
+			off += centre - centre.rotated(rot)
+		root.set(prop, base + off)
+		root.set("rotation", base_rot + rot)
 	tw.tween_method(step, 0.0, 1.0, dur)
-	tw.tween_callback(func() -> void: _end_base(root, "_fx_sshake", prop))
+	tw.tween_callback(func() -> void:
+		_end_base(root, "_fx_sshake", prop)
+		_end_base(root, "_fx_sshake_rot", "rotation"))
+
+
+## 0..1 intensity for a result of `value` against `target` (brief 3):
+## clamp(log10(value / target + 1), 0, 1). Equal to target -> 0.30, 9x -> 1.
+func escalation(value: float, target: float) -> float:
+	if target <= 0.0:
+		return 1.0 if value > 0.0 else 0.0
+	return clampf(log(maxf(value / target, 0.0) + 1.0) / log(10.0), 0.0, 1.0)
+
+
+# --- juice_up (brief 2.3) -------------------------------------------------------------
+
+## The universal pop: wobbling extra scale and rotation that decay over `dur`.
+##   k = elapsed / dur; decay = (1 - k)^2
+##   scale *= 1 + amount * decay * sin(k*PI*4); rotation += rot_amount * decay * sin(k*PI*5)
+## Applied on top of the node's own scale/rotation every frame (if something else,
+## e.g. a hover tween, changes them meanwhile, that becomes the new base) and
+## removed cleanly at the end. A new call restarts it. Pivot is centred.
+## Sizes: hover 0.05, trigger 0.3, big event 0.5+. Scaled by motion_scale.
+func juice_up(node: CanvasItem, amount := 0.3, rot_amount := 0.1, dur := 0.4) -> void:
+	if not is_instance_valid(node) or dur <= 0.0:
+		return
+	amount *= motion_scale
+	rot_amount *= motion_scale
+	if is_zero_approx(amount) and is_zero_approx(rot_amount):
+		return
+	if node is Control:
+		(node as Control).pivot_offset = (node as Control).size / 2.0
+	var id := node.get_instance_id()
+	var j: Dictionary = _juices.get(id, {})
+	if j.is_empty():
+		j = {"node": node, "base_scale": node.get("scale"), "base_rot": node.get("rotation")}
+		j.applied_scale = j.base_scale
+		j.applied_rot = j.base_rot
+		_juices[id] = j
+	j.t = 0.0
+	j.amount = amount
+	j.rot = rot_amount
+	j.dur = dur
+	# Random direction for the rotation so repeated pops do not look identical.
+	j.rot_sign = 1.0 if randf() < 0.5 else -1.0
+
+
+func _step_juices(delta: float) -> void:
+	for id in _juices.keys():
+		var j: Dictionary = _juices[id]
+		var node: CanvasItem = j.node if is_instance_valid(j.node) else null
+		if node == null:
+			_juices.erase(id)
+			continue
+		# Someone else wrote scale/rotation since our last frame: that is the new base.
+		var cur_scale: Vector2 = node.get("scale")
+		var cur_rot: float = node.get("rotation")
+		if not cur_scale.is_equal_approx(j.applied_scale):
+			j.base_scale = cur_scale
+		if not is_equal_approx(cur_rot, j.applied_rot):
+			j.base_rot = cur_rot
+		j.t += delta
+		var k: float = j.t / j.dur
+		if k >= 1.0:
+			node.set("scale", j.base_scale)
+			node.set("rotation", j.base_rot)
+			_juices.erase(id)
+			continue
+		var decay := (1.0 - k) * (1.0 - k)
+		var extra_scale: float = j.amount * decay * sin(k * PI * 4.0)
+		var extra_rot: float = j.rot * j.rot_sign * decay * sin(k * PI * 5.0)
+		j.applied_scale = j.base_scale * (1.0 + extra_scale)
+		j.applied_rot = j.base_rot + extra_rot
+		node.set("scale", j.applied_scale)
+		node.set("rotation", j.applied_rot)
+
+
+# --- springs (brief 2.1 / 2.2 / 8) ---------------------------------------------------
+
+## node.position chases `target_pos` on a damped spring; call again any time to
+## retarget (velocity is kept). Stepped at a fixed 60 Hz and interpolated for
+## display, so the feel is identical at 60 / 120 Hz. Stops (snapped on target)
+## when settled; spring_stop() cancels. With reduce_motion the spring is damped
+## toward critical (no overshoot).
+func spring_follow(node: CanvasItem, target_pos: Vector2, stiffness := 300.0, damping := 22.0) -> void:
+	if not is_instance_valid(node):
+		return
+	var id := node.get_instance_id()
+	var st: Dictionary = _springs.get(id, {})
+	if st.is_empty():
+		var p: Vector2 = node.get("position")
+		st = {"node": node, "spring": Spring.new(p), "prev": p}
+		_springs[id] = st
+	var sp: Spring = st.spring
+	sp.target = target_pos
+	sp.stiffness = stiffness
+	var critical := 2.0 * sqrt(stiffness)
+	sp.damping = lerpf(maxf(damping, critical), damping, motion_scale)
+
+
+func spring_stop(node: CanvasItem) -> void:
+	if node != null:
+		_springs.erase(node.get_instance_id())
+
+
+func is_springing(node: CanvasItem) -> bool:
+	return node != null and _springs.has(node.get_instance_id())
+
+
+## Current spring velocity of a node driven by spring_follow (px/s), else ZERO.
+func spring_velocity(node: CanvasItem) -> Vector2:
+	if node == null or not _springs.has(node.get_instance_id()):
+		return Vector2.ZERO
+	return (_springs[node.get_instance_id()].spring as Spring).velocity
+
+
+## Brief 2.2: horizontal velocity (px/s) -> lean angle in radians.
+## Use as rot = lerp(rot, velocity_tilt(vel.x) + base_rot, 0.2).
+func velocity_tilt(vel_x: float, max_rad := 0.35) -> float:
+	return clampf(vel_x * 0.0015, -max_rad, max_rad) * motion_scale
+
+
+func _step_springs(delta: float) -> void:
+	if _springs.is_empty():
+		_spring_accum = 0.0
+		return
+	_spring_accum = minf(_spring_accum + delta, SPRING_STEP * SPRING_MAX_SUBSTEPS)
+	while _spring_accum >= SPRING_STEP:
+		_spring_accum -= SPRING_STEP
+		for id in _springs:
+			var st: Dictionary = _springs[id]
+			st.prev = (st.spring as Spring).value
+			(st.spring as Spring).step(SPRING_STEP)
+	var alpha := _spring_accum / SPRING_STEP
+	for id in _springs.keys():
+		var st: Dictionary = _springs[id]
+		if not is_instance_valid(st.node):
+			_springs.erase(id)
+			continue
+		var sp: Spring = st.spring
+		if sp.settled(0.25):
+			st.node.set("position", sp.target)
+			_springs.erase(id)
+			continue
+		st.node.set("position", (st.prev as Vector2).lerp(sp.value, alpha))
+
+
+# --- sequencing (brief 3 / 8) --------------------------------------------------------
+
+## A new event queue, ticked by Effects (no need to keep a reference).
+func queue() -> EventQueue:
+	var q := EventQueue.new()
+	q._on_wake = _register_queue
+	return q
+
+
+## Signal that fires after `seconds` / game speed:  await Effects.delay(0.25)
+func delay(seconds: float) -> Signal:
+	return get_tree().create_timer(scaled(seconds)).timeout
+
+
+## Seconds adjusted for the game speed setting.
+func scaled(seconds: float) -> float:
+	return seconds / maxf(speed, 0.01)
+
+
+## Chained trigger sound: one semitone higher per step (index 0 = normal pitch).
+func play_chain(sound_name: String, index: int) -> void:
+	var am := get_node_or_null("/root/AudioManager")
+	if am != null:
+		am.play(sound_name, 0.0, pow(2.0, float(index) / 12.0))
+
+
+func _register_queue(q: EventQueue) -> void:
+	if not _queues.has(q):
+		_queues.append(q)
+
+
+func _step_queues(delta: float) -> void:
+	if _queues.is_empty():
+		return
+	var d := delta * speed
+	for q in _queues.duplicate():
+		if not (q as EventQueue).tick(d):
+			_queues.erase(q)
+
+
+# --- CRT post-process (brief 1.1) ----------------------------------------------------
+
+## Adds the CRT layer (CanvasLayer 100 with a full-rect ColorRect running
+## shaders/crt.gdshader over the screen texture) under `root` (or under Effects
+## when null, so it survives scene changes). Idempotent. Never blocks input.
+func install_crt(root: Node = null) -> CanvasLayer:
+	if is_instance_valid(_crt_layer):
+		return _crt_layer
+	var host: Node = root if is_instance_valid(root) else self
+	var existing := host.get_node_or_null(CRT_LAYER_NAME) as CanvasLayer
+	if existing != null:
+		_crt_layer = existing
+		return existing
+	_crt_layer = CanvasLayer.new()
+	_crt_layer.name = CRT_LAYER_NAME
+	_crt_layer.layer = CRT_LAYER
+	_crt_mat = ShaderMaterial.new()
+	_crt_mat.shader = CRT_SHADER
+	var rect := ColorRect.new()
+	rect.name = "Crt"
+	rect.material = _crt_mat
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rect.focus_mode = Control.FOCUS_NONE
+	rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_crt_layer.add_child(rect)
+	host.add_child(_crt_layer)
+	_apply_crt()
+	return _crt_layer
+
+
+func crt_material() -> ShaderMaterial:
+	return _crt_mat
+
+
+func _apply_crt() -> void:
+	if not is_instance_valid(_crt_layer) or _crt_mat == null:
+		return
+	var on := bool(settings.crt_enabled)
+	# Hidden layer = no screen copy, no cost.
+	_crt_layer.visible = on
+	var calm := bool(settings.reduce_motion)
+	_crt_mat.set_shader_parameter("enabled", on)
+	_crt_mat.set_shader_parameter("curvature", float(settings.crt_curvature))
+	_crt_mat.set_shader_parameter("scanline_strength", float(settings.crt_scanlines))
+	_crt_mat.set_shader_parameter("flicker", 0.0 if calm else 0.02)
+	_crt_mat.set_shader_parameter("noise", 0.0 if calm else 0.02)
+
+
+# --- settings ------------------------------------------------------------------------
+
+func setting(setting_name: String) -> Variant:
+	return settings.get(setting_name, SETTING_DEFAULTS.get(setting_name))
+
+
+## Applies a setting live and (by default) saves user://settings.cfg [fx].
+func set_setting(setting_name: String, value: Variant, save := true) -> void:
+	if not SETTING_DEFAULTS.has(setting_name):
+		push_warning("Effects: unknown setting '%s'" % setting_name)
+		return
+	settings[setting_name] = _coerce(setting_name, value)
+	_apply_settings()
+	if save:
+		AppConfig.save_section(SETTINGS_SECTION, {setting_name: settings[setting_name]})
+	settings_changed.emit(setting_name, settings[setting_name])
+
+
+func load_settings() -> void:
+	var loaded := AppConfig.load_section(SETTINGS_SECTION, SETTING_DEFAULTS)
+	for k in loaded:
+		settings[k] = _coerce(k, loaded[k])
+	# Test overrides (never saved).
+	var env := {"QUEENS_CRT": "crt_enabled", "QUEENS_GAME_SPEED": "game_speed",
+		"QUEENS_REDUCE_MOTION": "reduce_motion"}
+	for e in env:
+		var v := OS.get_environment(e)
+		if not v.is_empty():
+			settings[env[e]] = _coerce(env[e], v)
+	_apply_settings()
+
+
+func _coerce(setting_name: String, value: Variant) -> Variant:
+	var def: Variant = SETTING_DEFAULTS[setting_name]
+	if def is bool:
+		if value is String:
+			return (value as String).to_lower() in ["1", "true", "yes", "on"]
+		return bool(value)
+	var f := float(value)
+	match setting_name:
+		"game_speed":
+			return clampf(f, 0.25, 8.0)
+		"sfx_volume":
+			return clampf(f, 0.0, 1.0)
+	return f
+
+
+func _apply_settings() -> void:
+	speed = float(settings.game_speed)
+	motion_scale = REDUCED_MOTION_SCALE if bool(settings.reduce_motion) else 1.0
+	_apply_crt()
+	var am := get_node_or_null("/root/AudioManager")
+	if am != null:
+		var vol := float(settings.sfx_volume)
+		am.set_volume_db(-80.0 if vol <= 0.001 else linear_to_db(vol))
 
 
 func burst(global_pos: Vector2, color: Color, amount := 16) -> void:
@@ -290,12 +674,22 @@ func _sfx(event_name: String, pitch_var := 0.05) -> void:
 var _autoshot_done := false
 
 func _ready() -> void:
+	load_settings()
+	# AudioManager is a later autoload: apply the volume once it exists.
+	_apply_settings.call_deferred()
 	var auto := OS.get_environment("QUEENS_AUTOSHOT")
 	if not auto.is_empty():
 		get_tree().create_timer(float(auto)).timeout.connect(func() -> void:
 			save_screenshot()
 			if OS.get_environment("QUEENS_AUTOSHOT_STAY").is_empty():
 				get_tree().quit())
+
+func _process(delta: float) -> void:
+	_step_queues(delta)
+	if not _juices.is_empty():
+		_step_juices(delta)
+	_step_springs(delta)
+
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F12:

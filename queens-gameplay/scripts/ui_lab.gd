@@ -2,11 +2,21 @@ extends Control
 ## UI lab: every themed control and juice component on one screen.
 ## Keys: C count score, B "YOUR TURN" banner, Q "QUEENS!" banner + shake,
 ## F float text, S shake the panel, W wobble, click anywhere: burst, V confetti, M mute.
+## Feel layer: K toggle CRT, J juice_up the title, E 6-step event queue (rising
+## pitch + float texts), G spring the marker to the mouse, 1-4 background presets
+## (menu / lobby / table / result), 0 original swirl. Lab toggles are not saved.
+## QUEENS_LAB_FEEL=1 (with QUEENS_AUTOSHOT_STAY=1) runs the feel review: shots per
+## preset with and without CRT, a synthetic click through the CRT, an FPS
+## measurement (use QUEENS_NO_VSYNC=1), then quits. With QUEENS_LAB_OPEN it
+## clicks the opened scene's "Retry now" / "Refresh" button through the CRT instead.
 
 const UI = preload("res://scripts/ui/ui.gd")
 const JuicyLabelScript = preload("res://scripts/ui/juicy_label.gd")
 const ScoreCounterScript = preload("res://scripts/ui/score_counter.gd")
 const BannerScript = preload("res://scripts/ui/banner.gd")
+const TableBackground = preload("res://scripts/ui/table_background.gd")
+const EventQueue = preload("res://scripts/ui/event_queue.gd")
+const PRESET_KEYS := {KEY_1: "menu", KEY_2: "lobby", KEY_3: "table", KEY_4: "result", KEY_0: "default"}
 
 var _stage: Control
 var _juicy: JuicyLabelScript
@@ -14,6 +24,10 @@ var _counter: ScoreCounterScript
 var _banner: BannerScript
 var _info_panel: PanelContainer
 var _tick := 0
+var _bg: Control
+var _title: Control
+var _marker: ColorRect
+var _frames := 0
 
 
 func _ready() -> void:
@@ -41,10 +55,15 @@ func _ready() -> void:
 		if packed != null:
 			add_child(packed.instantiate())
 			get_tree().create_timer(1.5).timeout.connect(_report_overflow)
+		Effects.install_crt(self)  # no-op when the opened scene installed it
+		if not OS.get_environment("QUEENS_LAB_FEEL").is_empty():
+			_feel_click_open_scene()
 		return
 	theme = UI.make_theme()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(UI.background())
+	_bg = TableBackground.create()
+	add_child(_bg)
+	_bg.apply_preset("menu", 0.0)
 
 	_stage = Control.new()
 	_stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -74,14 +93,26 @@ func _ready() -> void:
 	timer.timeout.connect(_on_tick)
 	add_child(timer)
 
-	if not OS.get_environment("QUEENS_AUTOSHOT").is_empty():
+	_marker = ColorRect.new()
+	_marker.color = UI.COLOR_GOLD
+	_marker.size = Vector2(28, 28)
+	_marker.position = Vector2(60, 60)
+	_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stage.add_child(_marker)
+
+	Effects.install_crt(self)
+
+	if not OS.get_environment("QUEENS_LAB_FEEL").is_empty():
+		_feel_sequence()
+	elif not OS.get_environment("QUEENS_AUTOSHOT").is_empty():
 		_autoshot_sequence()
 
 
 func _build_controls() -> Control:
 	var col := UI.vbox(18)
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.add_child(UI.heading("QUEENS UI LAB", UI.FS_LOGO))
+	_title = UI.heading("QUEENS UI LAB", UI.FS_LOGO)
+	col.add_child(_title)
 
 	col.add_child(UI.label("Buttons", UI.FS_SMALL, UI.COLOR_MUTED))
 	var row := UI.hbox(18)
@@ -177,7 +208,7 @@ func _build_juice() -> Control:
 
 	v.add_child(HSeparator.new())
 	var help := UI.label(
-		"C count   B your turn   Q queens!\nF float text   V confetti\nS shake   W wobble   M mute\nclick anywhere: burst",
+		"C count   B your turn   Q queens!\nF float text   V confetti\nS shake   W wobble   M mute\nK crt   J juice   E queue   G spring\n1-4 backgrounds   click: burst",
 		UI.FS_SMALL, UI.COLOR_MUTED)
 	v.add_child(help)
 	v.add_child(UI.label("Body 33, ink shadow", UI.FS_BODY))
@@ -240,6 +271,19 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			AudioManager.play("card_flip")
 		KEY_M:
 			AudioManager.set_muted(not AudioManager.muted)
+		KEY_K:
+			Effects.set_setting("crt_enabled", not bool(Effects.setting("crt_enabled")), false)
+		KEY_J:
+			Effects.juice_up(_title, 0.3, 0.1)
+			AudioManager.play("button_press")
+		KEY_E:
+			_demo_queue()
+		KEY_G:
+			Effects.spring_follow(_marker, mouse - _marker.size / 2.0)
+		_:
+			var k := (event as InputEventKey).keycode
+			if PRESET_KEYS.has(k):
+				_bg.apply_preset(PRESET_KEYS[k])
 
 
 ## Headless review: clean shot first, then fire effects right before the autoshot.
@@ -269,6 +313,163 @@ func _autoshot_sequence() -> void:
 	Effects.burst(c + Vector2(-300, 220), UI.COLOR_GOLD, 24)
 	Effects.confetti(c + Vector2(350, 300), 60)
 	Effects.float_text(c + Vector2(0, 200), "+10", UI.COLOR_GREEN)
+
+
+## Six sequenced steps, left to right, each a juice + float text + a sound one
+## semitone higher; then the total punches in with an escalation-sized shake.
+func _demo_queue() -> EventQueue:
+	var q := Effects.queue()
+	var c := size / 2.0
+	var values := [3, 5, 8, 10, 12, 20]
+	var total := [0]
+	for i in values.size():
+		var step_delay := maxf(0.12, 0.3 - i * 0.03)  # shortens as the chain grows
+		q.add(step_delay, func() -> void:
+			total[0] += values[i]
+			var pos := c + Vector2(-500 + i * 200, 120)
+			Effects.float_text(pos, "+%d" % values[i], UI.COLOR_CYAN)
+			Effects.burst(pos, UI.COLOR_CYAN, 10)
+			Effects.juice_up(_title, 0.12 + i * 0.03, 0.05)
+			Effects.play_chain("score_tick", i))
+	q.add_wait(0.25)
+	q.then(func() -> void:
+		var esc := Effects.escalation(total[0], 30.0)
+		_counter.count_to(_counter.value + total[0], 0.4)
+		Effects.juice_up(_counter, 0.3 + 0.3 * esc, 0.12)
+		Effects.screen_shake(_stage, 4.0 + 6.0 * esc, 0.25)
+		Effects.float_text(c + Vector2(0, -40), "%d!" % total[0], UI.COLOR_GOLD, 72)
+		AudioManager.play("win"))
+	return q
+
+
+## Feel review: per-preset shots (CRT on), one without CRT, a synthetic click
+## through the CRT, an FPS measurement, an event-queue run; then quit.
+func _feel_sequence() -> void:
+	var tree := get_tree()
+	await tree.create_timer(1.2).timeout
+	Effects.set_setting("crt_enabled", true, false)
+	for name in ["menu", "lobby", "table", "result"]:
+		_bg.apply_preset(name)
+		await tree.create_timer(1.2).timeout
+		Effects.save_screenshot("crt_" + name)
+	await tree.create_timer(2.0).timeout
+	Effects.save_screenshot("crt_result_2s_later")
+	Effects.set_setting("crt_enabled", false, false)
+	await tree.process_frame
+	await tree.process_frame
+	Effects.save_screenshot("nocrt_result")
+	Effects.set_setting("crt_enabled", true, false)
+	_bg.apply_preset("menu", 0.0)
+	# Event queue + juice + spring while the CRT is on.
+	var q := _demo_queue()
+	Effects.spring_follow(_marker, Vector2(size.x - 120, size.y - 120))
+	await tree.create_timer(0.75).timeout
+	Effects.save_screenshot("crt_queue_mid")
+	await q.finished
+	print("feel: queue finished, marker settled=", not Effects.is_springing(_marker), " at ", _marker.position)
+	# Skip test: a queue whose remaining calls run instantly in order.
+	var order: Array = []
+	var q2 := Effects.queue()
+	for i in 4:
+		q2.add(1.0, func() -> void: order.append(i))
+	q2.skip_all()
+	print("feel: skip_all order=", order)
+	# Synthetic click through the CRT layer on the first gold button.
+	await _synthetic_click(_find_button(self))
+	# FPS + GPU/CPU frame time with and without CRT. Vsync is turned off only
+	# here (on macOS GL an unsynced window stops updating screenshots).
+	print("feel: window ", DisplayServer.window_get_size(), " viewport ", get_viewport_rect().size)
+	var vp_rid := get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(vp_rid, true)
+	Effects.set_setting("crt_enabled", false, false)
+	var vs_off: Array = await _measure_fps(3.0)
+	Effects.set_setting("crt_enabled", true, false)
+	var vs_on: Array = await _measure_fps(3.0)
+	print("feel: vsync fps / cpu ms  CRT on %.1f / %.2f   CRT off %.1f / %.2f" % [vs_on[0], vs_on[2], vs_off[0], vs_off[2]])
+	if not OS.get_environment("QUEENS_NO_VSYNC").is_empty():
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+		Engine.max_fps = 0
+		Effects.set_setting("crt_enabled", false, false)
+		var nv_off: Array = await _measure_fps(3.0)
+		Effects.set_setting("crt_enabled", true, false)
+		var nv_on: Array = await _measure_fps(3.0)
+		print("feel: no-vsync fps (rough: macOS GL may not present) CRT on %.1f  CRT off %.1f" % [nv_on[0], nv_off[0]])
+	Effects.set_setting("crt_enabled", true, false)
+	tree.quit()
+
+
+## [fps, avg GPU ms, avg CPU ms] of the root viewport over `seconds`
+## (GPU time reads 0 on gl_compatibility).
+func _measure_fps(seconds: float) -> Array:
+	await get_tree().create_timer(0.5).timeout  # settle
+	var vp_rid := get_viewport().get_viewport_rid()
+	var f0 := Engine.get_process_frames()
+	var t0 := Time.get_ticks_usec()
+	var gpu := 0.0
+	var cpu := 0.0
+	var n := 0
+	while Time.get_ticks_usec() - t0 < int(seconds * 1e6):
+		await get_tree().process_frame
+		gpu += RenderingServer.viewport_get_measured_render_time_gpu(vp_rid)
+		cpu += RenderingServer.viewport_get_measured_render_time_cpu(vp_rid)
+		n += 1
+	var fps := float(Engine.get_process_frames() - f0) / (float(Time.get_ticks_usec() - t0) / 1e6)
+	return [fps, gpu / maxf(n, 1), cpu / maxf(n, 1)]
+
+
+## Real input events (motion, press, release) at the button's centre, sent
+## through the whole viewport (so the CRT layer would eat them if it could).
+func _synthetic_click(btn: BaseButton) -> bool:
+	if btn == null:
+		print("feel: click test: no button")
+		return false
+	var hit := [false]
+	btn.pressed.connect(func() -> void: hit[0] = true, CONNECT_ONE_SHOT)
+	var pos := btn.get_viewport().get_screen_transform() * btn.get_global_rect().get_center()
+	var mm := InputEventMouseMotion.new()
+	mm.position = pos
+	mm.global_position = pos
+	Input.parse_input_event(mm)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var hov := btn.get_viewport().gui_get_hovered_control()
+	print("feel: input reaches '%s' through the CRT: %s (hovered %s, disabled=%s)" % [btn.text,
+		"PASS" if hov == btn else "FAIL", hov.get_path() if hov != null else "none", btn.disabled])
+	for pressed in [true, false]:
+		var mb := InputEventMouseButton.new()
+		mb.button_index = MOUSE_BUTTON_LEFT
+		mb.pressed = pressed
+		mb.position = pos
+		mb.global_position = pos
+		Input.parse_input_event(mb)
+		await get_tree().process_frame
+	await get_tree().process_frame
+	print("feel: synthetic click on '%s' at %s -> pressed=%s" % [btn.text, pos, hit[0]])
+	return hit[0]
+
+
+func _feel_click_open_scene() -> void:
+	await get_tree().create_timer(2.0).timeout
+	# The connection dialog (modal) is on top when no compatible server runs.
+	var btn: Button = null
+	for t in ["retry now", "refresh"]:
+		btn = _find_button_text(self, t)
+		if btn != null:
+			break
+	if btn == null:
+		btn = _find_button(self)
+	await _synthetic_click(btn)
+	print("feel: crt layer present=", get_tree().root.find_child("QueensCrtLayer", true, false) != null)
+
+
+func _find_button_text(n: Node, text: String) -> Button:
+	for ch in n.get_children():
+		if ch is Button and (ch as Button).text.to_lower() == text and (ch as Button).is_visible_in_tree():
+			return ch
+		var b := _find_button_text(ch, text)
+		if b != null:
+			return b
+	return null
 
 
 ## Prints visible Controls that stick out of the viewport (dev aid for 1280x800).
