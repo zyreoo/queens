@@ -58,6 +58,8 @@ func _ready() -> void:
 
 	_route()
 	Network.connect_to_server()
+	# CRT post-process over everything (settings are loaded by the Effects autoload).
+	Effects.install_crt(self)
 
 
 func _route() -> void:

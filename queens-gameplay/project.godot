@@ -22,6 +22,7 @@ config/server_url="ws://localhost:8080/ws"
 Effects="*res://scripts/effects.gd"
 Network="*res://scripts/network.gd"
 GameState="*res://scripts/game_state.gd"
+AudioManager="*res://scripts/audio_manager.gd"
 SteamManager="*res://scripts/steam_manager.gd"
 
 [display]
@@ -29,6 +30,8 @@ SteamManager="*res://scripts/steam_manager.gd"
 window/size/viewport_width=1920
 window/size/viewport_height=1080
 window/size/mode=3
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
 
 [rendering]
 
@@ -36,3 +39,4 @@ renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_s3tc_bptc=true
 textures/vram_compression/import_etc2_astc=true
+textures/canvas_textures/default_texture_filter=0
