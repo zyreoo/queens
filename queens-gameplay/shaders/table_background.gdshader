@@ -10,6 +10,9 @@ shader_type canvas_item;
 //       boundary, `ink` pools sink into near-black, thin accent streaks (col_c)
 //       run along iso-lines of r, brightness is lightly posterised and a static
 //       paper grain sits on top (cost: 16 value-noise lookups).
+//   tex_mix > 0 swaps the procedural paint for a painted seamless tile (Canva
+//       art, see `paint_tex`) moved by the same periodic, domain-warped drift
+//       (cost: 2 fbm2 + 1 texture fetch, 2 while presets cross-fade).
 // Only the styles with weight > 0 are evaluated. Then mood tint, vignette,
 // lightness cap, flash and film grain for both.
 // Drift is periodic: every offset orbits with period `period` seconds, so the
@@ -70,6 +73,25 @@ uniform float quant_levels : hint_range(2.0, 16.0) = 6.0;
 uniform float quant_mix : hint_range(0.0, 1.0) = 0.4;
 // Static paper texture (screen-fixed, 2 px cells).
 uniform float paper : hint_range(0.0, 0.3) = 0.07;
+
+// --- painted texture (style 1 with tex_mix > 0) ---
+// Seamless marble tiles painted in Canva (assets/backgrounds/marble_<preset>.png,
+// made by tools/make_bg_tiles.py). The tile is the colour and vein source; the
+// shader only moves it: UVs drift on the same periodic orbit and are domain-warped
+// by a slow fbm, so the paint keeps flowing and the tile never reads as a grid.
+uniform sampler2D paint_tex : source_color, repeat_enable, filter_linear;
+// Previous preset's tile, cross-faded out while tex_fade goes 0 -> 1.
+uniform sampler2D paint_tex_prev : source_color, repeat_enable, filter_linear;
+uniform float tex_fade : hint_range(0.0, 1.0) = 1.0;
+// 0 = procedural marble only, 1 = painted tile only.
+uniform float tex_mix : hint_range(0.0, 1.0) = 0.0;
+// Tiles per screen height (~0.9: one tile a little bigger than the screen).
+uniform float tex_scale : hint_range(0.2, 4.0) = 0.9;
+// Warp of the UVs in tile units (how much the paint folds as it drifts).
+uniform float tex_warp : hint_range(0.0, 1.0) = 0.22;
+// Colour grade on the tile: brightness and saturation.
+uniform float tex_gain : hint_range(0.0, 2.0) = 0.85;
+uniform float tex_sat : hint_range(0.0, 2.0) = 1.0;
 
 // --- swirl tuning ---
 // Seconds of animation, accumulated by the script (so speed changes are smooth).
@@ -206,6 +228,27 @@ vec3 marble(vec2 p) {
 	return col;
 }
 
+vec3 painted(vec2 p) {
+	float ph = 6.2831853 * t / max(period, 1.0);
+	vec2 o1 = vec2(cos(ph), sin(ph)) * drift;
+	vec2 o2 = vec2(cos(-ph + 1.7), sin(-ph + 1.7)) * drift * 0.7;
+	// Slow warp field, itself drifting on the loop (2 cheap fbm2 lookups).
+	vec2 w = p * 1.3;
+	vec2 q = vec2(fbm2(w + o1), fbm2(w + vec2(5.2, 1.3) + o2));
+	// The tile slides along the flow on the orbit (whole loop = whole period).
+	vec2 uv = p * tex_scale + (q - 0.5) * tex_warp * 2.0
+		+ rotate(vec2(cos(ph), sin(ph) * 0.5) * drift * 0.25, flow_angle);
+	vec3 c = texture(paint_tex, uv).rgb;
+	if (tex_fade < 0.999) {
+		c = mix(texture(paint_tex_prev, uv).rgb, c, tex_fade);
+	}
+	float l = dot(c, vec3(0.299, 0.587, 0.114));
+	c = mix(vec3(l), c, tex_sat) * tex_gain;
+	// Same paper grain as the procedural marble.
+	float pg = hash12(floor(p * rect_size.y * 0.5) + vec2(91.0, 13.0)) - 0.5;
+	return c * (1.0 + pg * paper * 2.0);
+}
+
 vec3 swirl(vec2 p, float r) {
 	// Vortex: everything turns slowly, the centre turns more.
 	float ang = t * spin + twist / (1.0 + 6.0 * r) - twist * 0.25;
@@ -240,7 +283,15 @@ void fragment() {
 		col = swirl(p, r);
 	}
 	if (style > 0.001) {
-		col = mix(col, marble(p), clamp(style, 0.0, 1.0));
+		vec3 m;
+		if (tex_mix > 0.999) {
+			m = painted(p);
+		} else if (tex_mix > 0.001) {
+			m = mix(marble(p), painted(p), tex_mix);
+		} else {
+			m = marble(p);
+		}
+		col = mix(col, m, clamp(style, 0.0, 1.0));
 	}
 
 	// Mood tint: recolour toward mood_color keeping the paint's lightness,

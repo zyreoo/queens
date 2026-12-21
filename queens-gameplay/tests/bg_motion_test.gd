@@ -1,6 +1,6 @@
 extends SceneTree
 ## Checks the TableBackground clock: motion_scale 0 freezes it, game speed
-## scales it. Run: Godot --headless --path . -s res://tests/bg_motion_test.gd
+## scales it; presets bind and cross-fade their painted tiles. Run: Godot --headless --path . -s res://tests/bg_motion_test.gd
 ## Prints "BG_MOTION PASS" or "BG_MOTION FAIL ..." and exits 0 / 1.
 
 const TableBackground = preload("res://scripts/ui/table_background.gd")
@@ -42,7 +42,21 @@ func _run() -> void:
 		fails.append("motion_scale 0 does not freeze (%f)" % frozen)
 	if fast < normal * 2.0:
 		fails.append("speed 4 not faster (%f vs %f)" % [fast, normal])
-	print("BG_MOTION normal=%.4f frozen=%.4f speed4=%.4f" % [normal, frozen, fast])
+	# Painted tiles: presets bind their own tile and cross-fade it.
+	var mat: ShaderMaterial = bg.get("_mat")
+	bg.apply_preset("table", 0.0)
+	if mat.get_shader_parameter("paint_tex") != TableBackground.TEX_TABLE:
+		fails.append("table preset did not bind its tile")
+	bg.apply_preset("result", 0.5)
+	await process_frame
+	var mid: float = mat.get_shader_parameter("tex_fade")
+	if mat.get_shader_parameter("paint_tex_prev") != TableBackground.TEX_TABLE or mid >= 1.0:
+		fails.append("no cross-fade from the table tile (tex_fade %f)" % mid)
+	await create_timer(0.8).timeout
+	if mat.get_shader_parameter("paint_tex") != TableBackground.TEX_RESULT \
+			or float(mat.get_shader_parameter("tex_fade")) < 0.999:
+		fails.append("cross-fade did not finish on the result tile")
+	print("BG_MOTION normal=%.4f frozen=%.4f speed4=%.4f fade_mid=%.2f" % [normal, frozen, fast, mid])
 	if fails.is_empty():
 		print("BG_MOTION PASS")
 		quit(0)

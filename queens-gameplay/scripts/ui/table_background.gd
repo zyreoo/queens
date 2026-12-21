@@ -6,7 +6,7 @@ extends Control
 ## Classic palette (docs/STYLE-PIXEL-CLASSIC.md), slowly drifting on a loop of
 ## `period` seconds, plus vignette and faint grain. Every screen creates one
 ## and calls apply_preset(<screen>). Procedural, canvas_item only: safe on
-## gl_compatibility (~2.7 ms of GPU a frame at 1920x1080 on an M2; see
+## gl_compatibility (~0.6 ms a frame at 1920x1080 on an M2 with the painted tiles; see
 ## docs/screenshots/backgrounds/README.md).
 ##
 ## Usage (no class_name, follow the project's preload pattern):
@@ -29,7 +29,13 @@ extends Control
 ##       "default" PRESET_DEFAULT the original dark swirl (style 0)
 ##   e.g.  var bg := TableBackground.create(); add_child(bg); bg.apply_preset("menu", 0.0)
 ##
-## Shader uniforms worth tuning (marble, style 1): col_a / col_b (the two paints),
+## Look: each marble preset uses a painted seamless tile (assets/backgrounds/
+## marble_<preset>.png, Canva art from assets/raw/backgrounds/ processed by
+## tools/make_bg_tiles.py) as its colour and vein source (tex_mix 1); the shader
+## drifts and domain-warps its UVs (tex_scale, tex_warp, drift, period) and grades
+## it (tex_gain, tex_sat). Switching presets cross-fades the tiles. With tex_mix 0
+## the procedural marble below is used instead (same palette, no texture).
+## Shader uniforms worth tuning (procedural marble, style 1, tex_mix 0): col_a / col_b (the two paints),
 ## col_c (accent threads), ink (pools), vein_color (seams), balance (share of
 ## col_b), pools, period (s per drift loop), drift, marble_scale, flow_angle,
 ## flow_stretch, warp, paint_gain, paint_light, vein_px, streak_count,
@@ -40,6 +46,11 @@ extends Control
 ## game speed 2x / 4x speeds it up. Mood and pulse still play when frozen.
 
 const SHADER := preload("res://shaders/table_background.gdshader")
+## Painted marble tiles (Canva, see tools/make_bg_tiles.py), one per preset.
+const TEX_TABLE := preload("res://assets/backgrounds/marble_table.png")
+const TEX_MENU := preload("res://assets/backgrounds/marble_menu.png")
+const TEX_LOBBY := preload("res://assets/backgrounds/marble_lobby.png")
+const TEX_RESULT := preload("res://assets/backgrounds/marble_result.png")
 const MOOD_DURATION := 0.6
 const PULSE_IN := 0.08
 const PULSE_OUT := 0.32
@@ -55,6 +66,7 @@ const PRESET_DEFAULT := {
 	"max_lightness": 0.35, "vignette_strength": 0.6, "balance": 0.5, "pools": 0.22,
 	"paint_gain": 1.0, "paint_light": 0.75, "streak_strength": 0.7, "vein_strength": 0.9,
 	"vein_px": 1.6, "period": 50.0,
+	"tex_mix": 0.0,
 }
 ## Pixel Classic marble (docs/concept/pixel-classic-table.png): crimson #8E1022 and
 ## navy #152040 paints, near-black seams and pools, thin crimson threads in the navy.
@@ -62,9 +74,10 @@ const PRESET_DEFAULT := {
 const PRESET_TABLE := {
 	"col_a": Color("#152040"), "col_b": Color("#8E1022"), "col_c": Color("#C8142A"),
 	"ink": Color("#0A0A14"), "vein_color": Color("#07070D"), "style": 1.0,
-	"max_lightness": 0.42, "vignette_strength": 0.45, "balance": 0.56, "pools": 0.22,
+	"max_lightness": 0.42, "vignette_strength": 0.38, "balance": 0.56, "pools": 0.22,
 	"paint_gain": 1.0, "paint_light": 0.95, "streak_strength": 0.7, "vein_strength": 0.9,
 	"vein_px": 1.6, "period": 50.0,
+	"paint_tex": TEX_TABLE, "tex_mix": 1.0, "tex_gain": 1.05, "tex_sat": 0.95,
 }
 ## Menu: same family, navy dominant and a touch lighter.
 const PRESET_MENU := {
@@ -73,6 +86,7 @@ const PRESET_MENU := {
 	"max_lightness": 0.44, "vignette_strength": 0.4, "balance": 0.3, "pools": 0.16,
 	"paint_gain": 1.06, "paint_light": 0.8, "streak_strength": 0.75, "vein_strength": 0.85,
 	"vein_px": 1.6, "period": 56.0,
+	"paint_tex": TEX_MENU, "tex_mix": 1.0, "tex_gain": 1.0, "tex_sat": 0.95,
 }
 ## Lobby: navy with a teal-ink accent (no crimson).
 const PRESET_LOBBY := {
@@ -81,6 +95,7 @@ const PRESET_LOBBY := {
 	"max_lightness": 0.4, "vignette_strength": 0.45, "balance": 0.35, "pools": 0.2,
 	"paint_gain": 1.05, "paint_light": 0.8, "streak_strength": 0.6, "vein_strength": 0.9,
 	"vein_px": 1.6, "period": 56.0,
+	"paint_tex": TEX_LOBBY, "tex_mix": 1.0, "tex_gain": 1.0, "tex_sat": 1.0,
 }
 ## Result: crimson with gold veins.
 const PRESET_RESULT := {
@@ -89,6 +104,7 @@ const PRESET_RESULT := {
 	"max_lightness": 0.5, "vignette_strength": 0.45, "balance": 0.6, "pools": 0.18,
 	"paint_gain": 1.05, "paint_light": 0.8, "streak_strength": 0.55, "vein_strength": 0.8,
 	"vein_px": 1.8, "period": 44.0,
+	"paint_tex": TEX_RESULT, "tex_mix": 1.0, "tex_gain": 0.85, "tex_sat": 1.0,
 }
 const PRESETS := {
 	"default": PRESET_DEFAULT, "menu": PRESET_MENU, "lobby": PRESET_LOBBY,
@@ -220,11 +236,29 @@ func apply_preset(preset: Variant, duration := PALETTE_DURATION) -> void:
 func _tween_params(values: Dictionary, duration: float) -> void:
 	if _palette_tween != null and _palette_tween.is_valid():
 		_palette_tween.kill()
+	values = values.duplicate()
+	# A new paint tile cross-fades from the current one (textures cannot tween).
+	var new_tex: Variant = values.get("paint_tex")
+	values.erase("paint_tex")
+	var cur_tex: Variant = _mat.get_shader_parameter("paint_tex")
+	var fade: bool = new_tex != null and new_tex != cur_tex and cur_tex != null \
+		and duration > 0.0 and is_inside_tree()
+	if new_tex != null:
+		if fade:
+			_mat.set_shader_parameter("paint_tex_prev", cur_tex)
+			_mat.set_shader_parameter("tex_fade", 0.0)
+		_mat.set_shader_parameter("paint_tex", new_tex)
 	if duration <= 0.0 or not is_inside_tree():
+		_mat.set_shader_parameter("tex_fade", 1.0)
 		for k in values:
 			_mat.set_shader_parameter(k, values[k])
 		return
 	_palette_tween = create_tween().set_parallel(true)
+	if fade:
+		_palette_tween.tween_method(func(v: float) -> void: _mat.set_shader_parameter("tex_fade", v),
+			0.0, 1.0, duration).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	else:
+		_mat.set_shader_parameter("tex_fade", 1.0)
 	for k in values:
 		var from: Variant = _mat.get_shader_parameter(k)
 		if from == null:
