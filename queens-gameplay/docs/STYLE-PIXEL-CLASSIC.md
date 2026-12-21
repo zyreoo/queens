@@ -27,3 +27,26 @@ are the rejected alternatives, kept only for contrast.
 - No gradients inside shapes except the background shader; no blurred shadows; no emoji.
 - Keep the owner's brief `docs/BALATRO-BRIEF.md` for motion and feel; this file only decides the look.
 - Do not copy Balatro's assets; the reference is our own generated concept.
+
+## UI kit (theme/queens_theme.tres, built by tools/build_theme.gd)
+- Slabs are painted pixel by pixel in `build_theme.gd` and used as 9-slice `StyleBoxTexture`s at
+  2 screen px per art px: notched corners, 1 px ink outline, hard ink shadow down-right.
+- **Buttons** (`theme_type_variation`): `ButtonGold` (ink text, primary), `ButtonRed`, `ButtonBlue`
+  (court blue, secondary; `ButtonCyan` is a kept alias), `ButtonGreen` (done/ready), `ButtonGhost`
+  (navy with gold ring). Face on a darker 2 px lip, 1 px cream bevel top/left; pressed drops the face
+  onto the base. `UI.button(text, cb, size, "gold"|"red"|"blue"|"green"|"ghost")`.
+- **Plaques**: `PanelContainer` default = felt #1F4B35 with a 2 art px gold #D9A441 frame. Variations
+  `PanelPlaque`, `PanelGlow` (cream frame: ready/highlight), `PanelAlert` (red frame), `PanelNavy`,
+  `PanelNavyHot` (list rows, hovered). `UI.panel(variant)`. Plaques whose frame animates at runtime
+  use `UI.panel_style()` (StyleBoxFlat, 45-degree pixel corners, 4 px frame).
+- **Fields**: LineEdit / OptionButton / CheckBox are dark navy insets with a gold focus ring
+  (`*Dark` variations are kept as aliases).
+- **Chips**: `UI.chip(text, color)` small pixel pills, ink text on light fills, cream on dark;
+  recolour with `UI.set_chip_color()`.
+- **Labels**: cream m6x11 with a 3 px ink shadow; `HeadingLabel` gold, `MutedLabel` muted 22 px.
+- Colours: `COLOR_*` in `scripts/ui/ui.gd` (cream, gold, red, felt, navy, blue, green, ink + light/dark
+  steps; semantic `COLOR_TEXT`, `COLOR_INFO`, `COLOR_ERROR`, `COLOR_OK`). No purple/teal/lime/pink.
+- **Logo**: `assets/logo_queens.png` (wordmark, crown + serif card-index letters + heart rule) and
+  `assets/logo_mark.png` (crown, 64x64) come from `tools/gen_logo.py` (hand-authored pixel grids).
+  The menu cuts the wordmark into parts with `LOGO_CELLS` (printed by the generator) so each part
+  pops in and bobs; regenerate both together.

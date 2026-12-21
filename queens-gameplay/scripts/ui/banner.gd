@@ -11,7 +11,7 @@ signal banner_started(text: String)
 signal banner_finished(text: String)
 
 const THEME_PATH := "res://theme/queens_theme.tres"
-const INK := Color("#06100F")
+const INK := Color("#0A080E")   # UI.COLOR_INK
 
 @export var font_size := 88
 ## Where the banner rests, as a fraction of the overlay height (0.5 = centre).

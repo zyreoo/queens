@@ -52,7 +52,6 @@ var _time := 0.0
 var _first_refresh := true
 var _me_ready := false
 var _all_ready_before := false
-var _ready_styles: Dictionary = {}   # "normal"/"hover"/"pressed"/"hover_pressed" -> green StyleBox
 
 
 func _ready() -> void:
@@ -61,14 +60,13 @@ func _ready() -> void:
 	add_child(bg)
 	move_child(bg, 0)
 	bg.apply_preset("lobby", 0.0)
-	var sparkles := Effects.sparkles(self, [UI.COLOR_TEAL, UI.COLOR_LIME])
+	var sparkles := Effects.sparkles(self, [UI.COLOR_GOLD, UI.COLOR_CREAM])
 	move_child(sparkles, 1)
 	_build_code_chip()
 	_wire_button(_ready_btn, _toggle_ready)
 	_wire_button(_leave_btn, func() -> void: GameState.leave_room())
 	_wire_button(_invite_btn, _invite_friends)
 	_invite_btn.visible = SteamManager.is_steam_ready
-	_build_ready_styles()
 	GameState.room_changed.connect(_refresh)
 	GameState.server_error.connect(func(_c: String, text: String, _t: String) -> void: _set_status(text, true))
 	_refresh()
@@ -122,25 +120,10 @@ func _build_code_chip() -> void:
 	_code_box.add_child(_code_chip)
 
 
-## The theme has no green button variant: derive one from ButtonGold with the
-## palette's green_ok so "READY ✓" reads as done.
-func _build_ready_styles() -> void:
-	for state in ["normal", "hover", "pressed", "hover_pressed"]:
-		var base := get_theme_stylebox(state, &"ButtonGold")
-		var sb := base.duplicate() as StyleBoxFlat
-		if sb == null:
-			continue
-		sb.bg_color = UI.COLOR_LIME.darkened(0.08 if state == "pressed" else 0.0)
-		sb.border_color = UI.COLOR_LIME.darkened(0.45)
-		_ready_styles[state] = sb
-
-
+## READY is the gold slab; once you are ready it turns into the theme's green
+## slab (ButtonGreen) so "READY ✓" reads as done.
 func _set_ready_look(is_ready: bool) -> void:
-	for state in _ready_styles:
-		if is_ready:
-			_ready_btn.add_theme_stylebox_override(state, _ready_styles[state])
-		else:
-			_ready_btn.remove_theme_stylebox_override(state)
+	_ready_btn.theme_type_variation = &"ButtonGreen" if is_ready else &"ButtonGold"
 	_ready_btn.text = "READY ✓" if is_ready else "READY"
 
 
@@ -277,24 +260,20 @@ func _upsert_plaque(id: String, p: Dictionary, is_host: bool, index: int) -> voi
 			pop.target = 1.0
 			pop.impulse(14.0)   # overshoot to ~1.15, then settle (brief §2.7)
 			Effects.play_chain("card_pick", index))
-		Effects.light_sweep(node, Color(UI.COLOR_LIME, 0.08), randf_range(1.0, 5.0))
+		Effects.light_sweep(node, Color(UI.COLOR_CREAM, 0.06), randf_range(1.0, 5.0))
 	_plaques_box.move_child(node, mini(index, _plaques_box.get_child_count() - 1))
 	var ready_changed := not is_new and bool(entry.get("ready", false)) != is_ready
 	entry["ready"] = is_ready
 	entry["sig"] = sig
 
-	# Border: green when ready, cyan for you, felt otherwise.
-	var border := UI.COLOR_FELT_LIGHT
-	if is_ready:
-		border = UI.COLOR_GREEN
-	elif is_me:
-		border = UI.COLOR_CYAN
-	if is_ready:
-		border = UI.COLOR_LIME
-	var sb := UI.panel_style(Color(UI.COLOR_BG_DEEP, 0.9), border, 3 if is_ready else 2)
-	sb.shadow_color = Color(UI.COLOR_BG_DEEP, 0.9)
-	sb.set_content_margin_all(16)
-	node.add_theme_stylebox_override("panel", sb)
+	# Felt plaque with the gold frame; the frame lights up cream when ready and
+	# turns red while the player is disconnected (theme Panel* variations).
+	var plaque := &"PanelPlaque"
+	if not connected:
+		plaque = &"PanelAlert"
+	elif is_ready:
+		plaque = &"PanelGlow"
+	(node as PanelContainer).theme_type_variation = plaque
 	node.modulate = Color.WHITE if connected else Color(0.7, 0.7, 0.7)
 
 	for c in node.get_children():
@@ -315,7 +294,7 @@ func _upsert_plaque(id: String, p: Dictionary, is_host: bool, index: int) -> voi
 	top.add_child(name_label)
 	col.add_child(top)
 	if is_me:
-		var you := UI.label("(you)", UI.FS_SMALL, UI.COLOR_CYAN)
+		var you := UI.label("(you)", UI.FS_SMALL, UI.COLOR_GOLD_LIGHT)
 		you.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		col.add_child(you)
 

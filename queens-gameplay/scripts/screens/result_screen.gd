@@ -236,7 +236,7 @@ func _make_plaque(display_name: String, is_me: bool, is_winner: bool, hand: Arra
 	var name_row := UI.hbox(8)
 	name_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	left.add_child(name_row)
-	var chip := UI.chip(display_name, C_GOLD if is_winner else UI.COLOR_CYAN, UI.FS_SMALL)
+	var chip := UI.chip(display_name, C_GOLD if is_winner else UI.COLOR_BLUE, UI.FS_SMALL)
 	name_row.add_child(chip)
 	if is_me:
 		var you := UI.label("(you)", UI.FS_SMALL, UI.COLOR_TEXT)

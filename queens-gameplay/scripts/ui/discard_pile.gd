@@ -35,9 +35,9 @@ const MAX_CARDS := 4
 const MAX_OFFSET := 6.0
 const MAX_ROTATION_DEG := 5.0
 const TOP_MESS := 0.5  # the top card keeps this fraction of its mess
-const GOLD := Color(1.0, 0.773, 0.239)
-const TEXT := Color(0.953, 0.937, 0.894)
-const INK := Color(0.024, 0.063, 0.059)
+const GOLD := Color("#D9A441")   # UI.COLOR_GOLD (Pixel Classic)
+const TEXT := Color("#F3EAD3")   # UI.COLOR_CREAM
+const INK := Color("#0A080E")   # UI.COLOR_INK
 const RADIUS := 10.0
 const OUTLINE_PAD := 14.0
 
