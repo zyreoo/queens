@@ -43,7 +43,7 @@ func _init() -> void:
 	custom_minimum_size = SEAT_SIZE
 	size = SEAT_SIZE
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_style = UI.panel_style(Color(UI.COLOR_FELT, 0.88), UI.COLOR_FELT_LIGHT, 2)
+	_style = UI.panel_style()   # felt/gold plaque; the frame is animated in _apply_border
 	_style.set_content_margin_all(10)
 	_style.content_margin_top = 6
 	add_theme_stylebox_override("panel", _style)
@@ -56,7 +56,7 @@ func _init() -> void:
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(row)
-	_turn_chip = UI.chip("▶", UI.COLOR_CYAN, 22)
+	_turn_chip = UI.chip("▶", UI.COLOR_GOLD, 22)
 	_turn_chip.visible = false
 	row.add_child(_turn_chip)
 	_name_label = UI.label("", 33)
@@ -102,7 +102,7 @@ func update_seat(id: String, display_name: String, hand: Dictionary, info: Dicti
 		_turn_chip.visible = is_turn
 		if is_turn:
 			Effects.punch_scale(_turn_chip, 1.3, 0.3)
-	_name_label.add_theme_color_override("font_color", UI.COLOR_CYAN if is_turn else UI.COLOR_TEXT)
+	_name_label.add_theme_color_override("font_color", UI.COLOR_GOLD_LIGHT if is_turn else UI.COLOR_TEXT)
 	if _is_target:
 		set_target(true)  # new card nodes need the glow too
 	_update_countdown()
@@ -155,27 +155,21 @@ func _update_countdown() -> void:
 	_set_chip_text(_dc_chip, "AWAY %d:%02d" % [left / 60, left % 60] if _disconnected_until > 0.0 else "AWAY", false)
 
 
+## Pixel Classic: the frame changes colour, the shadow stays hard (no glow blur).
+## Jack target: red frame pulsing; turn: gold <-> cream pulse; idle: gold.
 func _apply_border() -> void:
+	_style.shadow_color = Color(UI.COLOR_INK, 0.85)
+	_style.shadow_size = 1
+	_style.shadow_offset = Vector2(4, 4)
+	_style.set_border_width_all(4)
 	if _is_target:
 		var p := 0.5 + 0.5 * sin(_time * PULSE_SPEED * 1.3)
-		_style.border_color = Color(UI.COLOR_RED, 0.7 + 0.3 * p)
-		_style.set_border_width_all(4)
-		_style.shadow_color = Color(UI.COLOR_RED, 0.25 + 0.25 * p)
-		_style.shadow_size = 10
-		_style.shadow_offset = Vector2.ZERO
+		_style.border_color = UI.COLOR_RED.lerp(UI.COLOR_RED_LIGHT, p)
 	elif _is_turn:
 		var p := 0.5 + 0.5 * sin(_time * PULSE_SPEED)
-		_style.border_color = Color(UI.COLOR_CYAN, 0.6 + 0.4 * p)
-		_style.set_border_width_all(3)
-		_style.shadow_color = Color(UI.COLOR_CYAN, 0.2 + 0.25 * p)
-		_style.shadow_size = 8
-		_style.shadow_offset = Vector2.ZERO
+		_style.border_color = UI.COLOR_GOLD.lerp(UI.COLOR_CREAM, p)
 	else:
-		_style.border_color = UI.COLOR_FELT_LIGHT
-		_style.set_border_width_all(2)
-		_style.shadow_color = Color(UI.COLOR_INK, 0.8)
-		_style.shadow_size = 1
-		_style.shadow_offset = Vector2(0, 8)
+		_style.border_color = UI.COLOR_GOLD
 	queue_redraw()
 
 

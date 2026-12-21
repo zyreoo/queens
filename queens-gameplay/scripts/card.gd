@@ -41,13 +41,13 @@ const SHAKE_HZ := 40.0
 const FLY_TIME := 0.3
 const GHOSTS := 3
 
-const COLOR_GOLD := Color(1.0, 0.773, 0.239)
-const COLOR_RED := Color(1.0, 0.294, 0.361)
-const COLOR_INK := Color(0.024, 0.063, 0.059)
-# Pixel Classic court accents (docs/STYLE-PIXEL-CLASSIC.md): J blue, Q gold, K crimson.
-const COLOR_COURT_J := Color(0.180, 0.310, 0.639)
-const COLOR_COURT_Q := Color(0.851, 0.643, 0.255)
-const COLOR_COURT_K := Color(0.769, 0.118, 0.165)
+const COLOR_GOLD := Color("#D9A441")      # Pixel Classic (UI.COLOR_GOLD)
+const COLOR_RED := Color("#E0483A")       # UI.COLOR_RED_LIGHT
+const COLOR_INK := Color("#0A080E")       # UI.COLOR_INK
+# Court edge-glow accents in the deck palette (docs/CARD-ART-STUDY.md): J blue, Q gold, K crimson.
+const COLOR_COURT_J := Color("#2E4FA3")
+const COLOR_COURT_Q := Color("#D9A441")
+const COLOR_COURT_K := Color("#C41E2A")
 const NO_GLOW := Color(0, 0, 0, 0)
 
 const U_TILT := &"tilt"

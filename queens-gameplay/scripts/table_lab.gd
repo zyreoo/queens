@@ -29,10 +29,10 @@ const FONT := preload("res://assets/font/m6x11.ttf")
 const CARD_SIZE := Vector2(140, 210)
 const GAP := 60.0
 const SUITS := ["Clubs", "Diamonds", "Hearts", "Spades"]
-const GOLD := Color(1.0, 0.773, 0.239)
-const RED := Color(1.0, 0.294, 0.361)
-const CYAN := Color(0.231, 0.839, 1.0)
-const MAGENTA := Color(0.878, 0.357, 1.0)
+const GOLD := Color("#D9A441")
+const RED := Color("#E0483A")
+const CYAN := Color("#8FB0F0")
+const MAGENTA := Color("#F2C96B")
 
 var _bg: Control
 var _deck: Control
@@ -85,7 +85,7 @@ func _ready() -> void:
 		{"id": "c3", "suit": "Diamonds", "rank": 3},
 	])
 
-	_fps = _label("", 22, Color(0.953, 0.937, 0.894))
+	_fps = _label("", 22, Color("#F3EAD3"))
 	_fps.position = Vector2(16, 12)
 	add_child(_fps)
 	_info = _label("G glow  R draw  D discard  S slot  T drop target  H hover  M mood  P pulse", 22,
@@ -131,7 +131,7 @@ func _label(text: String, font_size: int, color: Color) -> Label:
 	l.add_theme_font_override("font", FONT)
 	l.add_theme_font_size_override("font_size", font_size)
 	l.add_theme_color_override("font_color", color)
-	l.add_theme_color_override("font_shadow_color", Color(0.024, 0.063, 0.059))
+	l.add_theme_color_override("font_shadow_color", Color("#0A080E"))
 	l.add_theme_constant_override("shadow_offset_x", 2)
 	l.add_theme_constant_override("shadow_offset_y", 2)
 	return l

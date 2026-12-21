@@ -30,8 +30,8 @@ extends Control
 ##   CardSlot.draw_glow_ring(ci, rect, radius, color, glow_size)
 ## The outline is drawn in _draw (behind any card added as a child).
 
-const GOLD := Color(1.0, 0.773, 0.239)  # #FFC53D
-const IDLE_COLOR := Color(0.953, 0.937, 0.894, 0.25)  # text @ 25%
+const GOLD := Color("#D9A441")   # UI.COLOR_GOLD (Pixel Classic)
+const IDLE_COLOR := Color(0.953, 0.918, 0.827, 0.25)  # cream #F3EAD3 @ 25%
 const RADIUS := 10.0
 const LINE_WIDTH := 3.0
 const DASH := 12.0
@@ -106,7 +106,7 @@ func _draw() -> void:
 	var rect := art_rect(size).grow(PAD)
 	match _state:
 		"idle":
-			draw_style_box(_fill_box(Color(0.024, 0.063, 0.059, 0.25)), rect)
+			draw_style_box(_fill_box(Color(0.039, 0.031, 0.055, 0.25)), rect)
 			draw_dashed_round_rect(self, rect, RADIUS, IDLE_COLOR, LINE_WIDTH, DASH, GAP, 0.0)
 		"active":
 			var pulse := 0.5 + 0.5 * sin(_time * PULSE_SPEED)

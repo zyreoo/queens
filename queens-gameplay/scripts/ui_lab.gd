@@ -85,7 +85,7 @@ func _ready() -> void:
 
 	_banner = UI.banner(self, _stage)
 	# Fired in the same frame the banner is created (tests the pre-layout path).
-	_banner.show_banner("UI LAB", UI.COLOR_CYAN, 0.3)
+	_banner.show_banner("UI LAB", UI.COLOR_INFO, 0.3)
 
 	var timer := Timer.new()
 	timer.wait_time = 1.0
@@ -116,7 +116,7 @@ func _build_controls() -> Control:
 
 	col.add_child(UI.label("Buttons", UI.FS_SMALL, UI.COLOR_MUTED))
 	var row := UI.hbox(18)
-	for v in ["gold", "red", "cyan", "ghost"]:
+	for v in ["gold", "red", "blue", "green", "ghost"]:
 		row.add_child(UI.button(v.to_upper(), func() -> void: _on_button(v), UI.FS_BODY, v))
 	col.add_child(row)
 
@@ -125,7 +125,7 @@ func _build_controls() -> Control:
 	var states := HFlowContainer.new()
 	states.add_theme_constant_override("h_separation", 12)
 	states.add_theme_constant_override("v_separation", 12)
-	for v in ["gold", "red", "cyan", "ghost"]:
+	for v in ["gold", "red", "blue", "green", "ghost"]:
 		var type: StringName = UI.BUTTON_VARIANTS[v]
 		var hov := UI.button("Hov", Callable(), UI.FS_SMALL, v)
 		hov.add_theme_stylebox_override("normal", theme.get_stylebox("hover", type))
@@ -137,6 +137,14 @@ func _build_controls() -> Control:
 		dis.disabled = true
 		states.add_child(dis)
 	col.add_child(states)
+
+	col.add_child(UI.label("Plaques: felt / glow / alert / navy", UI.FS_SMALL, UI.COLOR_MUTED))
+	var plaques := UI.hbox(18)
+	for pv: StringName in [&"PanelPlaque", &"PanelGlow", &"PanelAlert", &"PanelNavy"]:
+		var pl := UI.panel(pv)
+		pl.add_child(UI.label(str(pv).trim_prefix("Panel").to_upper(), UI.FS_SMALL))
+		plaques.add_child(pl)
+	col.add_child(plaques)
 
 	col.add_child(HSeparator.new())
 
@@ -191,7 +199,7 @@ func _build_juice() -> Control:
 	chips.add_child(UI.chip("READY", UI.COLOR_GREEN))
 	chips.add_child(UI.chip("HOST", UI.COLOR_GOLD))
 	chips.add_child(UI.chip("LAST ROUND", UI.COLOR_RED))
-	chips.add_child(UI.chip("KING", UI.COLOR_CYAN))
+	chips.add_child(UI.chip("KING", UI.COLOR_BLUE))
 	v.add_child(chips)
 
 	var jrow := UI.hbox()
@@ -221,8 +229,8 @@ func _on_button(v: String) -> void:
 			Effects.shake(_info_panel, 8.0, 0.3)
 			Effects.flash(_info_panel, UI.COLOR_RED, 0.25)
 			AudioManager.play("error")
-		"cyan":
-			_banner.show_banner("KING", UI.COLOR_CYAN, 0.8)
+		"blue":
+			_banner.show_banner("KING", UI.COLOR_INFO, 0.8)
 			AudioManager.play("king")
 		"ghost":
 			_juicy.wobble()
@@ -327,8 +335,8 @@ func _demo_queue() -> EventQueue:
 		q.add(step_delay, func() -> void:
 			total[0] += values[i]
 			var pos := c + Vector2(-500 + i * 200, 120)
-			Effects.float_text(pos, "+%d" % values[i], UI.COLOR_CYAN)
-			Effects.burst(pos, UI.COLOR_CYAN, 10)
+			Effects.float_text(pos, "+%d" % values[i], UI.COLOR_INFO)
+			Effects.burst(pos, UI.COLOR_INFO, 10)
 			Effects.juice_up(_title, 0.12 + i * 0.03, 0.05)
 			Effects.play_chain("score_tick", i))
 	q.add_wait(0.25)
