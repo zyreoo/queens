@@ -1,68 +1,70 @@
-# Card art study: how Balatro draws a playing card
+# Card art: the Pixel Classic deck
 
-Observations in words only, gathered from modding docs, community
-measurements and play; no Balatro asset is copied or embedded. The Queens
-deck (`tools/gen_deck.py`) borrows the *approach*, in the semantic palette of the
-owner's canonical `docs/BALATRO-BRIEF.md` (section 1.3).
+The deck follows the owner's chosen style, **Pixel Classic**
+(`docs/STYLE-PIXEL-CLASSIC.md`, reference `docs/concept/pixel-classic-table.png`):
+a classic playing-card deck drawn as crisp pixel art. Motion and feel still
+come from `docs/BALATRO-BRIEF.md`; this file only covers how the cards look and
+how they are made.
 
-## Resolution and sheet layout
+![deck](img/deck_contact_sheet.png)
 
-- One card is a **71x95 px** cell at 1x (142x190 at 2x). The game ships both
-  a `1x` and a `2x` texture folder and swaps them with the "pixel art
-  smoothing" option; everything is scaled with nearest-neighbour afterwards.
-- Inside the cell there is a 1 px transparent pad, so the visible card body
-  is 69x93. The dark outline sits inside that body, not in the padding.
-- The deck sheet is 13 columns x 4 rows, ranks 2..10 then J, Q, K, A, rows
-  Hearts, Clubs, Diamonds, Spades. Backs, enhancements, jokers and tarots all
-  use the same 71x95 cell, which is why everything on the table lines up.
+## How it is made
 
-## Outline, corners, paper
+Everything comes from one script, with no hand-edited PNGs:
 
-- A thick, dark outline (reads as 1 art pixel at 1x, 2 px at 2x) with small
-  rounded corners; the corner is cut out with alpha, never anti-aliased.
-- The face is **not** pure white: a slightly warm off-white, with a 1 px
-  lighter line along the top/left inner edge and a 1 px darker line on the
-  bottom/right, so the card reads as stiff stock with a bevel. Combined with
-  the runtime tilt/skew this is what makes cards look like physical objects.
+```bash
+python3 tools/gen_deck.py --sheet docs/img/deck_contact_sheet.png
+```
 
-## Colour
+It writes `good_cards/<Suit> <rank>.png` (52 faces, the names `scripts/card.gd`
+loads) and `assets/card_back-export.png` / `assets/card_back.png` (the back).
+After regenerating, run `Godot --headless --path . --import` or the game shows
+the old imports. The script no longer writes `assets/logo_mark.png`; the UI kit
+owns the logo now.
 
-- Suits are flat fills, one tone per suit, no gradients. The red suits are
-  two warm tones (a pinkish red for Hearts and an orange-red for Diamonds in
-  the default sheet; the high-contrast sheet pushes Diamonds to yellow-orange
-  and Clubs to blue). "Black" suits are never pure black: they are a
-  blue-tinted slate for Spades and a dark teal for Clubs.
-- The default back is one saturated colour with a simple motif (the Red Deck
-  has a painted "8") inside the same dark outline.
+## Rules
 
-## Rank glyphs
-
-- The pixel font **m6x11** (Daniel Linssen) is used across the whole game,
-  and the rank marks on the sheet are baked pixel art at the same cell grid.
-- Rank sits in the top-left corner stacked over a small pip; the same block
-  is rotated 180 degrees into the bottom-right. The corner rank is
-  deliberately large relative to the card (about a quarter of the card
-  width), because in a fanned hand only the top-left corner is visible.
-
-## Pips and courts
-
-- Number cards use the traditional multi-pip layout at small pip size.
-- Aces have one big centre pip. Face cards are a stylised bust in a framed
-  panel with the suit pip overlaid in the suit colour; portrait sets can be
-  swapped in the options menu, which is only possible because the frame,
-  corners and pip are drawn separately from the portrait.
-- Sheen, holographic and foil effects are shaders over the plain sprite,
-  not baked into the art.
-
-## What Queens takes from this
-
-| Balatro | Queens (`tools/gen_deck.py`) |
+| Rule | Value |
 |---|---|
-| 71x95 cell, nearest scaling | 80x120 art px (the game's 2:3 card box), drawn at 2x = 160x240, nearest |
-| 1 px pad + dark outline + rounded alpha corners | 2 px `ink` outline, 5 px rounded alpha corners |
-| off-white stock with 1 px bevel | `#F3EFE4` paper, pure-white top/left highlight, `#D9D2C0` bottom/right shade |
-| one flat tone per suit, tinted blacks | brief palette: one red (`#FE5F55`) and one deep slate (`#1E2B2D`); every glyph and pip has a hard 1 art-px drop shadow in a darker paper shade, no blur |
-| big m6x11 rank over small pip, mirrored | same, glyph at 2x cell with a 2-cell fake-bold stroke |
-| multi-pip numbers | **one large centre pip**: Queens scores by rank, so the corner rank carries the value and the big pip keeps the suit readable at 60x90 |
-| framed bust courts | 20x31 art-px bust on a flat coloured slab with a darker 2 px base (blue `#009DFF` Jack, purple `#8867A5` Queen = "special", green `#4BC292` King); gold `#F3B958` crown / tiara / collar, pink gems and lips on the Queen |
-| coloured back with a motif | felt `#0F3A2E`, gold border, diagonal lattice, purple-and-gold crown slab; the same crown is `assets/logo_mark.png` |
+| Grid | 80x120 art px per card, upscaled x2 nearest to **160x240**; one art px = 2x2 screen px |
+| Anti-aliasing | none. The script checks every sprite and fails if any pixel has partial alpha or a colour outside the palette |
+| Stock | cream `#F3EAD3`, 1 art-px ink edge `#161314`, 4 px rounded alpha corners, 1 px `#DFD2B0` line on the inner bottom/right (stiff stock) |
+| Shadow | **not in the sprite**. `card.gd` draws a hard black (90%) copy of the card offset down-right, 4 px at rest, growing to 12 px when lifted |
+| Suit inks | red `#C41E2A` (hearts, diamonds), near-black `#161314` (clubs, spades) |
+| Index | hand-authored serif glyphs, 11 art px tall with 2 px stems (`GLYPHS`), over a 7x7 pip, top-left; the same block rotated 180 deg bottom-right |
+| Aces | one big pip (31 to 39 art px), shaped from a formula sampled at pixel centres, with an engraved cream inline 2 px inside the edge; the ace of spades carries a cream "tree" ornament, the others a small cream jewel |
+| 2 to 10 | traditional layouts (`LAYOUTS`): columns at x 26 / 40 / 54, rows from y 26 to 94; 11 px hand-authored pips; pips below the middle are upside down |
+| Courts | thin ink frame (13,10)-(66,108). The **top half is drawn once and pasted rotated 180 deg** below a 1 px divider (mirrored half-body figure) |
+| Court colours | costume primary/secondary per suit: hearts red/blue, diamonds gold/red, clubs blue/red, spades black/gold; gold trims, ermine collars on K and Q |
+| Court faces | built from parts in `FACES`: hair colour, gaze direction, beard or hair style and a held item, all different per suit (e.g. K hearts moustache + sword, K clubs white full beard + orb, K spades long black beard + sword, K diamonds forked beard + axe) |
+| Queens | the cards the game is named after: a **gold double frame**, a jewelled crown with pearls and red/blue gems (only Queens have it), rouge and lashes, and small gold crowns in the two free corners |
+| Back | cream stock, navy `#1C2A5A` panel, thin cream frame, cream filigree in the four corners (one bitmap mirrored), a border of tiny spades and hearts, an eight-point star medallion |
+
+Palette (all of it): cream `#F3EAD3`, stock shade `#DFD2B0`, ink `#161314`,
+red `#C41E2A`, dark red `#8E1022`, gold `#D9A441`, dark gold `#9C6B1E`,
+blue `#2E4FA3`, navy `#1C2A5A`, skin `#F7DBBC`, skin shade `#DEB08A`,
+grey `#9A9AA6`.
+
+## In the card scene
+
+- `card_tilt.gdshader` (tilt, specular, edge glow) is unchanged and reads well
+  on cream.
+- Foil on J/Q/K is set to intensity **0.1** (was 0.2): at 0.2 the rainbow
+  bands washed the red/gold/blue costumes on the cream stock.
+- The court edge-glow accents use the deck palette: J blue, Q gold, K crimson
+  (were cyan / magenta / neon red).
+
+Before (flat Balatro-style deck) and after, in `card_lab.tscn` at 1920x1080:
+
+![before](img/card_lab_deck_before.png)
+![after](img/card_lab_deck.png)
+
+## Changing the art
+
+- Glyphs, small pips, the ace-of-spades tree and the back filigree are ASCII
+  bitmaps at the top of `gen_deck.py` (`B` = filled).
+- A court is `court_half()`: `draw_robe`, `draw_head`, `draw_headwear` and
+  `draw_item` draw with Pillow's `ImageDraw`, which does not anti-alias. Add a
+  new face by adding a `FACES` entry and, if needed, a new `item` branch.
+- Keep to the palette. A new colour has to be added to `PALETTE`, or the check
+  fails.
