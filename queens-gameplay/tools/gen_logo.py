@@ -263,7 +263,7 @@ def wordmark():
     word_w = sum(p.width for p in parts) + gap * (len(parts) - 1)
     cr = crown()
     rule = heart_rule(word_w)
-    top_pad = cr.height - 2               # crown overlaps the letters' top a little
+    top_pad = cr.height                   # crown sits on the letters, no overlap
     word_y = top_pad
     word_h = max(p.height for p in parts)
     rule_y = word_y + 17 + 2 + 3          # under the extrusion

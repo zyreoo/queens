@@ -106,7 +106,7 @@ func _draw() -> void:
 	var rect := art_rect(size).grow(PAD)
 	match _state:
 		"idle":
-			draw_style_box(_fill_box(Color(0.024, 0.063, 0.059, 0.25)), rect)
+			draw_style_box(_fill_box(Color(0.039, 0.031, 0.055, 0.25)), rect)
 			draw_dashed_round_rect(self, rect, RADIUS, IDLE_COLOR, LINE_WIDTH, DASH, GAP, 0.0)
 		"active":
 			var pulse := 0.5 + 0.5 * sin(_time * PULSE_SPEED)

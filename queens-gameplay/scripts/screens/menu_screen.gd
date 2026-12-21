@@ -38,8 +38,8 @@ const LOGO := preload("res://assets/logo_queens.png")
 ## Parts of logo_queens.png in PNG px, as printed by tools/gen_logo.py:
 ## crown, Q, U, E, E, N, S, heart rule. Regenerate both together.
 const LOGO_CELLS := [
-	Rect2(72, 0, 34, 28), Rect2(0, 24, 30, 44), Rect2(32, 24, 30, 40), Rect2(64, 24, 26, 40),
-	Rect2(92, 24, 26, 40), Rect2(120, 24, 30, 40), Rect2(152, 24, 26, 40), Rect2(0, 68, 178, 18),
+	Rect2(72, 0, 34, 28), Rect2(0, 28, 30, 44), Rect2(32, 28, 30, 40), Rect2(64, 28, 26, 40),
+	Rect2(92, 28, 26, 40), Rect2(120, 28, 30, 40), Rect2(152, 28, 26, 40), Rect2(0, 72, 178, 18),
 ]
 const LOGO_SCALE := 2             # integer: the PNG is already 2x art px -> 4 screen px per art px
 const LOGO_BOB_PX := 4.0          # multiples of the 2 px pixel step look crisp at rest
@@ -118,15 +118,16 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_logo_time += delta
 	if _logo_mark != null:
-		_logo_mark.position.y = float(_logo_mark.get_meta("rest_y")) + sin(_logo_time * LOGO_BOB_SPEED - LOGO_PHASE_STEP) * LOGO_BOB_PX * Effects.motion_scale
-		_logo_mark.rotation = sin(_logo_time * 1.2) * 0.04 * Effects.motion_scale
+		var mark_bob := sin(_logo_time * LOGO_BOB_SPEED - LOGO_PHASE_STEP) * LOGO_BOB_PX * Effects.motion_scale
+		_logo_mark.position.y = float(_logo_mark.get_meta("rest_y")) + snappedf(mark_bob, 2.0)
 	for i in _logo_letters.size():
 		var l := _logo_letters[i]
 		var phase := i * LOGO_PHASE_STEP
 		var sp: Effects.Spring = _logo_pop[i]
 		l.scale = Vector2.ONE * maxf(0.0, float(sp.step(delta)))
-		l.position.y = float(l.get_meta("rest_y")) + sin(_logo_time * LOGO_BOB_SPEED + phase) * LOGO_BOB_PX * Effects.motion_scale
-		l.rotation = sin(_logo_time * 1.2 + phase) * 0.02 * Effects.motion_scale
+		# Bob snapped to the 2 px grid and no idle rotation: the pixel stems stay crisp.
+		var bob := sin(_logo_time * LOGO_BOB_SPEED + phase) * LOGO_BOB_PX * Effects.motion_scale
+		l.position.y = float(l.get_meta("rest_y")) + snappedf(bob, 2.0)
 
 
 # --- build -------------------------------------------------------------------------

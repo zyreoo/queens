@@ -4,7 +4,7 @@ extends Label
 ## while you look at it (deck count, status, turns left).
 ##   var l := UI.juicy_label("12", 44, UI.COLOR_GOLD)
 ##   l.set_text_juicy("11")                       # punch 0.6 -> 1.1 -> 1.0
-##   l.set_text_juicy("LAST", Color("#FF4B5C"))    # + colour flash
+##   l.set_text_juicy("LAST", Color("#E0483A"))    # + colour flash
 ##   l.wobble(); l.bounce()
 ## The pivot follows the centre automatically.
 
