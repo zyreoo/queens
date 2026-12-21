@@ -121,7 +121,7 @@ func _ready() -> void:
 	_bg = TableBackground.create()
 	add_child(_bg)
 	move_child(_bg, 0)
-	_bg.apply_preset("table", 0.0)  # lava-lamp felt: green / teal / a little gold
+	_bg.apply_preset("table", 0.0)  # Pixel Classic marble: crimson / navy, near-black veins
 	_build_center()
 	_build_panels()
 

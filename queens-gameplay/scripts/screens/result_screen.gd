@@ -80,7 +80,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_bg = TableBackground.create()
 	add_child(_bg)
-	_bg.apply_preset("result", 0.0)   # magenta / orange / gold burst (ART-DIRECTION §0)
+	_bg.apply_preset("result", 0.0)   # crimson marble with gold veins
 
 	_slide = Control.new()
 	_slide.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
