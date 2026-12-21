@@ -46,7 +46,12 @@ are the rejected alternatives, kept only for contrast.
 - **Labels**: cream m6x11 with a 3 px ink shadow; `HeadingLabel` gold, `MutedLabel` muted 22 px.
 - Colours: `COLOR_*` in `scripts/ui/ui.gd` (cream, gold, red, felt, navy, blue, green, ink + light/dark
   steps; semantic `COLOR_TEXT`, `COLOR_INFO`, `COLOR_ERROR`, `COLOR_OK`). No purple/teal/lime/pink.
-- **Logo**: `assets/logo_queens.png` (wordmark, crown + serif card-index letters + heart rule) and
-  `assets/logo_mark.png` (crown, 64x64) come from `tools/gen_logo.py` (hand-authored pixel grids).
-  The menu cuts the wordmark into parts with `LOGO_CELLS` (printed by the generator) so each part
-  pops in and bobs; regenerate both together.
+- **Logo**: generated with Canva (generate-image, concept PNG as reference); the raw result is
+  `assets/raw/ui/canva_logo_sheet_preview.png` (only the 200x200 preview was available: no export
+  credits). `tools/clean_canva_logo.py` palette-snaps it, keys out the ground, despeckles, re-outlines
+  and scales by 2 into `assets/ui/logo_queens.png` (wordmark) and `assets/ui/crown.png`, and writes the
+  64x64 `assets/logo_mark.png` (the wordmark's crown). It prints `LOGO_CELLS`, which the menu uses to
+  cut the wordmark so each part pops in and bobs; regenerate both together. `tools/gen_logo.py` is the
+  hand-authored fallback (`assets/ui/logo_queens_procedural.png`).
+- Slabs, chips and icons are still painted procedurally in `build_theme.gd`: the Canva slab sheet
+  could not be generated (credit cooldown). `assets/raw/` has a `.gdignore`, so raw art is never imported.

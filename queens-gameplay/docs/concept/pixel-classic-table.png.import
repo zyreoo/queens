@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://nvur4fuxw4c0"
-path="res://.godot/imported/logo_queens.png-b4d1d35eb91efbe65059c5c60f8c833b.ctex"
+uid="uid://epa2eq2psh12"
+path="res://.godot/imported/pixel-classic-table.png-93062415ff5b1c60a6a2a2cc6890ee00.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/logo_queens.png"
-dest_files=["res://.godot/imported/logo_queens.png-b4d1d35eb91efbe65059c5c60f8c833b.ctex"]
+source_file="res://docs/concept/pixel-classic-table.png"
+dest_files=["res://.godot/imported/pixel-classic-table.png-93062415ff5b1c60a6a2a2cc6890ee00.ctex"]
 
 [params]
 

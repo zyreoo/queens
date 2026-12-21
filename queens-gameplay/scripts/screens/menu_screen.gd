@@ -25,7 +25,8 @@ extends Control
 ## crown mark, every hover/click juices (wiggle + slab press), light bars
 ## sweep the panels and pixel sparkles drift so nothing is static for 3 s.
 ## Pixel Classic pass (docs/STYLE-PIXEL-CLASSIC.md): the title is the pixel
-## wordmark assets/logo_queens.png (tools/gen_logo.py), cut into its crown,
+## wordmark assets/ui/logo_queens.png (Canva art, cleaned by
+## tools/clean_canva_logo.py), cut into its crown,
 ## six letters and heart rule so each part still pops in and bobs; panels and
 ## rows are the theme's felt/gold and navy plaques, no colour overrides.
 
@@ -33,15 +34,15 @@ const Protocol = preload("res://scripts/protocol.gd")
 const AppConfig = preload("res://scripts/app_config.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 const TableBackground = preload("res://scripts/ui/table_background.gd")
-const LOGO := preload("res://assets/logo_queens.png")
+const LOGO := preload("res://assets/ui/logo_queens.png")
 
-## Parts of logo_queens.png in PNG px, as printed by tools/gen_logo.py:
-## crown, Q, U, E, E, N, S, heart rule. Regenerate both together.
+## Parts of assets/ui/logo_queens.png in PNG px, as printed by
+## tools/clean_canva_logo.py: crown, Q, U, E, E, N, S, heart rule. Regenerate together.
 const LOGO_CELLS := [
-	Rect2(72, 0, 34, 28), Rect2(0, 28, 30, 44), Rect2(32, 28, 30, 40), Rect2(64, 28, 26, 40),
-	Rect2(92, 28, 26, 40), Rect2(120, 28, 30, 40), Rect2(152, 28, 26, 40), Rect2(0, 72, 178, 18),
+	Rect2(126, 0, 86, 50), Rect2(6, 50, 68, 92), Rect2(74, 50, 54, 92), Rect2(128, 50, 48, 92),
+	Rect2(176, 50, 48, 92), Rect2(224, 50, 54, 92), Rect2(278, 50, 52, 92), Rect2(0, 142, 336, 24),
 ]
-const LOGO_SCALE := 2             # integer: the PNG is already 2x art px -> 4 screen px per art px
+const LOGO_SCALE := 1             # integer: the PNG is already 2 screen px per art px
 const LOGO_BOB_PX := 4.0          # multiples of the 2 px pixel step look crisp at rest
 const LOGO_BOB_SPEED := 2.0       # rad/s (art direction: idle bob 2.0 ± 0.3)
 const LOGO_PHASE_STEP := 0.35

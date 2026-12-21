@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Queens logo generator (Pixel Classic, docs/STYLE-PIXEL-CLASSIC.md).
+"""Procedural Queens logo (Pixel Classic) -- FALLBACK.
+
+The shipped logo comes from Canva art cleaned by tools/clean_canva_logo.py
+(assets/ui/logo_queens.png). This hand-authored version is kept as a fallback
+and writes to assets/ui/logo_queens_procedural.png only.
 
 Writes, from hand-authored pixel grids (no fonts, no anti-aliasing):
   assets/logo_queens.png   wordmark "QUEENS": crown, serif card-index letters,
@@ -305,9 +309,8 @@ def up(img, k=SCALE):
 def main():
     img, cells = wordmark()
     out = up(img)
-    out.save("assets/logo_queens.png")
+    out.save("assets/ui/logo_queens_procedural.png")
     mark = up(logo_mark())
-    mark.save("assets/logo_mark.png")
     print("logo_queens.png %dx%d" % out.size)
     print("LOGO_CELLS (crown, Q, U, E, E, N, S, rule):")
     print("[" + ", ".join("Rect2(%d, %d, %d, %d)" % tuple(v * SCALE for v in c) for c in cells) + "]")
