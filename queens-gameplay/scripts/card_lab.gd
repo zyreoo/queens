@@ -28,7 +28,7 @@ var _info: Label
 
 func _ready() -> void:
 	var bg := ColorRect.new()
-	bg.color = Color("#0B1A20")
+	bg.color = Color("#111A3A")
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -68,7 +68,7 @@ func _ready() -> void:
 		bar.add_child(b)
 	_info = Label.new()
 	_info.position = Vector2(24, 70)
-	_info.modulate = Color("#8FA39B")
+	_info.modulate = Color("#A89F8A")
 	add_child(_info)
 
 	# Regression check: freshly created cards must not auto-flip.
@@ -156,7 +156,7 @@ func _run_demo(demo: String) -> void:
 			_cards[4].highlighted = true
 			_cards[3].selected = true
 			_cards[5].pending = true
-			_cards[1].set_glow(Color("#3BD6FF"))
+			_cards[1].set_glow(Color("#8FB0F0"))
 			# Hover the Jack near its top-right corner.
 			var c: Control = _cards[2]
 			# Re-push while the real mouse may also be moving over the window.

@@ -41,11 +41,11 @@ const SHAKE_HZ := 40.0
 const FLY_TIME := 0.3
 const GHOSTS := 3
 
-const COLOR_GOLD := Color(1.0, 0.773, 0.239)
-const COLOR_RED := Color(1.0, 0.294, 0.361)
-const COLOR_CYAN := Color(0.231, 0.839, 1.0)
-const COLOR_MAGENTA := Color(0.878, 0.357, 1.0)
-const COLOR_INK := Color(0.024, 0.063, 0.059)
+const COLOR_GOLD := Color("#D9A441")      # Pixel Classic (UI.COLOR_GOLD)
+const COLOR_RED := Color("#E0483A")       # UI.COLOR_RED_LIGHT
+const COLOR_CYAN := Color("#8FB0F0")      # UI.COLOR_INFO (court blue)
+const COLOR_MAGENTA := Color("#F2C96B")   # UI.COLOR_GOLD_LIGHT
+const COLOR_INK := Color("#0A080E")       # UI.COLOR_INK
 const NO_GLOW := Color(0, 0, 0, 0)
 
 const U_TILT := &"tilt"

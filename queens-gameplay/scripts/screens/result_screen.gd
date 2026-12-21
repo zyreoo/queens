@@ -43,12 +43,13 @@ const CARD_SIZE_SMALL := Vector2(60, 90)
 const SEMITONE := 1.0594631
 
 # Brief §1.3 semantic colours.
-const C_BASE := Color("#009DFF")     # plain card value
-const C_MULT := Color("#FE5F55")     # J / K (10)
-const C_RARE := Color("#8867A5")     # Q (0)
-const C_GOLD := Color("#F3B958")
-const C_ORANGE := Color("#FF8A1F")
-const C_MAGENTA := Color("#E05BFF")
+# Pixel Classic semantic colours (scripts/ui/ui.gd), kept distinct per value kind.
+const C_BASE := UI.COLOR_INFO        # plain card value: light court blue
+const C_MULT := UI.COLOR_RED_LIGHT   # J / K (10)
+const C_RARE := UI.COLOR_CREAM       # Q (0)
+const C_GOLD := UI.COLOR_GOLD
+const C_ORANGE := UI.COLOR_RED_LIGHT     # escalation pulse
+const C_MAGENTA := UI.COLOR_GOLD_LIGHT   # third background mood
 const MOODS := [C_GOLD, C_ORANGE, C_MAGENTA]
 
 var _bg: Control
@@ -216,7 +217,7 @@ func _set_title(text: String) -> void:
 
 func _make_plaque(display_name: String, is_me: bool, is_winner: bool, hand: Array, score: int) -> Dictionary:
 	var panel := PanelContainer.new()
-	var style := UI.panel_style(UI.COLOR_PANEL, UI.COLOR_FELT_LIGHT, 2)
+	var style := UI.panel_style()   # felt/gold plaque, frame lit for the winner
 	style.set_content_margin_all(14)
 	panel.add_theme_stylebox_override("panel", style)
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -236,7 +237,7 @@ func _make_plaque(display_name: String, is_me: bool, is_winner: bool, hand: Arra
 	var name_row := UI.hbox(8)
 	name_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	left.add_child(name_row)
-	var chip := UI.chip(display_name, C_GOLD if is_winner else UI.COLOR_CYAN, UI.FS_SMALL)
+	var chip := UI.chip(display_name, C_GOLD if is_winner else UI.COLOR_BLUE, UI.FS_SMALL)
 	name_row.add_child(chip)
 	if is_me:
 		var you := UI.label("(you)", UI.FS_SMALL, UI.COLOR_TEXT)
@@ -526,11 +527,11 @@ func _finish_plaque(e: Dictionary, animate: bool) -> void:
 	var score := int(e["score"])
 	if e["winner"]:
 		var style: StyleBoxFlat = e["style"]
-		style.border_color = C_GOLD
+		style.border_color = UI.COLOR_CREAM
 		style.set_border_width_all(4)
-		style.shadow_color = Color(C_GOLD, 0.45)
-		style.shadow_size = 14
-		style.shadow_offset = Vector2(0, 0)
+		style.shadow_color = C_GOLD          # hard gold shadow, no blur (Pixel Classic)
+		style.shadow_size = 1
+		style.shadow_offset = Vector2(6, 6)
 		for card in e["hand"].cards():
 			card.set_glow(Color(C_GOLD, 0.9))
 		var flame: ColorRect = e["flame"]
