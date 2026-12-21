@@ -267,8 +267,14 @@ func _labels(t: Theme) -> void:
 	t.set_color("font_shadow_color", "ChipLabel", Color(0, 0, 0, 0))
 
 
+## Disabled slab colour: a dark, desaturated version of the slab's own colour
+## (red -> dark maroon, blue -> dark slate). Yellows lean into the felt so a
+## disabled gold reads dark green-grey, not beige.
 func _disabled(c: Color) -> Color:
-	return Color.from_hsv(c.h, c.s * 0.35, c.v * 0.6)
+	var d := Color.from_hsv(c.h, c.s * 0.5, c.v * 0.42, c.a)
+	if c.s > 0.3 and c.h > 0.07 and c.h < 0.2:
+		d = d.lerp(FELT, 0.45)
+	return d
 
 
 func _button_type(t: Theme, type: String, face: Color, lip: Color, font_col: Color, ring := Color(0, 0, 0, 0)) -> void:
@@ -279,12 +285,12 @@ func _button_type(t: Theme, type: String, face: Color, lip: Color, font_col: Col
 	t.set_stylebox("pressed", type, _slab(face.darkened(0.06), lip, ring, true))
 	t.set_stylebox("hover_pressed", type, _slab(hover.darkened(0.04), lip, hover_ring, true))
 	var dring := Color(_disabled(ring), ring.a)
-	t.set_stylebox("disabled", type, _slab(_disabled(face), _disabled(lip), dring, false))
+	t.set_stylebox("disabled", type, _slab(_disabled(face), _disabled(face).darkened(0.45), dring, false))
 	t.set_stylebox("focus", type, StyleBoxEmpty.new())
 	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
 		t.set_color(c, type, font_col)
 	var dark_text := font_col.get_luminance() < 0.3
-	t.set_color("font_disabled_color", type, Color(CREAM, 0.45) if dark_text else Color(font_col, 0.5))
+	t.set_color("font_disabled_color", type, Color(CREAM, 0.5))   # dimmed cream on every variant
 	t.set_color("font_outline_color", type, INK)
 	# Ink text on gold (as in the concept) needs no outline; cream text gets one.
 	t.set_constant("outline_size", type, 0 if dark_text else OUTLINE)

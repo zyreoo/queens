@@ -483,7 +483,7 @@ func _animate_decision(prev: Dictionary, next: Dictionary, action: Dictionary) -
 					_queue_effect_banner("KING", UI.COLOR_INFO, "king")
 					_queue_float(_hand_center_of(Protocol.action_player(action)), "PEEK", UI.COLOR_INFO, 0.3)
 				elif effect == Protocol.EFFECT_JACK:
-					_queue_effect_banner("JACK", UI.COLOR_RED, "jack")
+					_queue_effect_banner("JACK", UI.COLOR_ERROR, "jack")
 				else:
 					_queue_float(_pile_center(), _value_text(played, ""), COLOR_VALUE, 0.3)
 		Protocol.ACTION_SWAP:
@@ -602,7 +602,7 @@ func _animate_jack_swap(action: Dictionary) -> void:
 	var q := Effects.queue()
 	q.add(0.15, func() -> void:
 		Effects.burst(mid, UI.COLOR_RED, 14)
-		Effects.float_text(mid + Vector2(0, -30), "SWAP", UI.COLOR_RED, 40))
+		Effects.float_text(mid + Vector2(0, -30), "SWAP", UI.COLOR_ERROR, 40))
 	q.add(0.2, func() -> void:
 		if hv_a != null:
 			Effects.juice_up(hv_a, 0.06, 0.0, 0.35)
@@ -641,7 +641,7 @@ func _queue_queens_called(by_other: bool, caller_name: String, caller_id: String
 		Effects.screen_shake(self, 6.0, 0.35))
 	if by_other:
 		q.add(0.5, func() -> void:
-			_banner.show_banner("%s CALLED IT" % caller_name.to_upper(), UI.COLOR_RED, 0.8)
+			_banner.show_banner("%s CALLED IT" % caller_name.to_upper(), UI.COLOR_ERROR, 0.8)
 			for seat in _seats.values():
 				Effects.juice_up(seat, 0.2, 0.03, 0.5))
 	q.add(0.3, func() -> void:

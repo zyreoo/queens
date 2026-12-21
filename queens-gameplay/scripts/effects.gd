@@ -558,6 +558,9 @@ func float_text(global_pos: Vector2, text: String, color: Color = Color("#D9A441
 	l.text = text
 	l.add_theme_font_size_override("font_size", font_size)
 	l.add_theme_color_override("font_color", color)
+	# Ink outline so floats read over the liquid-paint background.
+	l.add_theme_color_override("font_outline_color", Color("#0A080E"))
+	l.add_theme_constant_override("outline_size", 8)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(l)
 	var sz := l.get_combined_minimum_size()

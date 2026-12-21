@@ -36,7 +36,7 @@ const COLOR_PANEL := COLOR_FELT
 const COLOR_ACCENT := COLOR_GOLD
 const COLOR_TEXT := COLOR_CREAM
 const COLOR_INFO := Color("#8FB0F0")        # light court blue: info text, peek glow
-const COLOR_ERROR := COLOR_RED_LIGHT
+const COLOR_ERROR := Color("#FF9E8A")       # light coral: red *text* that reads on the crimson paint
 const COLOR_OK := COLOR_GREEN
 
 # Font sizes (multiples of 11, §3).
