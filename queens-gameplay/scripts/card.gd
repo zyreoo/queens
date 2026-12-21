@@ -33,7 +33,7 @@ const HOVER_SCALE := 1.08
 const DRAG_SCALE := 1.12
 const DRAG_ROT_FACTOR := 0.000349  # 0.02 deg per px/s, in radians
 const MAX_DRAG_ROT := 0.261799  # 15 deg
-const SHADOW_MIN := 4.0
+const SHADOW_MIN := 4.0  # 2 art px at the 160x240 deck scale
 const SHADOW_MAX := 12.0
 const FLIP_BUMP := 10.0
 const SHAKE_PX := 8.0
@@ -43,9 +43,11 @@ const GHOSTS := 3
 
 const COLOR_GOLD := Color("#D9A441")      # Pixel Classic (UI.COLOR_GOLD)
 const COLOR_RED := Color("#E0483A")       # UI.COLOR_RED_LIGHT
-const COLOR_CYAN := Color("#8FB0F0")      # UI.COLOR_INFO (court blue)
-const COLOR_MAGENTA := Color("#F2C96B")   # UI.COLOR_GOLD_LIGHT
 const COLOR_INK := Color("#0A080E")       # UI.COLOR_INK
+# Court edge-glow accents in the deck palette (docs/CARD-ART-STUDY.md): J blue, Q gold, K crimson.
+const COLOR_COURT_J := Color("#2E4FA3")
+const COLOR_COURT_Q := Color("#D9A441")
+const COLOR_COURT_K := Color("#C41E2A")
 const NO_GLOW := Color(0, 0, 0, 0)
 
 const U_TILT := &"tilt"
@@ -162,9 +164,12 @@ func _ready() -> void:
 	_face.material = _face_mat
 	_foil_mat = ShaderMaterial.new()
 	_foil_mat.shader = FOIL_SHADER
-	_foil_mat.set_shader_parameter(U_INTENSITY, 0.2)
+	# Low on purpose: the Pixel Classic courts sit on cream stock and a strong
+	# rainbow washes their red/gold/blue costumes out.
+	_foil_mat.set_shader_parameter(U_INTENSITY, 0.1)
 	_foil.material = _foil_mat
-	_shadow.self_modulate = Color(COLOR_INK, 0.5)
+	# Hard black shadow, down-right (the sprites carry no shadow of their own).
+	_shadow.self_modulate = Color(0, 0, 0, 0.9)
 	for i in GHOSTS:
 		var g := TextureRect.new()
 		g.top_level = true
@@ -380,7 +385,7 @@ func _process(delta: float) -> void:
 
 	var lift_t := clampf(_lift / HOVER_LIFT, 0.0, 1.0)
 	var off := lerpf(SHADOW_MIN, SHADOW_MAX, lift_t)
-	_shadow.position = Vector2(0.0, off)
+	_shadow.position = Vector2(off, off)
 
 	# Tilt toward the cursor (hover), with velocity (drag), or a slow idle drift.
 	var tilt_target := Vector2.ZERO
@@ -515,7 +520,7 @@ func _layout_layers() -> void:
 	_visual.pivot_offset = size / 2.0
 	for n: Control in [_shadow, _face, _foil]:
 		n.size = size
-	_shadow.position = Vector2(0.0, SHADOW_MIN)
+	_shadow.position = Vector2(SHADOW_MIN, SHADOW_MIN)
 
 
 func _refresh_state() -> void:
@@ -608,11 +613,11 @@ func _on_fly_landed(on_done: Callable) -> void:
 static func _accent_for(card_rank: int) -> Color:
 	match card_rank:
 		11:
-			return COLOR_RED
+			return COLOR_COURT_J
 		12:
-			return COLOR_MAGENTA
+			return COLOR_COURT_Q
 		13:
-			return COLOR_CYAN
+			return COLOR_COURT_K
 	return NO_GLOW
 
 
