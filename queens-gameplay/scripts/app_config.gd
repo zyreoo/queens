@@ -106,6 +106,13 @@ static func build_number() -> int:
 	return n
 
 
+## application/config/<key> with its feature overrides (.ios, .android), or "" while
+## it still holds a placeholder. Keys: privacy_url, store_url.
+static func release_url(key: String) -> String:
+	var v := str(ProjectSettings.get_setting_with_override("application/config/" + key)).strip_edges()
+	return "" if v == "<null>" or v.contains(PLACEHOLDER) or v.contains("CHANGEME") else v
+
+
 static func profile() -> String:
 	return cmdline_value("profile").validate_filename()
 
@@ -140,6 +147,11 @@ static func load_section(section: String, defaults: Dictionary) -> Dictionary:
 	for k in defaults:
 		out[k] = cfg.get_value(section, k, defaults[k])
 	return out
+
+
+## True when the player saved this key (load_section cannot tell it from a default).
+static func has_value(section: String, key: String) -> bool:
+	return _settings().has_section_key(section, key)
 
 
 ## Writes every key of `values` into `section`, keeping the other sections.

@@ -69,6 +69,23 @@ godot --headless --path queens-gameplay --export-pack Android /tmp/queens-androi
 godot --main-pack /tmp/queens-android.zip
 ```
 
+## Cum arată pe telefon, fără telefon
+
+`tools/touch_audit.sh /tmp/capturi` deschide jocul la cinci mărimi (telefoane 844×390,
+800×360 și 667×375 pt, tablete 1024×768 și 1280×800) și verifică ținte de cel puțin
+44 pt, text de cel puțin 12 pt, zona sigură, suprapunerile de pe masă și atingerile
+(tras, decartat, apăsare lungă, zoom la Valet). Durează cam 35 de secunde.
+
+Pentru o singură fereastră, cu un server local:
+
+```bash
+QUEENS_DEVICE=phone QUEENS_POINT_SCALE=2 QUEENS_WINDOW=1688x780 QUEENS_SAFE_AREA=47,0,47,21 QUEENS_QUALITY=mobile godot --path queens-gameplay --windowed
+```
+
+`QUEENS_DEVICE` pornește și emularea atingerii din mouse. `QUEENS_KEYBOARD=200` simulează
+o tastatură de 200 pt cât timp un câmp de text e activ. Variabilele sunt descrise în
+`scripts/device.gd`.
+
 ## Starea pe Mac-ul de dezvoltare (23 dec 2026)
 
 Android SDK, JDK 21 și Xcode 27.1 sunt instalate. Exportul se oprește doar din cauza mediului:

@@ -26,6 +26,7 @@ extends Control
 ## sweep the panels and pixel sparkles drift so nothing is static for 3 s.
 
 const Protocol = preload("res://scripts/protocol.gd")
+const Device = preload("res://scripts/device.gd")
 const AppConfig = preload("res://scripts/app_config.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 const TableBackground = preload("res://scripts/ui/table_background.gd")
@@ -197,11 +198,16 @@ func _build_controls() -> void:
 		saved = SteamManager.player_name   # Steam persona when available, "Player" otherwise
 	_name_edit.text = saved
 	_name_edit.text_changed.connect(func(_t: String) -> void: _store_name())
+	# Not clear(): that emits text_changed, which would save a name again.
+	AppLifecycle.data_deleted.connect(func() -> void: _name_edit.text = "")
 	_room_name_edit.max_length = Protocol.MAX_ROOM_NAME
 	for n in range(Protocol.MIN_PLAYERS, Protocol.MAX_PLAYERS + 1):
 		_max_players.add_item(str(n), n)
 	_max_players.select(_max_players.item_count - 1)
 	_code_edit.max_length = Protocol.ROOM_CODE_LENGTH + 4
+	_rooms_hint.text = Device.hint("Click a room to join.", "Tap a room to join.")
+	_code_edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_URL  # no autocorrect on a code
+	_code_edit.text_changed.connect(_uppercase_code)
 	_code_edit.text_submitted.connect(func(_t: String) -> void: _on_join_code())
 	_quick_btn = UI.button("QUICK PLAY", _on_quick_play, UI.FS_HEADING, "red")
 	_quick_btn.name = "QuickBtn"
@@ -317,6 +323,14 @@ func _on_quick_play() -> void:
 	var n := _store_name()
 	_set_busy(true)
 	Network.send(Protocol.quick_play(n))
+
+
+## Codes are upper case; phones start in lower case.
+func _uppercase_code(text: String) -> void:
+	var caret := _code_edit.caret_column
+	if text != text.to_upper():
+		_code_edit.text = text.to_upper()
+		_code_edit.caret_column = caret
 
 
 func _on_join_code() -> void:
@@ -464,7 +478,7 @@ func _make_room_row(r: Dictionary) -> Control:
 	panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if joinable else Control.CURSOR_ARROW
 	panel.set_meta("code", code)
 	panel.set_meta("joinable", joinable)
-	panel.tooltip_text = "Click to join %s" % code if joinable else ("Full" if full else "A game is running")
+	panel.tooltip_text = Device.hint("Click to join %s", "Tap to join %s") % code if joinable else ("Full" if full else "A game is running")
 	slot.add_child(panel)
 
 	var row := UI.hbox(14)
@@ -493,6 +507,9 @@ func _make_room_row(r: Dictionary) -> Control:
 		panel.mouse_exited.connect(func() -> void: _lift_row(panel, false))
 	panel.focus_mode = Control.FOCUS_ALL
 	panel.gui_input.connect(func(ev: InputEvent) -> void: _on_row_input(panel, ev))
+	if Device.is_touch():
+		panel.mouse_filter = Control.MOUSE_FILTER_PASS  # a drag scrolls the list
+		panel.custom_minimum_size.y = Device.min_target()
 	return slot
 
 
@@ -510,7 +527,15 @@ func _lift_row(panel: Control, up: bool) -> void:
 
 func _on_row_input(panel: Control, ev: InputEvent) -> void:
 	var click := ev as InputEventMouseButton
-	var clicked: bool = click != null and click.button_index == MOUSE_BUTTON_LEFT and click.pressed
+	if click != null and click.button_index != MOUSE_BUTTON_LEFT:
+		return
+	var clicked: bool = click != null and click.pressed
+	if click != null and Device.is_touch():
+		# Act when the finger leaves, unless it scrolled the list.
+		if click.pressed:
+			panel.set_meta("press", click.global_position)
+			return
+		clicked = Device.is_tap(panel.get_meta("press", Vector2.INF), click.global_position)
 	if not clicked and not ev.is_action_pressed("ui_accept"):
 		return
 	panel.accept_event()

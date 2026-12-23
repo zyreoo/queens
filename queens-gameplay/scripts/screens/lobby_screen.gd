@@ -24,6 +24,7 @@ extends Control
 ## press), light bars sweep the plaques and pixel sparkles drift.
 
 const Protocol = preload("res://scripts/protocol.gd")
+const Device = preload("res://scripts/device.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 const TableBackground = preload("res://scripts/ui/table_background.gd")
 
@@ -70,6 +71,8 @@ func _ready() -> void:
 	var sparkles := Effects.sparkles(self, [UI.COLOR_TEAL, UI.COLOR_LIME])
 	move_child(sparkles, 1)
 	_build_code_chip()
+	if Device.is_touch():
+		($Body/Column/CodeHint as Label).text = "tap the code to copy it · share it to invite friends"
 	_wire_button(_ready_btn, _toggle_ready)
 	_wire_button(_leave_btn, func() -> void: GameState.leave_room())
 	_wire_button(_invite_btn, _invite_friends)
@@ -208,7 +211,7 @@ func _build_code_chip() -> void:
 	_code_chip = UI.chip("······", UI.COLOR_GOLD, UI.FS_HEADING)
 	_code_chip.mouse_filter = Control.MOUSE_FILTER_STOP
 	_code_chip.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_code_chip.tooltip_text = "Click to copy the room code"
+	_code_chip.tooltip_text = Device.hint("Click to copy the room code", "Tap to copy the room code")
 	var sb := _code_chip.get_theme_stylebox("panel") as StyleBoxFlat
 	if sb != null:
 		sb.content_margin_left = 28
@@ -221,6 +224,8 @@ func _build_code_chip() -> void:
 	_code_chip.gui_input.connect(_on_code_input)
 	_code_chip.mouse_entered.connect(func() -> void: _hover_chip(true))
 	_code_chip.mouse_exited.connect(func() -> void: _hover_chip(false))
+	if Device.is_touch():
+		_code_chip.custom_minimum_size.y = Device.min_target()
 	_code_box.add_child(_code_chip)
 
 

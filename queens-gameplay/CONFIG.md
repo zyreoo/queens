@@ -39,6 +39,15 @@ an error at startup. To check a build, start it from a terminal and read the
 `tools/build_android.sh release` and `tools/build_ios.sh release` refuse to
 build while a placeholder is left or the release server is not `wss://`.
 
+## Links
+
+`project.godot`, `[application]`. A link that still holds a placeholder is not shown.
+
+| Setting | Used by |
+|---|---|
+| `config/privacy_url` | Privacy panel. A public https page with `docs/PRIVACY-POLICY.md`. Mobile release builds need it. |
+| `config/store_url.android`, `config/store_url.ios` | "Get the update" on the Update required dialog. The iOS id exists once the app is created in App Store Connect. |
+
 ## Version
 
 `config/version` is shown in the menu. Bump it for every release, together
