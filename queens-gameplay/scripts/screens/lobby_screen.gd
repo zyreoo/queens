@@ -42,6 +42,10 @@ const COPIED_SECONDS := 1.2
 @onready var _invite_btn: Button = $Body/Column/Buttons/InviteBtn
 @onready var _status: JuicyLabel = $Body/Column/Status
 
+var _options_box: HFlowContainer
+var _option_controls: Dictionary = {}   # option key -> OptionButton / CheckBox (host only)
+var _options_sig := ""
+var _queue_secs := -1
 var _bot_level: OptionButton
 var _add_bot_btn: Button
 var _code_chip: PanelContainer
@@ -71,6 +75,12 @@ func _ready() -> void:
 	_wire_button(_invite_btn, _invite_friends)
 	_invite_btn.visible = SteamManager.is_steam_ready
 	_build_bot_controls()
+	_options_box = HFlowContainer.new()
+	_options_box.name = "Options"
+	_options_box.alignment = FlowContainer.ALIGNMENT_CENTER
+	_options_box.add_theme_constant_override("h_separation", 24)
+	_ready_btn.get_parent().add_sibling(_options_box)
+	_options_box.get_parent().move_child(_options_box, _ready_btn.get_parent().get_index())
 	_build_ready_styles()
 	GameState.room_changed.connect(_refresh)
 	GameState.server_error.connect(func(_c: String, text: String, _t: String) -> void: _set_status(text, true))
@@ -84,6 +94,11 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
+	if GameState.is_queued():
+		var secs := ceili(GameState.queue_seconds_left())
+		if secs != _queue_secs:
+			_queue_secs = secs
+			_set_status("Finding players… starting in %d s at most, bots take the free seats." % secs, false)
 	for id in _plaques:
 		var p: Dictionary = _plaques[id]
 		var node: Control = p["node"]
@@ -118,6 +133,70 @@ func _build_bot_controls() -> void:
 		Network.send(Protocol.add_bot(Protocol.BOT_LEVELS[_bot_level.selected])), UI.FS_BODY, "cyan")
 	Effects.wire_button(_add_bot_btn)
 	_ready_btn.get_parent().add_child(_add_bot_btn)
+
+
+## The host edits the options, everyone else reads them. Rebuilt only when the
+## set of options or the host changes; otherwise the values are updated in place
+## so an open drop-down survives other people's changes.
+func _refresh_options(editable: bool) -> void:
+	var options := Protocol.room_options(GameState.room)
+	var specs := Protocol.ROOM_OPTIONS.filter(func(s: Dictionary) -> bool: return options.has(s.key))
+	var sig := "%s|%s" % [editable, specs.map(func(s: Dictionary) -> String: return s.key)]
+	if sig != _options_sig:
+		_options_sig = sig
+		_option_controls.clear()
+		for c in _options_box.get_children():
+			_options_box.remove_child(c)
+			c.queue_free()
+		for spec in specs:
+			_options_box.add_child(_make_option(spec, editable))
+	for spec in specs:
+		var value: Variant = options[spec.key]
+		var control: Control = _option_controls[spec.key]
+		if control is OptionButton:
+			var list := control as OptionButton
+			var at := _option_index(spec, value)
+			if at < 0:  # a value we do not offer: show it anyway
+				list.add_item(Protocol.option_text(spec, value))
+				at = list.item_count - 1
+			list.select(at)
+		elif control is CheckBox:
+			(control as CheckBox).set_pressed_no_signal(value == true)
+		else:
+			(control as Label).text = "%s: %s" % [spec.label, Protocol.option_text(spec, value)]
+
+
+func _option_index(spec: Dictionary, value: Variant) -> int:
+	for i in spec.values.size():
+		# JSON numbers are floats: compare as numbers, not with find().
+		if str(spec.values[i]) == (str(int(value)) if value is float else str(value)):
+			return i
+	return -1
+
+
+func _make_option(spec: Dictionary, editable: bool) -> Control:
+	var key: String = spec.key
+	if not editable:
+		var text := UI.label("", UI.FS_SMALL, UI.COLOR_TEXT)
+		_option_controls[key] = text
+		return text
+	if not spec.has("values"):
+		var check := CheckBox.new()
+		check.text = spec.label
+		check.toggled.connect(func(on: bool) -> void: Network.send(Protocol.set_options({key: on})))
+		_option_controls[key] = check
+		return check
+	var row := UI.hbox(8)
+	row.add_child(UI.label(spec.label, UI.FS_BODY))
+	var list := OptionButton.new()
+	for v in spec.values:
+		list.add_item(Protocol.option_text(spec, v))
+	list.item_selected.connect(func(i: int) -> void:
+		if i < spec.values.size():
+			Network.send(Protocol.set_options({key: spec.values[i]})))
+	row.add_child(list)
+	_option_controls[key] = list
+	return row
 
 
 func _build_code_chip() -> void:
@@ -247,24 +326,32 @@ func _refresh() -> void:
 		if not _first_refresh:
 			Effects.juice_up(_ready_btn, 0.3, 0.05)
 	var enough := players.size() >= Protocol.MIN_PLAYERS
+	var waiting: bool = GameState.is_queued()
 	var in_game := Protocol.room_phase(room) == Protocol.ROOM_IN_GAME
 	_ready_btn.disabled = in_game
-	var can_add_bots: bool = GameState.is_host() and Network.supports(Protocol.FEATURE_BOTS) and not in_game
+	_ready_btn.visible = not waiting
+	_leave_btn.text = "CANCEL" if waiting else "LEAVE"
+	var can_add_bots: bool = GameState.is_host() and Network.supports(Protocol.FEATURE_BOTS) \
+		and not in_game and not waiting
 	_bot_level.visible = can_add_bots
 	_add_bot_btn.visible = can_add_bots
+	_options_box.visible = not waiting
+	_refresh_options(GameState.is_host() and not in_game)
 	_add_bot_btn.disabled = players.size() >= Protocol.room_max_players(room)
 
 	# The server starts the game by itself once 2+ players are all ready.
-	if Protocol.room_phase(room) == Protocol.ROOM_IN_GAME:
+	if waiting:
+		_queue_secs = -1  # _process writes the countdown
+	elif in_game:
 		_set_status("A game is running in this room…", false)
-	elif not enough:
+	elif not enough and not (Protocol.room_options(room).get("fill_with_bots", false) == true):
 		_set_status("Waiting for more players (at least %d). %s" % [Protocol.MIN_PLAYERS,
 			"Invite someone or add a bot." if can_add_bots else "The game starts when everyone is ready."], false)
 	elif not all_ready:
 		_set_status("The game starts as soon as everyone is ready.", false)
 	else:
 		_set_status("Everyone is ready. Starting…", false)
-	var everyone_ready := enough and all_ready
+	var everyone_ready := enough and all_ready and not waiting
 	if everyone_ready and not _all_ready_before:
 		AudioManager.play("your_turn")
 		Effects.juice_up(_status, 0.2, 0.02)
@@ -279,7 +366,8 @@ func _upsert_plaque(id: String, p: Dictionary, is_host: bool, index: int) -> voi
 	var is_ready := Protocol.player_ready(p)
 	var connected := Protocol.player_connected(p)
 	var is_bot := Protocol.player_is_bot(p)
-	var removable: bool = is_bot and GameState.is_host() and Protocol.room_phase(GameState.room) != Protocol.ROOM_IN_GAME
+	var removable: bool = is_bot and GameState.is_host() and Protocol.room_phase(GameState.room) != Protocol.ROOM_IN_GAME \
+		and not GameState.is_queued()
 	var sig := "%s|%s|%s|%s|%s|%s" % [Protocol.player_name_of(p), is_host, is_ready, connected, is_me, removable]
 	var entry: Dictionary = _plaques.get(id, {})
 	var node: PanelContainer = entry.get("node", null)

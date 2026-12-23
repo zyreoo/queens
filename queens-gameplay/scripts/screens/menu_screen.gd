@@ -68,6 +68,7 @@ const VERSION_CLICK_GAP_MSEC := 800
 @onready var _quit_btn: Button = $Body/Column/Footer/QuitBtn
 
 var _busy := false
+var _quick_btn: Button
 var _conn_chip: PanelContainer
 var _chip_tween: Tween
 var _chip_state := ""
@@ -206,6 +207,11 @@ func _build_controls() -> void:
 	_max_players.select(_max_players.item_count - 1)
 	_code_edit.max_length = Protocol.ROOM_CODE_LENGTH + 4
 	_code_edit.text_submitted.connect(func(_t: String) -> void: _on_join_code())
+	_quick_btn = UI.button("QUICK PLAY", _on_quick_play, UI.FS_HEADING, "red")
+	_quick_btn.name = "QuickBtn"
+	_quick_btn.tooltip_text = "Play right away: people first, bots in the free seats after a few seconds."
+	Effects.wire_button(_quick_btn)
+	_name_edit.add_sibling(_quick_btn)
 	_wire_button(_create_btn, _on_create)
 	_wire_button(_join_btn, _on_join_code)
 	_wire_button(_refresh_btn, _on_refresh_pressed)
@@ -298,6 +304,14 @@ func _on_create() -> void:
 	var max_p := _max_players.get_selected_id()
 	_set_busy(true)
 	Network.send(Protocol.create_room(n, room_name, _public_check.button_pressed, max_p))
+
+
+func _on_quick_play() -> void:
+	if _busy:
+		return
+	var n := _store_name()
+	_set_busy(true)
+	Network.send(Protocol.quick_play(n))
 
 
 func _on_join_code() -> void:
@@ -557,6 +571,8 @@ func _set_status(text: String, color: Color) -> void:
 func _refresh_status() -> void:
 	var connected: bool = Network.is_connected_to_server()
 	_create_btn.disabled = _busy or not connected
+	_quick_btn.disabled = _busy or not connected
+	_quick_btn.visible = not connected or Network.supports(Protocol.FEATURE_QUICK_PLAY)
 	_join_btn.disabled = _busy or not connected
 	_refresh_btn.text = "REFRESH" if connected else "RETRY"
 	var color := UI.COLOR_MUTED

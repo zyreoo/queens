@@ -17,9 +17,10 @@ const MIN_VERSION := 2
 # Optional server abilities (Network.supports()).
 const FEATURE_BOTS := "bots"
 const FEATURE_RESUME := "resume"
+const FEATURE_QUICK_PLAY := "quick_play"
 ## Protocol version that brought each feature. Features not in this table must be
 ## in the `features` list of the server's hello.
-const FEATURE_SINCE := {FEATURE_BOTS: 3, FEATURE_RESUME: 3}
+const FEATURE_SINCE := {FEATURE_BOTS: 3, FEATURE_RESUME: 3, FEATURE_QUICK_PLAY: 3}
 
 # --- client -> server -------------------------------------------------------
 const C_LIST_ROOMS := "list_rooms"
@@ -39,6 +40,9 @@ const C_PING := "ping"
 const C_ADD_BOT := "add_bot"
 const C_REMOVE_BOT := "remove_bot"
 const C_RESUME := "resume"
+const C_SET_OPTIONS := "set_options"
+const C_QUICK_PLAY := "quick_play"
+const C_CANCEL_QUICK_PLAY := "cancel_quick_play"
 
 # --- server -> client -------------------------------------------------------
 const S_HELLO := "hello"
@@ -50,6 +54,7 @@ const S_PEEK := "peek"
 const S_PONG := "pong"
 const S_STATE := "state"
 const S_CLOSING := "closing"
+const S_QUEUED := "queued"
 
 ## Server message type -> Network signal name.
 const SIGNAL_FOR_TYPE := {
@@ -62,6 +67,7 @@ const SIGNAL_FOR_TYPE := {
 	S_PONG: "pong",
 	S_STATE: "state",
 	S_CLOSING: "closing",
+	S_QUEUED: "queued",
 }
 
 # --- values -----------------------------------------------------------------------
@@ -94,14 +100,25 @@ const LEFT_LEFT := "left"
 const LEFT_TIMEOUT := "timeout"
 const LEFT_ROOM_CLOSED := "room_closed"
 const LEFT_REPLACED := "replaced"
+const LEFT_CANCELLED := "cancelled"
 
 const ERR_INVALID_SESSION_TOKEN := "invalid_session_token"
 const ERR_ALREADY_IN_ROOM := "already_in_room"
+const ERR_NOT_QUEUED := "not_queued"
 
 ## WebSocket close code: we were in no room and idle. Do not auto-reconnect.
 const CLOSE_IDLE := 4001
 
 const BOT_LEVELS := ["easy", "medium", "hard"]
+
+## Room options the lobby can edit, in display order. An option is shown only
+## when the server lists it in room.options, so an entry may be added before the
+## server has it. No `values` = an on/off option.
+const ROOM_OPTIONS := [
+	{"key": "turn_seconds", "label": "Turn", "values": [10, 15, 20, 30, 45, 60, 90, 120], "format": "%d s"},
+	{"key": "fill_with_bots", "label": "Fill with bots"},
+	{"key": "bot_level", "label": "Bots", "values": BOT_LEVELS},
+]
 
 const MIN_PLAYERS := 2
 const MAX_PLAYERS := 4
@@ -139,6 +156,9 @@ const ERROR_TEXT := {
 	"invalid_turn_seconds": "Turns last 10 to 120 seconds.",
 	"not_host": "Only the host can do that.",
 	"invalid_bot_level": "The server does not know that bot level.",
+	"invalid_options": "The server does not accept that option.",
+	"in_queue": "Wait until Quick Play has found a table.",
+	"not_queued": "The game has already started.",
 	"bot_not_found": "That bot has already left.",
 	"too_many_rooms_from_ip": "Too many open rooms from your network.",
 	"name_not_allowed": "Please pick another name.",
@@ -214,6 +234,19 @@ static func add_bot(level: String) -> Dictionary:
 
 static func remove_bot(player_id: String) -> Dictionary:
 	return {"type": C_REMOVE_BOT, "player_id": player_id}
+
+
+## Host only, in the lobby. options: only the ones to change.
+static func set_options(options: Dictionary) -> Dictionary:
+	return {"type": C_SET_OPTIONS, "room_options": options}
+
+
+static func quick_play(player_name: String) -> Dictionary:
+	return {"type": C_QUICK_PLAY, "player_name": player_name}
+
+
+static func cancel_quick_play() -> Dictionary:
+	return {"type": C_CANCEL_QUICK_PLAY}
 
 
 ## Take my seat back after the server played for me (player_auto).
@@ -403,6 +436,24 @@ static func room_games_played(room: Dictionary) -> int:
 
 static func room_players(room: Dictionary) -> Array:
 	return _array(room, "players")
+
+
+static func room_options(room: Dictionary) -> Dictionary:
+	return _dict(room, "options")
+
+
+## Unix ms when a waiting Quick Play table starts at the latest; 0 = not waiting.
+static func room_starts_at(room: Dictionary) -> int:
+	return _int(room, "starts_at")
+
+
+## "30 s", "Medium", "On": an option value for display.
+static func option_text(spec: Dictionary, value: Variant) -> String:
+	if not spec.has("values"):
+		return "On" if value == true else "Off"
+	if value is float or value is int:
+		return str(spec.get("format", "%d")) % int(value)
+	return str(value).capitalize()
 
 
 ## [{id, name}] of players who left during the finished game.

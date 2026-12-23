@@ -35,6 +35,7 @@ Protocol: `queens-server-go/PROTOCOL.md` version 3 (version 2 servers still work
 | `is_my_turn()`, `my_step_is(step)` | Turn helpers. |
 | `turn_seconds_left()` | Seconds until the server moves for whoever must act; `-1` when no timer runs. |
 | `server_now_msec()` | The server's clock in Unix ms. Use it for every deadline, never the PC clock. |
+| `is_queued()`, `queue_seconds_left()` | Waiting at a Quick Play table / longest remaining wait. `leave_room()` cancels it. |
 | `am_auto()`, `resume()` | The server plays my seat (two missed turns) / take it back. |
 | `seat_order()`, `opponents()` | Player ids in turn order; opponents start after me. |
 | `hand_of(id)` | That player's `hands[]` entry (`cards` in hand order). |
