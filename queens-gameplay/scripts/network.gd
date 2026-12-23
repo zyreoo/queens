@@ -72,6 +72,8 @@ func _ready() -> void:
 	player_name = AppConfig.player_name()
 	_load_session()
 	print("[Network] server_url=%s session=%s" % [url, AppConfig.session_path()])
+	if not OS.is_debug_build() and (url.contains(AppConfig.PLACEHOLDER) or url.contains("//localhost")):
+		push_error("[Network] release build without a production server URL (%s); see CONFIG.md" % url)
 
 
 ## Start (or keep) connecting. Safe to call repeatedly.
@@ -93,6 +95,21 @@ func disconnect_from_server() -> void:
 		_ws.close(1000, "client quit")
 		_ws = null
 	_set_state(State.DISCONNECTED)
+
+
+## Switch to another server and connect to it (menu: Advanced -> Server).
+func set_server_url(new_url: String) -> void:
+	new_url = AppConfig.normalize_url(new_url.strip_edges())
+	if new_url == url and is_connected_to_server():
+		return
+	disconnect_from_server()
+	url = new_url
+	incompatible = false
+	last_error = ""
+	attempt = 0
+	_queue.clear()
+	print("[Network] server_url=%s (changed in the menu)" % url)
+	connect_to_server()
 
 
 ## Skip the backoff wait and try again now.

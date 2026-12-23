@@ -11,11 +11,13 @@ config_version=5
 [application]
 
 config/name="queens-gameplay"
+config/version="0.1.0"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.4", "Forward Plus")
 config/icon="res://icon.svg"
 config/player_id="720b8687-dbb0-4a12-b69a-2d41bf50f4be"
 config/server_url="ws://localhost:8080/ws"
+config/server_url.release="wss://REPLACE-ME.example/ws"
 
 [autoload]
 

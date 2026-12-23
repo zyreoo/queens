@@ -11,16 +11,17 @@ Cifrele vin din documentația Steamworks citită pe 19.12.2026. Fiecare secțiun
 - [ ] 👤 Creezi contul de partener pe <https://partner.steamgames.com>. Ai nevoie de date bancare, verificare fiscală (formular W-8BEN pentru România) și verificare de identitate. Verificarea fiscală poate dura până la 30 de zile.
 - [ ] 👤 Plătești **Steam Direct fee: 100 USD pe aplicație**. Nu se returnează, dar se recuperează după ce jocul ajunge la **1.000 USD** venit brut ajustat. Sursa: [appfee](https://partner.steamgames.com/doc/gettingstarted/appfee).
 - [ ] 👤 După plată primești App ID-ul real. Între plată și lansare trebuie să treacă minimum **21 de zile**. Sursa: [onboarding](https://partner.steamgames.com/doc/gettingstarted/onboarding).
-- [ ] Înlocuiești `480` cu App ID-ul real în două locuri:
-  - `queens-gameplay/steam_appid.txt`
-  - `APP_ID` din `queens-gameplay/scripts/steam_manager.gd`
+- [ ] Înlocuiești `480` cu App ID-ul real într-un singur loc: `queens-gameplay/steam_appid.txt`. `SteamManager` îl citește de acolo la pornire.
+  - Preset-urile din `export_presets.cfg` trebuie să aibă `include_filter="steam_appid.txt"`. Fără el, fișierul nu intră în build și jocul cade pe 480, cu eroare în log.
+  - Într-un build release cu App ID real, jocul pornit din afara Steam cere repornirea prin Steam (`RELAUNCH_THROUGH_STEAM` în `scripts/steam_manager.gd`). Pune-l pe `false` pentru un build fără DRM. Cu 480 sau în debug nu se întâmplă niciodată.
+  - Nu pune `steam_appid.txt` lângă executabil în depot: Steam ar sări peste repornire.
 - [x] Până atunci, dezvoltarea merge cu App ID **480** (Spacewar, aplicația de test a Valve). Steam arată atunci că joci „Spacewar”, iar asta e normal.
 
 ## 2. Integrare Steam în client (GodotSteam)
 
 - [x] GodotSteam **GDExtension 4.24** (Steamworks SDK 1.65) este în `queens-gameplay/addons/godotsteam/`. Vine din Godot Asset Library #2445 și are licență MIT. Am păstrat doar bibliotecile pentru Windows x86_64, Linux x86_64 și macOS universal (~30 MB). Pentru update, descarci din nou de pe Asset Library și păstrezi aceleași trei foldere plus `godotsteam.gdextension`.
 - [x] Autoload-ul `SteamManager` (`scripts/steam_manager.gd`):
-  - face `steamInitEx(APP_ID, false)` și apelează `run_callbacks()` în `_process`;
+  - citește App ID-ul din `steam_appid.txt`, face `steamInitEx(app_id, false)` și apelează `run_callbacks()` în `_process`;
   - expune `player_name`, `steam_id` și `is_steam_ready`;
   - dacă Steam nu rulează, ești offline sau extensia nu s-a încărcat, jocul merge mai departe cu numele local (`$USER`, altfel „Player”);
   - scriptul nu folosește identificatorul `Steam` direct, deci nu dă parse error fără extensie.
@@ -145,13 +146,13 @@ Sursele sunt [compat](https://partner.steamgames.com/doc/steamhardware/compat) �
 | Setare | Acum | Ce trebuie |
 |---|---|---|
 | `application/config/name` | `queens-gameplay` | `Queens`. Apare în titlul ferestrei, în folderul `user://` și ca `CFBundleName` / numele executabilului din `Queens.app`. |
-| `application/config/version` | lipsă | `0.1.0`, ca să se potrivească cu preset-urile |
+| `application/config/version` | `0.1.0` | aceeași valoare ca în preset-uri, la fiecare versiune |
 | `application/config/icon` | `res://icon.svg` (logo Godot) | iconul propriu |
 | `display/window/size/mode` | `3` (fullscreen) | OK. Mai bine `4` (exclusive fullscreen) sau `3`, plus o opțiune în Settings pentru windowed. |
 | `display/window/size/viewport_*` | 1920×1080 | OK, dar e nevoie de **stretch mode** (vezi secțiunea 8). |
 | `display/window/stretch/*` | lipsă | `canvas_items` + `expand` |
 | `[input]` | lipsă | acțiuni pentru gamepad (vezi secțiunea 8) |
-| `application/config/server_url` | `ws://localhost:8080/ws` | URL-ul `wss://` al serverului de producție, înainte de build-ul pentru Steam |
+| `application/config/server_url.release` | `wss://REPLACE-ME.example/ws` | URL-ul `wss://` al serverului de producție (vezi `queens-gameplay/CONFIG.md`). `server_url` simplu rămâne pe localhost, doar pentru debug. |
 | `[editor_plugins]` Wakatime | scos | – |
 | `rendering/renderer` | `gl_compatibility` | OK. Merge peste tot, inclusiv pe Deck. |
 | `[autoload] SteamManager` | **adăugat** | – |
@@ -167,7 +168,7 @@ Nu le-am schimbat aici, cu excepția autoload-ului, ca să nu intru în conflict
 5. Aștepți linia `[SteamManager] Steam ready: <numele tău> (<SteamID>), app 480`, iar Steam trebuie să arate că joci „Spacewar”.
 6. Repeți cu Steam închis. Trebuie să apară `Steam init failed ... running without Steam`, iar jocul trebuie să meargă normal.
 
-`steam_appid.txt` nu e necesar pentru acest test, pentru că `SteamManager` transmite App ID-ul direct la `steamInitEx`. Fișierul rămâne pentru rularea din editor și ca referință.
+`SteamManager` citește App ID-ul din `steam_appid.txt` inclus în build și îl transmite direct la `steamInitEx`.
 
 ### Rezultatul verificării (19.12.2026, Godot 4.8.stable, macOS)
 

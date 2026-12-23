@@ -1,7 +1,8 @@
 extends Control
-## Full-screen "connection lost, reconnecting…" dialog. Shown whenever the
-## client wants to be connected but is not, after a short grace period so a
-## quick first connect does not flash it.
+## Full-screen "connection lost, reconnecting…" dialog. Shown while we are in a
+## room (or need an update) and the connection is down, after a short grace
+## period. In the menu it stays away: the menu shows its own offline status and
+## the player must still reach Advanced -> Server.
 ##
 ## Staging notes (Balatro's modal overlays and game-over screen, see
 ## https://blakecrosley.com/guides/design/balatro): modal panels pop in with
@@ -95,8 +96,9 @@ func _process(delta: float) -> void:
 	if debug_force_disconnected:
 		_ever_connected = true  # the lab shows the "lost connection" wording
 	var connected: bool = Network.is_connected_to_server() and not debug_force_disconnected
-	if connected:
-		_ever_connected = true
+	var needed: bool = GameState.in_room() or Network.incompatible or debug_force_disconnected
+	if connected or not needed:
+		_ever_connected = _ever_connected or connected
 		_not_connected_for = 0.0
 		if _shown:
 			_hide()
