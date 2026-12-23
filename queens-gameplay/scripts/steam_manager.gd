@@ -17,7 +17,7 @@ extends Node
 ##   SteamManager.player_name           -> String, always set
 ##   SteamManager.steam_id              -> int, 0 when Steam is unavailable
 ##   SteamManager.is_steam_ready        -> bool
-##   SteamManager.set_room_presence("ABCD")   # when the player is in a room
+##   SteamManager.set_room_presence("ABCD", "In room ABCD")   # when the player is in a room
 ##   SteamManager.clear_room_presence()       # when the player leaves the room
 ##   SteamManager.open_invite_dialog()        # Steam overlay "invite friends" for the room
 ##   SteamManager.room_join_requested.connect(func(code): ...)  # friend accepted an invite
@@ -82,13 +82,13 @@ func _exit_tree() -> void:
 # --- Rich Presence / friend invites --------------------------------------------------
 
 ## Publish the current room so friends can "Join game" from the Steam friends list.
-func set_room_presence(room_code: String) -> void:
+func set_room_presence(room_code: String, status: String) -> void:
 	if not is_steam_ready or room_code.is_empty():
 		return
 	_steam.setRichPresence("connect", "%s %s" % [CONNECT_PREFIX, room_code])
 	# "status" is shown in the Steam client's "View game info"; the localized
 	# "steam_display" token needs a Rich Presence localization file in Steamworks.
-	_steam.setRichPresence("status", "In room %s" % room_code)
+	_steam.setRichPresence("status", status)
 
 
 func clear_room_presence() -> void:

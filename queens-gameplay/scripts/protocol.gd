@@ -47,6 +47,8 @@ const C_KICK := "kick"
 const C_SET_OPTIONS := "set_options"
 const C_QUICK_PLAY := "quick_play"
 const C_CANCEL_QUICK_PLAY := "cancel_quick_play"
+## Sent by the client on its own, not by the player.
+const BACKGROUND_REQUESTS := [C_LIST_ROOMS, C_PING, C_HELLO]
 
 # --- server -> client -------------------------------------------------------
 const S_HELLO := "hello"

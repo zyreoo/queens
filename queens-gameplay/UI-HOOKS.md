@@ -54,7 +54,7 @@ Protocol: `queens-server-go/PROTOCOL.md` version 3 (version 2 servers still work
 | `final_round_started(caller_id)` | Someone called QUEENS. | Big "QUEENS!" banner, final-round tint. |
 | `peeked(reason, cards)` | A private `peek`: `initial` (2 cards) or `king` (1 card). | Flip those cards up for a few seconds. |
 | `left_room(reason)` | I am out of the room. | Back to the menu. |
-| `server_error(code, text, request_type)` | The server refused something. `text` is ready to show. | Toast. |
+| `server_error(code, text, request_type)` | The server refused something. `text` is ready to show. Not sent for requests the client makes on its own (`Protocol.BACKGROUND_REQUESTS`). | Toast. Whoever waits for one request compares the `request_id` from `Network.server_error(msg)`. |
 | `room_list_changed` | The public room list changed (pushed by the server). | Refresh the list. |
 
 `action_applied(action)`: read it with `Protocol.action_*`.

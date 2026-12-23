@@ -18,8 +18,13 @@ func _initialize() -> void:
 	main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	gs = root.get_node("GameState")
+	root.get_node("Network").clear_session()  # a run that was cut short may have left a seat
 	gs.server_error.connect(func(code: String, _t: String, req: String) -> void: errors.append("%s (%s)" % [code, req]))
 	_run.call_deferred()
+	# A script error stops _run() without ending the process.
+	create_timer(40.0).timeout.connect(func() -> void:
+		printerr("[lobby] FAIL: did not finish")
+		quit(1))
 
 
 func check(ok: bool, what: String) -> void:
