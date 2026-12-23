@@ -7,7 +7,6 @@ extends SceneTree
 const Net = preload("res://scripts/network.gd")
 const Protocol = preload("res://scripts/protocol.gd")
 const AppConfig = preload("res://scripts/app_config.gd")
-const PORT := 18555
 
 var failures := 0
 var checks := 0
@@ -43,6 +42,9 @@ class FakeSteam extends Object:
 var steam_auth := false
 var opened: Array[WebSocketPeer] = []   # peers that already got their hello
 var received: Array = []                # every client message, in order
+## Off where the order of the other messages is checked: a ping sent on the old
+## socket just before it was dropped can still arrive after received.clear().
+var record_pings := true
 # What the fake server does.
 var send_hello := true
 var answer := true                      # false = accept and stay silent
@@ -74,7 +76,8 @@ func _process(_delta: float) -> bool:
 			_reply(ws, hi)
 		while ws.get_available_packet_count() > 0:
 			var msg: Dictionary = JSON.parse_string(ws.get_packet().get_string_from_utf8())
-			received.append(msg)
+			if msg.type != "ping" or record_pings:
+				received.append(msg)
 			if answer:
 				_answer(ws, msg)
 	return false
@@ -125,11 +128,11 @@ func wait_until(cond: Callable, seconds := 4.0) -> bool:
 
 func _run() -> void:
 	root.get_node("Network").disconnect_from_server()
-	check(tcp.listen(PORT, "127.0.0.1") == OK, "fake server listens")
+	check(tcp.listen(0, "127.0.0.1") == OK, "fake server listens")
 	net = Net.new()
 	root.add_child(net)
 	net.clear_session()
-	net.url = "ws://127.0.0.1:%d/ws" % PORT
+	net.url = "ws://127.0.0.1:%d/ws" % tcp.get_local_port()
 	net.connect_timeout_msec = 1000
 	net.handshake_timeout_msec = 600
 	net.ping_after_msec = 300
@@ -188,7 +191,7 @@ func _run() -> void:
 	answer = false
 	received.clear()
 	await create_timer(1.2).timeout
-	check(net.is_connected_to_server() and received.is_empty(), "paused: no heartbeat, no timeout")
+	check(net.is_connected_to_server() and received.is_empty(), "paused: no heartbeat, no timeout: %s" % [types()])
 	net.set_paused(false)
 	var t0 := Time.get_ticks_msec()
 	check(await wait_until(down, 2.0) and Time.get_ticks_msec() - t0 < 800, "resume finds the dead link within the ping grace")
@@ -217,6 +220,7 @@ func _run() -> void:
 	# A server that takes our hello gets it first, before the rejoin; whatever it
 	# answers to it (short of update_required) does not cost us the seat.
 	token_ok = true
+	record_pings = false
 	net.send(Protocol.create_room("A", "again", true, 2))
 	check(await wait_until(func() -> bool: return net.has_session()), "seated again")
 	takes_hello = true
@@ -266,7 +270,7 @@ func _run() -> void:
 	check(await wait_until(func() -> bool: return net.incompatible, 4.0), "update_required stops the client")
 	sockets = peers.size()
 	await create_timer(1.2).timeout
-	check(peers.size() == sockets and net.last_error.contains("update"), "no reconnect, and it says to update")
+	check(peers.size() == sockets and net.last_error.contains("update"), "no reconnect (%d new sockets), and it says to update: %s" % [peers.size() - sockets, net.last_error])
 
 	net.disconnect_from_server()
 	print("[net] %d checks, %d failed" % [checks, failures])

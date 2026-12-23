@@ -60,6 +60,11 @@ func _press(key: Key) -> void:
 func _test_settings() -> void:
 	var fx := root.get_node("Effects")
 	var before: Dictionary = fx.settings.duplicate()
+	# Put the file back as it was: saving the defaults would fix values that
+	# the player never chose, such as CRT on for the mobile preset.
+	const FILE := "user://settings.cfg"
+	var had_file := FileAccess.file_exists(FILE)
+	var file_before := FileAccess.get_file_as_bytes(FILE) if had_file else PackedByteArray()
 	var main: Node = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	await process_frame
@@ -83,7 +88,11 @@ func _test_settings() -> void:
 	check(not panel.visible, "Esc closes the settings")
 	check(not paused, "the tree is never paused")
 	for k in before:
-		fx.set_setting(k, before[k])
+		fx.set_setting(k, before[k], false)
+	if had_file:
+		FileAccess.open(FILE, FileAccess.WRITE).store_buffer(file_before)
+	else:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(FILE))
 	root.get_node("Network").disconnect_from_server()
 	main.queue_free()
 
