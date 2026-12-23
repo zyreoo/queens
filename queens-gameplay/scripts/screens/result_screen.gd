@@ -23,7 +23,7 @@ extends Control
 ##
 ## Scores and winners come only from `game.result` (PROTOCOL.md): nothing is
 ## computed client-side. The "+N" per card is the printed value of that
-## card's rank (Q=0, J/K=10, A=1); the score box counts to the server's score.
+## card's points; the score box counts to the server's score.
 
 signal reveal_finished
 
@@ -199,6 +199,9 @@ func _build() -> void:
 		var shown_name: String = GameState.player_name(id)
 		if Protocol.result_forfeited(res).has(id):
 			shown_name += " (left)"
+		var adjustment := Protocol.result_adjustment(pr)
+		if adjustment != 0:
+			_reason.text += "  %s: %+d for the call." % [GameState.player_name(id), adjustment]
 		var entry := _make_plaque(shown_name, id == me, is_winner, Protocol.result_hand(pr), Protocol.result_score(pr))
 		_plaques.append(entry)
 		_plaques_box.add_child(entry["panel"])
@@ -484,12 +487,12 @@ func _score_card(e: Dictionary, i: int) -> void:
 	var card = e["hand"].cards()[i]
 	var faces: Array = e["cards"]
 	var face: Dictionary = faces[i] if faces[i] is Dictionary else {}
-	var rank := int(face.get("rank", 0))
-	var value := _card_value(rank)
+	var value := Protocol.card_points(face)
 	var centre: Vector2 = card.get_global_rect().get_center()
 	Effects.juice_up(card, 0.3, 0.1, 0.4)
-	Effects.float_text(centre + Vector2(0, -10), "+%d" % value, _value_color(rank), 40)
-	Effects.burst(centre, _value_color(rank), 8)
+	if value >= 0:  # an old server does not say
+		Effects.float_text(centre + Vector2(0, -10), "+%d" % value, _value_color(value), 40)
+		Effects.burst(centre, _value_color(value), 8)
 
 
 func _count_score(e: Dictionary) -> void:
@@ -503,19 +506,10 @@ func _count_score(e: Dictionary) -> void:
 	counter.finished.connect(func(_v: int) -> void: Effects.juice_up(counter, 0.4, 0.06, 0.4), CONNECT_ONE_SHOT)
 
 
-## Printed value of a rank for the "+N" float (Q=0, J/K=10, A=1). Display only.
-func _card_value(rank: int) -> int:
-	if rank == 12:
-		return 0
-	if rank >= 11:
-		return 10
-	return rank
-
-
-func _value_color(rank: int) -> Color:
-	if rank == 12:
+func _value_color(points: int) -> Color:
+	if points == 0:
 		return C_RARE
-	if rank >= 11:
+	if points >= 10:
 		return C_MULT
 	return C_BASE
 

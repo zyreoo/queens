@@ -48,6 +48,7 @@ var result_acknowledged := false
 # Server clock: Unix ms at our tick 0 (0 = unknown, a version 2 server).
 var _server_epoch_msec := 0
 # Local tick when the current turn times out (0 = no timer).
+var _snap_deadline_tick := 0
 var _turn_deadline_tick := 0
 # Names seen in this room, so players who left can still be named.
 var _names: Dictionary = {}
@@ -116,6 +117,11 @@ func turn_seconds_left() -> float:
 
 
 ## The server is playing my seat because I missed two turns.
+## A card just landed in the centre and I may throw in one of the same rank.
+func snap_open() -> bool:
+	return Time.get_ticks_msec() < _snap_deadline_tick and Protocol.can_snap(game)
+
+
 func am_auto() -> bool:
 	return Protocol.player_auto(player_info(player_id))
 
@@ -259,6 +265,8 @@ func _read_clock(msg: Dictionary) -> void:
 	var server := Protocol.state_server_time(msg)
 	var deadline := Protocol.state_turn_deadline(msg)
 	_server_epoch_msec = server - now if server > 0 else 0
+	var snap := Protocol.state_snap_deadline(msg)
+	_snap_deadline_tick = now + snap - server if server > 0 and snap > 0 else 0
 	_turn_deadline_tick = now + deadline - server if server > 0 and deadline > 0 else 0
 
 
@@ -331,6 +339,7 @@ func _clear_room() -> void:
 	version = -1
 	result_acknowledged = false
 	_turn_deadline_tick = 0
+	_snap_deadline_tick = 0
 	_names.clear()
 	_peeked.clear()
 	room_changed.emit()

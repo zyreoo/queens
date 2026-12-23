@@ -21,6 +21,8 @@ const FEATURE_QUICK_PLAY := "quick_play"
 const FEATURE_CLIENT_HELLO := "client_hello"
 const FEATURE_KICK := "kick"
 const FEATURE_STEAM_AUTH := "steam_auth"
+const FEATURE_SNAP := "snap"
+const FEATURE_EMOTES := "emotes"
 ## Protocol version that brought each feature. Features not in this table must be
 ## in the `features` list of the server's hello.
 const FEATURE_SINCE := {FEATURE_BOTS: 3, FEATURE_RESUME: 3, FEATURE_QUICK_PLAY: 3}
@@ -45,11 +47,13 @@ const C_REMOVE_BOT := "remove_bot"
 const C_RESUME := "resume"
 const C_HELLO := "hello"
 const C_KICK := "kick"
+const C_SNAP := "snap"
+const C_EMOTE := "emote"
 const C_SET_OPTIONS := "set_options"
 const C_QUICK_PLAY := "quick_play"
 const C_CANCEL_QUICK_PLAY := "cancel_quick_play"
 ## Sent by the client on its own, not by the player.
-const BACKGROUND_REQUESTS := [C_LIST_ROOMS, C_PING, C_HELLO]
+const BACKGROUND_REQUESTS := [C_LIST_ROOMS, C_PING, C_HELLO, C_EMOTE]
 
 # --- server -> client -------------------------------------------------------
 const S_HELLO := "hello"
@@ -63,6 +67,8 @@ const S_STATE := "state"
 const S_CLOSING := "closing"
 const S_QUEUED := "queued"
 const S_HELLO_OK := "hello_ok"
+const S_EMOTE := "emote"
+const S_SERVER_RESTARTING := "server_restarting"
 const S_UPDATE_REQUIRED := "update_required"
 
 ## Server message type -> Network signal name.
@@ -78,6 +84,8 @@ const SIGNAL_FOR_TYPE := {
 	S_CLOSING: "closing",
 	S_QUEUED: "queued",
 	S_HELLO_OK: "hello_ok",
+	S_EMOTE: "emote",
+	S_SERVER_RESTARTING: "server_restarting",
 	S_UPDATE_REQUIRED: "update_required",
 }
 
@@ -101,6 +109,7 @@ const ACTION_DRAW := "draw"
 const ACTION_CALL_QUEENS := "call_queens"
 const ACTION_DISCARD := "discard"
 const ACTION_SWAP := "swap"
+const ACTION_SNAP := "snap"
 const ACTION_KING_PEEK := "king_peek"
 const ACTION_JACK_SWAP := "jack_swap"
 const EFFECT_NONE := "none"
@@ -132,6 +141,10 @@ const ROOM_OPTIONS := [
 	{"key": "turn_seconds", "label": "Turn", "values": [10, 15, 20, 30, 45, 60, 90, 120], "format": "%d s"},
 	{"key": "fill_with_bots", "label": "Fill with bots"},
 	{"key": "bot_level", "label": "Bots", "values": BOT_LEVELS},
+	{"key": "snap", "label": "Snap"},
+	{"key": "hand_size", "label": "Cards", "values": [4, 6]},
+	{"key": "failed_call_penalty", "label": "Failed QUEENS", "values": [0, 5, 10, 20], "format": "+%d"},
+	{"key": "no_queens_first_lap", "label": "No QUEENS on lap 1"},
 ]
 
 const MIN_PLAYERS := 2
@@ -175,6 +188,11 @@ const ERROR_TEXT := {
 	"in_queue": "Wait until Quick Play has found a table.",
 	"not_queued": "The game has already started.",
 	"kicked": "The host removed you from this room.",
+	"server_restarting": "The server is about to restart. Try again in a few minutes.",
+	"queens_too_early": "Everyone must have a turn before QUEENS can be called.",
+	"hand_locked": "That hand is locked: its owner called QUEENS.",
+	"snap_closed": "Too late to snap.",
+	"snap_used": "You already missed on this card.",
 	"player_not_found": "That player is not here any more.",
 	"bot_not_found": "That bot has already left.",
 	"too_many_rooms_from_ip": "Too many open rooms from your network.",
@@ -272,6 +290,15 @@ static func hello_ok_auth_error(msg: Dictionary) -> String:
 	return _str(msg, "auth_error")
 
 
+## I think card_id has the same rank as the centre card center_card_id.
+static func snap(card_id: String, center_card_id: String) -> Dictionary:
+	return {"type": C_SNAP, "card_id": card_id, "center_card_id": center_card_id}
+
+
+static func emote(id: String) -> Dictionary:
+	return {"type": C_EMOTE, "id": id}
+
+
 ## Host only, in the lobby. The player cannot come back to this room.
 static func kick(player_id: String) -> Dictionary:
 	return {"type": C_KICK, "player_id": player_id}
@@ -317,8 +344,8 @@ static func _int(d: Dictionary, key: String, fallback: int = 0) -> int:
 	return fallback
 
 
-static func _bool(d: Dictionary, key: String) -> bool:
-	return d.get(key, false) == true
+static func _bool(d: Dictionary, key: String, fallback: bool = false) -> bool:
+	return d.get(key, fallback) == true
 
 
 static func _dict(d: Dictionary, key: String) -> Dictionary:
@@ -344,6 +371,11 @@ static func hello_server(msg: Dictionary) -> String:
 static func hello_features(msg: Dictionary) -> Variant:
 	var v: Variant = msg.get("features", null)
 	return v if v is Array else null
+
+
+## Emote ids the server accepts.
+static func hello_emotes(msg: Dictionary) -> Array:
+	return _array(msg, "emotes")
 
 
 static func hello_reconnect_grace(msg: Dictionary) -> int:
@@ -600,6 +632,21 @@ static func hand_selection_done(hand: Dictionary) -> bool:
 	return _bool(hand, "selection_done")
 
 
+## Unix ms when the snap window closes; 0 = no window.
+static func state_snap_deadline(msg: Dictionary) -> int:
+	return _int(msg, "snap_deadline")
+
+
+## The snap window is mine to use: not missed on this card yet, hand not locked.
+static func can_snap(game: Dictionary) -> bool:
+	return _bool(_dict(game, "snap"), "can_snap")
+
+
+## Whether the player to move may call QUEENS. Older servers do not say: true.
+static func can_call_queens(game: Dictionary) -> bool:
+	return _bool(game, "can_call_queens", true)
+
+
 static func last_action(game: Dictionary) -> Dictionary:
 	return _dict(game, "last_action")
 
@@ -614,6 +661,11 @@ static func action_player(a: Dictionary) -> String:
 
 static func action_card(a: Dictionary) -> Dictionary:
 	return _dict(a, "card")
+
+
+## Snap: whether the rank matched.
+static func action_correct(a: Dictionary) -> bool:
+	return _bool(a, "correct")
 
 
 static func action_effect(a: Dictionary) -> String:
@@ -667,6 +719,11 @@ static func result_players(res: Dictionary) -> Array:
 	return _array(res, "players")
 
 
+## Points the caller got on top of (or instead of) the hand; 0 = none.
+static func result_adjustment(pr: Dictionary) -> int:
+	return _int(pr, "adjustment")
+
+
 static func result_player_id(pr: Dictionary) -> String:
 	return _str(pr, "player_id")
 
@@ -682,6 +739,11 @@ static func result_hand(pr: Dictionary) -> Array:
 # --- cards ------------------------------------------------------------------------------
 static func card_id(card: Dictionary) -> String:
 	return _str(card, "id")
+
+
+## What the card counts for in this room, from the server; -1 = not told.
+static func card_points(card: Dictionary) -> int:
+	return _int(card, "points", -1)
 
 
 static func card_suit(card: Dictionary) -> String:
