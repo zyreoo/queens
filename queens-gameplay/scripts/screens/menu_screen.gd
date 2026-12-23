@@ -37,10 +37,10 @@ const TableBackground = preload("res://scripts/ui/table_background.gd")
 const LOGO := preload("res://assets/ui/logo_queens.png")
 
 ## Parts of assets/ui/logo_queens.png in PNG px, as printed by
-## tools/clean_canva_logo.py: crown, Q, U, E, E, N, S, heart rule. Regenerate together.
+## tools/clean_canva_logo.py: crown, Q, U, E, E, N, S, heart. Regenerate together.
 const LOGO_CELLS := [
-	Rect2(126, 0, 86, 50), Rect2(6, 50, 68, 92), Rect2(74, 50, 54, 92), Rect2(128, 50, 48, 92),
-	Rect2(176, 50, 48, 92), Rect2(224, 50, 54, 92), Rect2(278, 50, 52, 92), Rect2(0, 142, 336, 24),
+	Rect2(64, 0, 232, 74), Rect2(0, 0, 64, 206), Rect2(64, 74, 64, 132), Rect2(128, 74, 52, 78),
+	Rect2(180, 74, 56, 78), Rect2(236, 74, 60, 132), Rect2(296, 0, 60, 206), Rect2(128, 152, 108, 54),
 ]
 const LOGO_SCALE := 1             # integer: the PNG is already 2 screen px per art px
 const LOGO_BOB_PX := 4.0          # multiples of the 2 px pixel step look crisp at rest

@@ -5,10 +5,12 @@ extends SceneTree
 ##   Godot --headless --path . --script res://tools/build_theme.gd
 ## Self-contained on purpose: no preloads of game scripts (they need autoloads).
 ##
-## Every slab (button, plaque, field) is painted here pixel by pixel into a small
-## image at "art" resolution, scaled PX times with nearest filtering and used as
-## a 9-slice StyleBoxTexture, so corners are notched pixel steps, the bevel and
-## lip are crisp 1-art-px lines and shadows are hard. 1 art px = PX screen px.
+## Buttons, plaques and chips are the Canva slab sprites (assets/ui/slabs/, cut
+## by tools/cut_canva_slabs.py) recoloured per variant and state; fields, check
+## boxes and icons are painted here pixel by pixel. Every image is at "art"
+## resolution, scaled PX times with nearest filtering and used as a 9-slice
+## StyleBoxTexture, so corners are pixel steps and shadows are hard.
+## 1 art px = PX screen px.
 ## Keep the colours in step with COLOR_* in scripts/ui/ui.gd.
 
 const OUT_PATH := "res://theme/queens_theme.tres"
@@ -141,69 +143,107 @@ func _icon(rows: Array, palette: Dictionary, px: int) -> ImageTexture:
 
 # --- slabs ---------------------------------------------------------------------
 
-## Chunky pixel button slab (art px): ink outline with notched corners, a face
-## sitting on a darker lip, 1 px cream bevel top/left, a shade line bottom/right,
-## optional 1 px `ring` (ghost buttons: gold), hard ink shadow down-right.
-## Pressed: the face drops LIP px onto the base, the lip disappears.
-func _slab(face: Color, lip: Color, ring: Color, pressed: bool) -> StyleBoxTexture:
-	var key := "slab%s%s%s%s" % [face, lip, ring, pressed]
-	if not _cache.has(key):
-		_cache[key] = _paint_slab(face, lip, ring, pressed)
-	return _cache[key]
+## Canva slabs: assets/ui/slabs/<name>.png are pixel-clean nine-patch sprites
+## cut from the hi-res Canva sheet by tools/cut_canva_slabs.py (1 art px per px,
+## exact palette colours); slabs.json holds their margins in art px and, for
+## buttons, the two lip rows. States and colour variants are recoloured here by
+## exact colour; pressed also moves the face down onto the base (geometry).
+const SLAB_DIR := "res://assets/ui/slabs/"
+const SLAB_SHADOW := {            # art px of hard shadow hanging outside the rect
+	"button": Vector2i(1, 2), "plaque": Vector2i(1, 2), "chip": Vector2i(0, 1),
+}
+
+var _slab_meta := {}
 
 
-func _paint_slab(face: Color, lip: Color, ring: Color, pressed: bool) -> StyleBoxTexture:
-	const W := 16
-	const H := 16
-	var img := _canvas(W + 1, H + 1)
-	var top := LIP if pressed else 0
-	var bh := H - top                                    # box height (outline incl.)
-	_box(img, 1, top + 1, W, bh, Color(INK, 0.75), 2)   # hard shadow (+1, +1)
-	_box(img, 0, top, W, bh, INK, 2)                     # outline
-	var face_h := bh - 2 - (0 if pressed else LIP)
-	if not pressed:
-		_box(img, 1, top + 1, W - 2, bh - 2, lip, 1)    # lip (shows below the face)
-	var fx := 1
-	var fy := top + 1
-	var fw := W - 2
-	if ring.a > 0.0:
-		_box(img, fx, fy, fw, face_h, ring, 1)
-		fx += 1
-		fy += 1
-		fw -= 2
-		face_h -= 2
-	_box(img, fx, fy, fw, face_h, face, 1)
-	var bevel := face.lerp(CREAM, 0.55)
-	var shade := face.darkened(0.18)
-	_hline(img, fx + 1, fy, fw - 2, bevel)               # top bevel
-	_vline(img, fx, fy + 1, face_h - 2, bevel)           # left bevel
-	_hline(img, fx + 1, fy + face_h - 1, fw - 2, shade)  # bottom shade
-	_vline(img, fx + fw - 1, fy + 1, face_h - 2, shade)  # right shade
-	var inset := 3 + (1 if ring.a > 0.0 else 0)
-	var m_top := top + inset
-	var m_bot := (H + 1) - (fy + face_h - 1) + 1         # from the shade row down, shadow incl.
-	# Content: the text drops with the face when pressed.
-	var c_t := 6 + (LIP * PX if pressed else 0)
-	var c_b := 6 + (0 if pressed else LIP * PX)
-	return _nine(img, inset, m_top, inset + 1, m_bot, 22, c_t, c_b, 1, 1)
+func _slab_img(name: String) -> Image:
+	if _slab_meta.is_empty():
+		_slab_meta = JSON.parse_string(FileAccess.get_file_as_string(SLAB_DIR + "slabs.json"))
+	# Read the PNG itself (not the imported texture): the theme build must not
+	# depend on the editor having imported the sprite yet.
+	var img := Image.load_from_file(ProjectSettings.globalize_path(SLAB_DIR + name + ".png"))
+	img.convert(Image.FORMAT_RGBA8)
+	return img
 
 
-## Felt plaque (art px): ink outline, 2 px gold frame (light top, dark bottom),
-## an ink line, felt fill with a 1 px lighter felt highlight, hard shadow (+2, +2).
-func _plaque(fill: Color, frame: Color, fill_hi: Color, margin := 18) -> StyleBoxTexture:
-	const W := 20
-	const H := 20
-	var img := _canvas(W + 2, H + 2)
-	_box(img, 2, 2, W, H, Color(INK, 0.85), 2)
-	_box(img, 0, 0, W, H, INK, 2)
-	_box(img, 1, 1, W - 2, H - 2, frame, 1)
-	_hline(img, 2, 1, W - 4, frame.lerp(CREAM, 0.35))    # frame catches the light on top
-	_hline(img, 2, H - 2, W - 4, frame.darkened(0.35))   # and is darker below
-	_box(img, 3, 3, W - 6, H - 6, fill.darkened(0.55), 0)
-	_box(img, 4, 4, W - 8, H - 8, fill, 0)
-	_hline(img, 4, 4, W - 8, fill_hi)
-	_vline(img, 4, 5, H - 9, fill_hi)
-	return _nine(img, 6, 6, 8, 8, margin, margin, margin, 2, 2)
+## Exact-colour recolour. `map` keys are palette colours as painted by the cutter.
+func _recolor(img: Image, map: Dictionary) -> Image:
+	var lut := {}
+	for k: Color in map:
+		lut[k.to_rgba32()] = map[k]
+	var out := img.duplicate() as Image
+	for y in out.get_height():
+		for x in out.get_width():
+			var c := out.get_pixel(x, y)
+			if c.a > 0.0 and lut.has(c.to_rgba32()):
+				out.set_pixel(x, y, lut[c.to_rgba32()])
+	return out
+
+
+## State tints applied on top of the variant colours. Ink and the cream bevel
+## stay put except when disabled (the bevel dims with the slab).
+func _tint(c: Color, tint: String) -> Color:
+	var cream := c.to_rgba32() == CREAM.to_rgba32()
+	match tint:
+		"hover":
+			return c if cream else c.lightened(0.14)
+		"press":
+			return c if cream else c.darkened(0.06)
+		"hover_press":
+			return c if cream else c.lightened(0.14).darkened(0.04)
+		"disabled":
+			return Color(CREAM).darkened(0.62) if cream else _disabled(c)
+	return c
+
+
+## Colour map for one variant + state: every colour the sprite uses (ink
+## excluded) -> base recolour (if any) -> state tint.
+func _variant_map(img: Image, base: Dictionary, tint: String) -> Dictionary:
+	var base_lut := {}
+	for k: Color in base:
+		base_lut[k.to_rgba32()] = base[k]
+	var out := {}
+	for y in img.get_height():
+		for x in img.get_width():
+			var c := img.get_pixel(x, y)
+			var key := c.to_rgba32()
+			if c.a == 0.0 or key == INK.to_rgba32() or out.has(c):
+				continue
+			out[c] = _tint(base_lut.get(key, c), tint)
+	return out
+
+
+## Pressed: the lip rows disappear and everything above drops by their height,
+## so the face sits on the base; same size, so the button does not jump.
+func _press(img: Image, lip: Array) -> Image:
+	var n: int = lip[1] - lip[0]
+	var out := _canvas(img.get_width(), img.get_height())
+	out.blit_rect(img, Rect2i(0, 0, img.get_width(), lip[0]), Vector2i(0, n))
+	out.blit_rect(img, Rect2i(0, lip[1], img.get_width(), img.get_height() - lip[1]), Vector2i(0, lip[1]))
+	return out
+
+
+## StyleBoxTexture from a Canva slab. `base` recolours the sprite into the
+## variant, `tint` names the state (see _tint), `pressed` drops the face.
+func _canva(name: String, base: Dictionary, tint := "", pressed := false,
+		c_h := 22, c_t := 8, c_b := 8) -> StyleBoxTexture:
+	var key := "canva%s%s%s%s%d%d%d" % [name, base, tint, pressed, c_h, c_t, c_b]
+	if _cache.has(key):
+		return _cache[key]
+	var src := _slab_img(name)
+	var m: Dictionary = _slab_meta[name]
+	var img := _recolor(src, _variant_map(src, base, tint))
+	var top: int = m["top"]
+	var bot: int = m["bottom"]
+	if pressed:
+		img = _press(img, m["lip"])
+		var n: int = m["lip"][1] - m["lip"][0]
+		top += n
+		bot -= n
+	var shadow: Vector2i = SLAB_SHADOW[name.get_slice("_", 0)]
+	var sb := _nine(img, m["left"], top, m["right"], bot, c_h, c_t, c_b, shadow.x, shadow.y)
+	_cache[key] = sb
+	return sb
 
 
 ## Inset text field (art px): ink outline, 1 px `border` ring, dark fill with an
@@ -277,15 +317,16 @@ func _disabled(c: Color) -> Color:
 	return d
 
 
-func _button_type(t: Theme, type: String, face: Color, lip: Color, font_col: Color, ring := Color(0, 0, 0, 0)) -> void:
-	var hover := face.lightened(0.14)
-	var hover_ring := ring.lightened(0.3) if ring.a > 0.0 else ring
-	t.set_stylebox("normal", type, _slab(face, lip, ring, false))
-	t.set_stylebox("hover", type, _slab(hover, lip, hover_ring, false))
-	t.set_stylebox("pressed", type, _slab(face.darkened(0.06), lip, ring, true))
-	t.set_stylebox("hover_pressed", type, _slab(hover.darkened(0.04), lip, hover_ring, true))
-	var dring := Color(_disabled(ring), ring.a)
-	t.set_stylebox("disabled", type, _slab(_disabled(face), _disabled(face).darkened(0.45), dring, false))
+## A button variant from a Canva slab: `slab` is the sprite, `base` recolours it
+## into the variant. Hover lightens it, pressed darkens it a touch and drops the
+## face onto the base, disabled is the dark desaturated version of each colour.
+func _button_type(t: Theme, type: String, slab: String, base: Dictionary, font_col: Color) -> void:
+	var lip := LIP * PX
+	t.set_stylebox("normal", type, _canva(slab, base, "", false, 22, 8, 8 + lip))
+	t.set_stylebox("hover", type, _canva(slab, base, "hover", false, 22, 8, 8 + lip))
+	t.set_stylebox("pressed", type, _canva(slab, base, "press", true, 22, 8 + lip, 8))
+	t.set_stylebox("hover_pressed", type, _canva(slab, base, "hover_press", true, 22, 8 + lip, 8))
+	t.set_stylebox("disabled", type, _canva(slab, base, "disabled", false, 22, 8, 8 + lip))
 	t.set_stylebox("focus", type, StyleBoxEmpty.new())
 	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
 		t.set_color(c, type, font_col)
@@ -298,21 +339,30 @@ func _button_type(t: Theme, type: String, face: Color, lip: Color, font_col: Col
 
 
 func _buttons(t: Theme) -> void:
-	_button_type(t, "Button", GOLD, GOLD_DARK, INK)
+	# Canva slabs: red, gold and navy buttons. Blue and green are the red slab
+	# recoloured (face, side light, inner line + lip shade), so every button
+	# shares one drawing. The ghost / option buttons are the navy slab with its
+	# light side edge in gold (navy with a gold border).
+	var gold := {}
+	var red := {}
+	var blue := {RED: BLUE, RED_LIGHT: BLUE.lightened(0.25), RED_DARK: NAVY_DARK}
+	var green := {RED: GREEN, RED_LIGHT: GREEN.lightened(0.25), RED_DARK: FELT_DARK}
+	var ghost := {NAVY_LIGHT: GOLD}
+	_button_type(t, "Button", "button_gold", gold, INK)
 	for v in ["ButtonGold", "ButtonRed", "ButtonCyan", "ButtonBlue", "ButtonGreen", "ButtonGhost"]:
 		t.set_type_variation(v, "Button")
-	_button_type(t, "ButtonGold", GOLD, GOLD_DARK, INK)
-	_button_type(t, "ButtonRed", RED, RED_DARK, CREAM)
+	_button_type(t, "ButtonGold", "button_gold", gold, INK)
+	_button_type(t, "ButtonRed", "button_red", red, CREAM)
 	# The secondary action is court-card blue in Pixel Classic. ButtonCyan is
 	# kept as an alias of ButtonBlue so older scenes and code keep working.
-	_button_type(t, "ButtonBlue", BLUE, NAVY_DARK, CREAM)
-	_button_type(t, "ButtonCyan", BLUE, NAVY_DARK, CREAM)
-	_button_type(t, "ButtonGreen", GREEN, FELT_DARK, CREAM)
-	_button_type(t, "ButtonGhost", NAVY, NAVY_DARK, CREAM, GOLD)
+	_button_type(t, "ButtonBlue", "button_red", blue, CREAM)
+	_button_type(t, "ButtonCyan", "button_red", blue, CREAM)
+	_button_type(t, "ButtonGreen", "button_red", green, CREAM)
+	_button_type(t, "ButtonGhost", "button_navy", ghost, CREAM)
 
-	# OptionButton / MenuButton: navy slab with a gold ring, room for the arrow.
+	# OptionButton / MenuButton: the ghost slab, room for the arrow.
 	for type in ["OptionButton", "MenuButton"]:
-		_button_type(t, type, NAVY, NAVY_DARK, CREAM, GOLD)
+		_button_type(t, type, "button_navy", ghost, CREAM)
 	var arrow := _icon([
 		"#######",
 		".#####.",
@@ -357,11 +407,12 @@ func _field_types(t: Theme, types: Array) -> void:
 
 
 func _panels(t: Theme) -> void:
-	# Default panel = the felt-green plaque with the gold frame.
-	var plaque := _plaque(FELT, GOLD, FELT_LIGHT)
+	# Default panel = the Canva felt plaque with the gold frame.
+	var plaque := _canva("plaque_wide", {}, "", false, 18, 18, 18)
 	t.set_stylebox("panel", "PanelContainer", plaque)
 	t.set_stylebox("panel", "Panel", plaque)
-	# Variations (theme_type_variation on a PanelContainer):
+	# Variations (theme_type_variation on a PanelContainer), all the same plaque
+	# recoloured:
 	#   PanelPlaque  = the default felt/gold plaque, explicit
 	#   PanelGlow    = felt plaque with a cream frame (ready / highlighted)
 	#   PanelAlert   = felt plaque with a red frame (disconnected / danger)
@@ -369,14 +420,21 @@ func _panels(t: Theme) -> void:
 	#   PanelNavyHot = PanelNavy hovered: bright gold frame
 	var variants := {
 		"PanelPlaque": plaque,
-		"PanelGlow": _plaque(FELT, CREAM, FELT_LIGHT),
-		"PanelAlert": _plaque(FELT, RED_LIGHT, FELT_LIGHT),
-		"PanelNavy": _plaque(NAVY, GOLD_DARK, NAVY_LIGHT, 12),
-		"PanelNavyHot": _plaque(NAVY.lightened(0.06), GOLD, NAVY_LIGHT, 12),
+		"PanelGlow": _canva("plaque_wide", {GOLD: CREAM}, "", false, 18, 18, 18),
+		"PanelAlert": _canva("plaque_wide", {GOLD: RED_LIGHT}, "", false, 18, 18, 18),
+		"PanelNavy": _canva("plaque_wide", {FELT: NAVY, GOLD: GOLD_DARK}, "", false, 12, 12, 12),
+		"PanelNavyHot": _canva("plaque_wide", {FELT: NAVY.lightened(0.06), GOLD: GOLD}, "", false, 12, 12, 12),
 	}
 	for v: String in variants:
 		t.set_type_variation(v, "PanelContainer")
 		t.set_stylebox("panel", v, variants[v])
+
+	# Canva chips as PanelContainer variations (ChipGold / ChipRed), ink and
+	# cream text respectively via ChipLabel. Same content margins as UI.chip().
+	for v: String in ["ChipGold", "ChipRed"]:
+		var chip := _canva("chip_gold" if v == "ChipGold" else "chip_red", {}, "", false, 10, 2, 4)
+		t.set_type_variation(v, "PanelContainer")
+		t.set_stylebox("panel", v, chip)
 
 	var tip := _field(INK, GOLD).duplicate() as StyleBoxTexture
 	tip.content_margin_left = 12
@@ -535,6 +593,6 @@ func _dark_variants(t: Theme) -> void:
 	t.set_type_variation("LineEditDark", "LineEdit")
 	_field_types(t, ["LineEditDark"])
 	t.set_type_variation("OptionButtonDark", "OptionButton")
-	_button_type(t, "OptionButtonDark", NAVY, NAVY_DARK, CREAM, GOLD)
+	_button_type(t, "OptionButtonDark", "button_navy", {NAVY_LIGHT: GOLD}, CREAM)
 	t.set_type_variation("CheckBoxDark", "CheckBox")
 	_check_type(t, ["CheckBoxDark"], "CheckBoxDark")
