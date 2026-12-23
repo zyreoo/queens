@@ -24,20 +24,29 @@ extends Control
 ## below on a spring, letters pop in per letter (0 -> 1.2 -> 1) next to the
 ## crown mark, every hover/click juices (wiggle + slab press), light bars
 ## sweep the panels and pixel sparkles drift so nothing is static for 3 s.
+## Pixel Classic pass (docs/STYLE-PIXEL-CLASSIC.md): the title is the pixel
+## wordmark assets/ui/logo_queens.png (Canva art, cleaned by
+## tools/clean_canva_logo.py), cut into its crown,
+## six letters and heart rule so each part still pops in and bobs; panels and
+## rows are the theme's felt/gold and navy plaques, no colour overrides.
 
 const Protocol = preload("res://scripts/protocol.gd")
 const Device = preload("res://scripts/device.gd")
 const AppConfig = preload("res://scripts/app_config.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 const TableBackground = preload("res://scripts/ui/table_background.gd")
-const LOGO_MARK := preload("res://assets/logo_mark.png")
+const LOGO := preload("res://assets/ui/logo_queens.png")
 
-const LOGO_TEXT := "QUEENS"
-const LOGO_FONT_SIZE := 110
-const LOGO_BOB_PX := 6.0
+## Parts of assets/ui/logo_queens.png in PNG px, as printed by
+## tools/clean_canva_logo.py: crown, Q, U, E, E, N, S, heart. Regenerate together.
+const LOGO_CELLS := [
+	Rect2(64, 0, 232, 74), Rect2(0, 0, 64, 206), Rect2(64, 74, 64, 132), Rect2(128, 74, 52, 78),
+	Rect2(180, 74, 56, 78), Rect2(236, 74, 60, 132), Rect2(296, 0, 60, 206), Rect2(128, 152, 108, 54),
+]
+const LOGO_SCALE := 1             # integer: the PNG is already 2 screen px per art px
+const LOGO_BOB_PX := 4.0          # multiples of the 2 px pixel step look crisp at rest
 const LOGO_BOB_SPEED := 2.0       # rad/s (art direction: idle bob 2.0 ± 0.3)
 const LOGO_PHASE_STEP := 0.35
-const LOGO_HUE_PERIOD := 9.0      # s for one gold -> magenta -> gold cycle
 const ROW_LIFT_PX := 4.0
 const ENTRY_SLIDE_PX := 520.0
 const LETTER_POP_STAGGER := 0.07
@@ -73,9 +82,10 @@ var _quick_btn: Button
 var _conn_chip: PanelContainer
 var _chip_tween: Tween
 var _chip_state := ""
-var _logo_letters: Array[JuicyLabel] = []
+var _logo_letters: Array[TextureRect] = []   # Q U E E N S
 var _logo_pop: Array = []             # Effects.Spring per letter: scale 0 -> 1 pop-in
-var _logo_mark: TextureRect
+var _logo_mark: TextureRect                  # the crown part of the wordmark
+var _logo_rule: TextureRect                  # gold rule with the heart pip
 var _logo_time := 0.0
 var _rooms_signature := ""
 var _was_connected := false
@@ -91,7 +101,7 @@ func _ready() -> void:
 	add_child(bg)
 	move_child(bg, 0)
 	bg.apply_preset("menu", 0.0)
-	var sparkles := Effects.sparkles(self, [UI.COLOR_PINK, UI.COLOR_PURPLE])
+	var sparkles := Effects.sparkles(self, [UI.COLOR_GOLD, UI.COLOR_CREAM])
 	move_child(sparkles, 1)
 	_style_panels()
 	_fit_to_slot(_play_panel, true)
@@ -136,59 +146,58 @@ func _input(_event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	_logo_time += delta
 	if _logo_mark != null:
-		_logo_mark.position.y = sin(_logo_time * LOGO_BOB_SPEED - LOGO_PHASE_STEP) * LOGO_BOB_PX * Effects.motion_scale
-		_logo_mark.rotation = sin(_logo_time * 1.2) * 0.04 * Effects.motion_scale
+		var mark_bob := sin(_logo_time * LOGO_BOB_SPEED - LOGO_PHASE_STEP) * LOGO_BOB_PX * Effects.motion_scale
+		_logo_mark.position.y = float(_logo_mark.get_meta("rest_y")) + snappedf(mark_bob, 2.0)
 	for i in _logo_letters.size():
 		var l := _logo_letters[i]
 		var phase := i * LOGO_PHASE_STEP
 		var sp: Effects.Spring = _logo_pop[i]
 		l.scale = Vector2.ONE * maxf(0.0, float(sp.step(delta)))
-		l.position.y = sin(_logo_time * LOGO_BOB_SPEED + phase) * LOGO_BOB_PX * Effects.motion_scale
-		l.rotation = sin(_logo_time * 1.2 + phase) * 0.02 * Effects.motion_scale
-		# Mostly gold, with a magenta sweep passing through the letters.
-		var k := pow(0.5 - 0.5 * cos(_logo_time * TAU / LOGO_HUE_PERIOD + phase * 0.6), 3.0)
-		l.add_theme_color_override("font_color", UI.COLOR_GOLD.lerp(UI.COLOR_MAGENTA, k))
+		# Bob snapped to the 2 px grid and no idle rotation: the pixel stems stay crisp.
+		var bob := sin(_logo_time * LOGO_BOB_SPEED + phase) * LOGO_BOB_PX * Effects.motion_scale
+		l.position.y = float(l.get_meta("rest_y")) + snappedf(bob, 2.0)
 
 
 # --- build -------------------------------------------------------------------------
 
-## Panels nest dark-on-aurora: deep ground fill, a lighter purple rim.
+## Panels are the theme's felt plaques (gold frame, hard shadow); only the
+## light sweep is added here.
 func _style_panels() -> void:
 	for panel in [_play_panel, _rooms_panel]:
-		var sb := UI.panel_style(Color(UI.COLOR_AURORA_DARK, 0.9), UI.COLOR_PURPLE.lightened(0.25), 3)
-		sb.shadow_color = Color(UI.COLOR_AURORA_DARK, 0.9)
-		panel.add_theme_stylebox_override("panel", sb)
-		Effects.light_sweep(panel, Color(UI.COLOR_PINK, 0.10))
+		Effects.light_sweep(panel, Color(UI.COLOR_CREAM, 0.06))
 
 
+## The wordmark PNG cut into its parts (AtlasTexture per LOGO_CELLS rect), laid
+## out at LOGO_SCALE inside one fixed-size box, so each part can pop and bob.
 func _build_logo() -> void:
-	# Crown mark (assets/logo_mark.png, 64 px) at 2x, nearest, bobbing with the letters.
-	var mark_slot := Control.new()
-	mark_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mark_slot.custom_minimum_size = Vector2(128, 128)
-	_logo_mark = TextureRect.new()
-	_logo_mark.texture = LOGO_MARK
-	_logo_mark.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_logo_mark.stretch_mode = TextureRect.STRETCH_SCALE
-	_logo_mark.size = Vector2(128, 128)
-	_logo_mark.pivot_offset = Vector2(64, 64)
-	_logo_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mark_slot.add_child(_logo_mark)
-	_logo.add_child(mark_slot)
-	for i in LOGO_TEXT.length():
-		var slot := Control.new()
-		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var l := UI.juicy_label(LOGO_TEXT[i], LOGO_FONT_SIZE, UI.COLOR_GOLD)
-		l.theme_type_variation = &"HeadingLabel"
-		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		slot.add_child(l)
-		_logo.add_child(slot)   # in the tree first, so the theme font sizes it
-		var sz := l.get_combined_minimum_size()
-		slot.custom_minimum_size = sz
-		l.size = sz
-		l.pivot_offset = sz / 2.0
-		_logo_letters.append(l)
-		_logo_pop.append(Effects.Spring.new(1.0, 260.0, 14.0))
+	var box := Control.new()
+	box.name = "Wordmark"
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.custom_minimum_size = LOGO.get_size() * LOGO_SCALE
+	_logo.add_child(box)
+	for i in LOGO_CELLS.size():
+		var cell: Rect2 = LOGO_CELLS[i]
+		var atlas := AtlasTexture.new()
+		atlas.atlas = LOGO
+		atlas.region = cell
+		var part := TextureRect.new()
+		part.texture = atlas
+		part.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		part.stretch_mode = TextureRect.STRETCH_SCALE
+		part.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		part.position = cell.position * LOGO_SCALE
+		part.size = cell.size * LOGO_SCALE
+		part.pivot_offset = part.size / 2.0
+		box.add_child(part)
+		part.set_meta("rest_y", part.position.y)
+		if i == 0:
+			_logo_mark = part
+		elif i == LOGO_CELLS.size() - 1:
+			_logo_rule = part
+		else:
+			_logo_letters.append(part)
+			_logo_pop.append(Effects.Spring.new(1.0, 260.0, 14.0))
+	box.move_child(_logo_mark, -1)       # crown drawn over the letters it overlaps
 
 
 func _build_controls() -> void:
@@ -272,6 +281,7 @@ func _play_entry() -> void:
 		var sp: Effects.Spring = _logo_pop[i]
 		sp.snap(0.0)
 	_logo_mark.scale = Vector2.ZERO
+	_logo_rule.scale = Vector2(0.0, 1.0)
 	_body.modulate.a = 0.0
 	await get_tree().process_frame
 	if not is_inside_tree():
@@ -281,6 +291,9 @@ func _play_entry() -> void:
 	var mark_tw := _logo_mark.create_tween()
 	mark_tw.tween_interval(0.15)
 	mark_tw.tween_property(_logo_mark, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	var rule_tw := _logo_rule.create_tween()
+	rule_tw.tween_interval(0.25 + _logo_letters.size() * LETTER_POP_STAGGER)
+	rule_tw.tween_property(_logo_rule, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	for i in _logo_letters.size():
 		var sp: Effects.Spring = _logo_pop[i]
 		var tw := create_tween()
@@ -336,9 +349,9 @@ func _uppercase_code(text: String) -> void:
 func _on_join_code() -> void:
 	var code := _code_edit.text.strip_edges()
 	if code.is_empty():
-		_set_status("Enter a room code first.", UI.COLOR_RED)
+		_set_status("Enter a room code first.", UI.COLOR_ERROR)
 		Effects.shake(_code_edit, 8.0, 0.3)
-		Effects.flash(_code_edit, UI.COLOR_RED, 0.25)
+		Effects.flash(_code_edit, UI.COLOR_RED_LIGHT, 0.25)
 		AudioManager.play("error")
 		return
 	_join(code)
@@ -465,14 +478,7 @@ func _make_room_row(r: Dictionary) -> Control:
 	var slot := Control.new()
 	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var panel := PanelContainer.new()
-	var sb := UI.panel_style(Color(UI.COLOR_PURPLE.darkened(0.6), 0.9), UI.COLOR_PURPLE.lightened(0.15), 2)
-	sb.shadow_color = Color(UI.COLOR_AURORA_DARK, 0.9)
-	sb.set_content_margin_all(12)
-	sb.content_margin_left = 18
-	sb.content_margin_right = 18
-	sb.shadow_offset = Vector2(0, 5)
-	panel.add_theme_stylebox_override("panel", sb)
+	var panel := UI.panel(&"PanelNavy")
 	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if joinable else Control.CURSOR_ARROW
@@ -489,8 +495,8 @@ func _make_room_row(r: Dictionary) -> Control:
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(name_label)
-	row.add_child(UI.chip(code, UI.COLOR_CYAN if joinable else UI.COLOR_MUTED))
-	var players := UI.label("%d/%d" % [count, max_p], UI.FS_BODY, UI.COLOR_GOLD if joinable else UI.COLOR_MUTED)
+	row.add_child(UI.chip(code, UI.COLOR_GOLD if joinable else UI.COLOR_MUTED))
+	var players := UI.label("%d/%d" % [count, max_p], UI.FS_BODY, UI.COLOR_GOLD_LIGHT if joinable else UI.COLOR_MUTED)
 	players.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(players)
 	if in_game:
@@ -519,7 +525,7 @@ func _lift_row(panel: Control, up: bool) -> void:
 	var tw := panel.create_tween().set_parallel(true)
 	tw.tween_property(panel, "position:y", -ROW_LIFT_PX if up else 0.0, 0.15) \
 		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(panel, "modulate", Color(1.18, 1.18, 1.18) if up else Color.WHITE, 0.12)
+	(panel as PanelContainer).theme_type_variation = &"PanelNavyHot" if up else &"PanelNavy"
 	if up:
 		Effects.juice_up(panel, 0.03, 0.004, 0.35)
 		AudioManager.play("button_hover", 0.08)
@@ -564,7 +570,7 @@ func _pop_in(node: Control, delay: float) -> void:
 
 func _on_server_error(_code: String, text: String, _request_type: String) -> void:
 	_set_busy(false)
-	_set_status(text, UI.COLOR_RED)
+	_set_status(text, UI.COLOR_ERROR)
 	Effects.shake(_play_panel, 8.0, 0.3)
 	AudioManager.play("error")
 
@@ -601,7 +607,7 @@ func _refresh_status() -> void:
 	elif Network.asleep:
 		text = "Paused while you were away"
 	else:
-		color = UI.COLOR_RED
+		color = UI.COLOR_ERROR
 		text = "Not connected to %s. %s" % [Network.url, Network.last_error]
 	_set_status(text, color)
 	_set_chip(chip_state)
@@ -623,10 +629,7 @@ func _set_chip(state: String) -> void:
 		"connecting":
 			text = "CONNECTING"
 			color = UI.COLOR_GOLD
-	var sb := _conn_chip.get_theme_stylebox("panel") as StyleBoxFlat
-	if sb != null:
-		sb.bg_color = color
-		sb.border_color = color.darkened(0.45)
+	UI.set_chip_color(_conn_chip, color)
 	(_conn_chip.get_node("Text") as Label).text = text
 	Effects.juice_up(_conn_chip, 0.35, 0.12)
 	if _chip_tween != null:

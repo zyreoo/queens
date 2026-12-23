@@ -66,7 +66,7 @@ const EMOTE_TEXT := {
 }
 const DROP_MARGIN := 40.0
 ## Floating "+N"/"-N" texts use the brief's semantic colours.
-const COLOR_VALUE := Color("#009DFF")
+const COLOR_VALUE := UI.COLOR_INFO
 
 @onready var _seat_slots: Dictionary = {"left": $Seats/Left, "top": $Seats/Top, "right": $Seats/Right}
 @onready var _left_panel: PanelContainer = $LeftPanel
@@ -147,7 +147,7 @@ func _ready() -> void:
 	_bg = TableBackground.create()
 	add_child(_bg)
 	move_child(_bg, 0)
-	_bg.apply_preset("table", 0.0)  # lava-lamp felt: green / teal / a little gold
+	_bg.apply_preset("table", 0.0)  # Pixel Classic marble: crimson / navy, near-black veins
 	if Device.is_phone():
 		_center_card = TouchTable.CENTER_CARD
 	_build_center()
@@ -252,16 +252,14 @@ func _build_center() -> void:
 
 
 func _build_panels() -> void:
-	var sb := UI.panel_style(Color(UI.COLOR_FELT, 0.9))
-	sb.set_content_margin_all(14)
-	_left_panel.add_theme_stylebox_override("panel", sb)
-	_room_chip = UI.chip("------", UI.COLOR_CYAN, 22)
+	# The left panel is the theme's felt plaque (scene default, no override).
+	_room_chip = UI.chip("------", UI.COLOR_GOLD, 22)
 	_room_row.add_child(_room_chip)
 	_last_round_chip = UI.chip("LAST ROUND", UI.COLOR_RED, 22)
 	_last_round_chip.visible = false
 	_chip_row.add_child(_last_round_chip)
 
-	_me_style = UI.panel_style(Color(UI.COLOR_FELT, 0.9))
+	_me_style = UI.panel_style()   # StyleBoxFlat: its frame pulses on my turn
 	_me_style.set_content_margin_all(12)
 	_me_plaque.add_theme_stylebox_override("panel", _me_style)
 	_me_turn_chip = UI.chip("YOUR TURN", UI.COLOR_GOLD, 22)
@@ -311,7 +309,7 @@ func _process(delta: float) -> void:
 		_retry_pending()
 	if _me_turn_shown:
 		var p := 0.5 + 0.5 * sin(_time * 4.2)
-		_me_style.border_color = Color(UI.COLOR_GOLD, 0.6 + 0.4 * p)
+		_me_style.border_color = UI.COLOR_GOLD.lerp(UI.COLOR_CREAM, p)
 		_me_plaque.queue_redraw()
 
 
@@ -641,10 +639,10 @@ func _animate_decision(prev: Dictionary, next: Dictionary, action: Dictionary) -
 			else:
 				_fly_to_pile(card, played)
 				if effect == Protocol.EFFECT_KING:
-					_queue_effect_banner("KING", UI.COLOR_CYAN, "king")
-					_queue_float(_hand_center_of(Protocol.action_player(action)), "PEEK", UI.COLOR_CYAN, 0.3)
+					_queue_effect_banner("KING", UI.COLOR_INFO, "king")
+					_queue_float(_hand_center_of(Protocol.action_player(action)), "PEEK", UI.COLOR_INFO, 0.3)
 				elif effect == Protocol.EFFECT_JACK:
-					_queue_effect_banner("JACK", UI.COLOR_RED, "jack")
+					_queue_effect_banner("JACK", UI.COLOR_ERROR, "jack")
 				else:
 					_queue_float(_pile_center(), _value_text(played, ""), COLOR_VALUE, 0.3)
 		Protocol.ACTION_SWAP:
@@ -670,19 +668,19 @@ func _animate_decision(prev: Dictionary, next: Dictionary, action: Dictionary) -
 
 
 func _animate_queen(card: Control, to_player: String) -> void:
-	Effects.burst(card.global_position + card.size / 2.0, UI.COLOR_MAGENTA, 24)
-	_bg.pulse(UI.COLOR_MAGENTA)
+	Effects.burst(card.global_position + card.size / 2.0, UI.COLOR_GOLD_LIGHT, 24)
+	_bg.pulse(UI.COLOR_GOLD_LIGHT)
 	AudioManager.play("card_flip")
 	var target := _hand_center_of(to_player)
 	var hv = _hand_view_of(to_player)
 	if hv != null:
 		hv.spawn_global = target - _hand_card_size(to_player) / 2.0
-	card.set_glow(UI.COLOR_MAGENTA)
+	card.set_glow(UI.COLOR_GOLD_LIGHT)
 	card.play_fly_to(target - card.size / 2.0, func() -> void:
 		if is_instance_valid(card):
-			Effects.burst(card.global_position + card.size / 2.0, UI.COLOR_MAGENTA, 10)
+			Effects.burst(card.global_position + card.size / 2.0, UI.COLOR_GOLD_LIGHT, 10)
 			card.queue_free()
-		Effects.float_text(target + Vector2(0, -60), "+Q", UI.COLOR_MAGENTA, 52)
+		Effects.float_text(target + Vector2(0, -60), "+Q", UI.COLOR_GOLD_LIGHT, 52)
 		_render())
 
 
@@ -786,7 +784,7 @@ func _animate_jack_swap(action: Dictionary) -> void:
 	var q := Effects.queue()
 	q.add(0.15, func() -> void:
 		Effects.burst(mid, UI.COLOR_RED, 14)
-		Effects.float_text(mid + Vector2(0, -30), "SWAP", UI.COLOR_RED, 40))
+		Effects.float_text(mid + Vector2(0, -30), "SWAP", UI.COLOR_ERROR, 40))
 	q.add(0.2, func() -> void:
 		if hv_a != null:
 			Effects.juice_up(hv_a, 0.06, 0.0, 0.35)
@@ -825,7 +823,7 @@ func _queue_queens_called(by_other: bool, caller_name: String, caller_id: String
 		Effects.screen_shake(self, 6.0, 0.35))
 	if by_other:
 		q.add(0.5, func() -> void:
-			_banner.show_banner("%s CALLED IT" % caller_name.to_upper(), UI.COLOR_RED, 0.8)
+			_banner.show_banner("%s CALLED IT" % caller_name.to_upper(), UI.COLOR_ERROR, 0.8)
 			for seat in _seats.values():
 				Effects.juice_up(seat, 0.2, 0.03, 0.5))
 	q.add(0.3, func() -> void:
@@ -1013,8 +1011,7 @@ func _render() -> void:
 		if show_turn:
 			Effects.juice_up(_me_turn_chip, 0.3, 0.05, 0.4)
 		else:
-			_me_style.border_color = UI.COLOR_FELT_LIGHT
-		_me_style.set_border_width_all(3 if show_turn else 2)
+			_me_style.border_color = UI.COLOR_GOLD
 		_me_plaque.queue_redraw()
 	_me_timer.active = show_turn or (phase == Protocol.PHASE_SELECTING \
 		and not Protocol.hand_selection_done(GameState.hand_of(me)))
@@ -1196,7 +1193,7 @@ func _render_hand(game: Dictionary, phase: String, step: String, my_turn: bool, 
 		elif deciding:
 			glow = Color(UI.COLOR_GOLD, 1.0 if id == _hover_target else 0.55)
 		elif king:
-			glow = Color(UI.COLOR_CYAN, 0.6)
+			glow = Color(UI.COLOR_INFO, 0.6)
 		elif jack:
 			glow = Color(UI.COLOR_RED, 1.0 if id == _jack_pick else 0.5)
 		node.set_glow(glow)
@@ -1224,10 +1221,10 @@ func _render_status(phase: String, step: String, turn: String, my_turn: bool, pe
 					text = "Swap it into your hand or discard it"
 				Protocol.STEP_KING_PEEK:
 					text = "King! Peek at one of your cards"
-					color = UI.COLOR_CYAN
+					color = UI.COLOR_INFO
 				Protocol.STEP_JACK_SWAP:
 					text = "Jack! Pick one of your cards to swap" if _jack_pick.is_empty() else "Now pick a rival's card"
-					color = UI.COLOR_RED
+					color = UI.COLOR_ERROR
 		else:
 			match step:
 				Protocol.STEP_DRAW:
@@ -1236,10 +1233,10 @@ func _render_status(phase: String, step: String, turn: String, my_turn: bool, pe
 					text = "%s is deciding…" % who
 				Protocol.STEP_KING_PEEK:
 					text = "%s peeks at a card (King)…" % who
-					color = UI.COLOR_CYAN
+					color = UI.COLOR_INFO
 				Protocol.STEP_JACK_SWAP:
 					text = "%s is swapping a card (Jack)…" % who
-					color = UI.COLOR_RED
+					color = UI.COLOR_ERROR
 	elif phase == Protocol.PHASE_FINISHED:
 		text = "Game over"
 	if _snap_armed:
@@ -1555,7 +1552,7 @@ func _hand_card_at(global_pos: Vector2) -> String:
 
 
 func _on_peeked(reason: String, cards: Array) -> void:
-	var color := UI.COLOR_CYAN if reason == Protocol.PEEK_KING else UI.COLOR_GOLD
+	var color := UI.COLOR_INFO if reason == Protocol.PEEK_KING else UI.COLOR_GOLD
 	for c in cards:
 		if c is Dictionary:
 			_peek_glow[Protocol.card_id(c)] = color
@@ -1599,5 +1596,5 @@ func _on_server_error(msg: Dictionary) -> void:
 		Effects.shake(_status, 8.0, 0.3)
 	AudioManager.play("error")
 	_render()
-	_status.add_theme_color_override("font_color", UI.COLOR_RED)
-	_status.set_text_juicy(Protocol.error_text(msg), UI.COLOR_RED)
+	_status.add_theme_color_override("font_color", UI.COLOR_ERROR)
+	_status.set_text_juicy(Protocol.error_text(msg), UI.COLOR_ERROR)

@@ -3,10 +3,11 @@ extends RefCounted
 ## particles are solid pixel squares). Effects.burst / Effects.confetti use them;
 ## use directly if you want to parent particles yourself:
 ##   const Particles = preload("res://scripts/ui/particles.gd")
-##   var p := Particles.burst(Color("#FFC53D"), 16); add_child(p); p.emitting = true
+##   var p := Particles.burst(Color("#D9A441"), 16); add_child(p); p.emitting = true
 
+## Pixel Classic confetti: gold, red, cream, court blue, felt green, light gold.
 const CONFETTI_COLORS := [
-	Color("#FFC53D"), Color("#FF4B5C"), Color("#3BD6FF"), Color("#E05BFF"), Color("#5CF59B"), Color("#F3EFE4"),
+	Color("#D9A441"), Color("#E0483A"), Color("#F3EAD3"), Color("#3F68C4"), Color("#3E9A5E"), Color("#F2C96B"),
 ]
 
 

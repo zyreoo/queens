@@ -53,7 +53,7 @@ func _ready() -> void:
 	_toast.offset_right = 500
 	_toast.offset_top = 16
 	_toast.offset_bottom = 90
-	var toast_bg := UI.panel_style(Color(0.35, 0.05, 0.05, 0.9))
+	var toast_bg := UI.panel_style(Color(UI.COLOR_CRIMSON, 0.95), UI.COLOR_RED_LIGHT)
 	toast_bg.set_content_margin_all(10)
 	_toast.add_theme_stylebox_override("normal", toast_bg)
 	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE

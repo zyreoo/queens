@@ -36,10 +36,10 @@ const BACK_TEXTURE := preload("res://assets/card_back-export.png")
 const FONT := preload("res://assets/font/m6x11.ttf")
 const CardSlot = preload("res://scripts/ui/card_slot.gd")
 
-const GOLD := Color(1.0, 0.773, 0.239)
-const INK := Color(0.024, 0.063, 0.059)
-const TEXT := Color(0.953, 0.937, 0.894)
-const MUTED := Color(0.561, 0.639, 0.608)
+const GOLD := Color("#D9A441")   # UI.COLOR_GOLD (Pixel Classic)
+const INK := Color("#0A080E")   # UI.COLOR_INK
+const TEXT := Color("#F3EAD3")   # UI.COLOR_CREAM
+const MUTED := Color("#A89F8A")   # UI.COLOR_MUTED
 const MAX_LAYERS := 6
 const LAYER_OFFSET := Vector2(-1.2, -1.2)
 const LABEL_HEIGHT := 34.0

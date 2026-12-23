@@ -1,0 +1,91 @@
+{
+ "button_gold": {
+  "bottom": 7,
+  "left": 4,
+  "lip": [
+   9,
+   11
+  ],
+  "pitch": 36,
+  "right": 5,
+  "size": [
+   11,
+   14
+  ],
+  "top": 5
+ },
+ "button_navy": {
+  "bottom": 7,
+  "left": 4,
+  "lip": [
+   9,
+   11
+  ],
+  "pitch": 36,
+  "right": 5,
+  "size": [
+   11,
+   14
+  ],
+  "top": 5
+ },
+ "button_red": {
+  "bottom": 7,
+  "left": 4,
+  "lip": [
+   9,
+   11
+  ],
+  "pitch": 34,
+  "right": 5,
+  "size": [
+   11,
+   14
+  ],
+  "top": 5
+ },
+ "chip_gold": {
+  "bottom": 4,
+  "left": 3,
+  "pitch": 32,
+  "right": 3,
+  "size": [
+   8,
+   9
+  ],
+  "top": 3
+ },
+ "chip_red": {
+  "bottom": 4,
+  "left": 3,
+  "pitch": 32,
+  "right": 3,
+  "size": [
+   8,
+   9
+  ],
+  "top": 3
+ },
+ "plaque_square": {
+  "bottom": 9,
+  "left": 7,
+  "pitch": 32,
+  "right": 8,
+  "size": [
+   17,
+   18
+  ],
+  "top": 7
+ },
+ "plaque_wide": {
+  "bottom": 9,
+  "left": 7,
+  "pitch": 32,
+  "right": 8,
+  "size": [
+   17,
+   18
+  ],
+  "top": 7
+ }
+}

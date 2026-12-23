@@ -10,6 +10,11 @@ var active := false
 ## Tick for the last seconds (only for the local player).
 var ticks := false
 var calm_color := Color.WHITE
+## Set by UI.countdown_chip() when chips are theme nine-patches (no StyleBoxFlat to tint).
+var calm_variation: StringName = &""
+var urgent_variation: StringName = &""
+var calm_text := Color.WHITE
+var urgent_text := Color.WHITE
 var urgent_color := Color.RED
 
 var _shown := -1
@@ -35,6 +40,9 @@ func _process(_delta: float) -> void:
 	if sb != null:
 		sb.bg_color = urgent_color if urgent else calm_color
 		sb.border_color = sb.bg_color.darkened(0.45)
+	elif urgent_variation != &"":  # theme chip (Canva nine-patch): swap the variation instead
+		theme_type_variation = urgent_variation if urgent else calm_variation
+		(get_node("Text") as Label).add_theme_color_override("font_color", urgent_text if urgent else calm_text)
 	if urgent:
 		Effects.punch_scale(self, 1.2, 0.25)
 		if ticks and secs > 0:

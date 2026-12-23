@@ -615,7 +615,7 @@ func confetti(global_pos: Vector2, amount := 60) -> void:
 
 
 ## A label that pops in at `global_pos`, rises ~90 px and fades out (e.g. "+10").
-func float_text(global_pos: Vector2, text: String, color: Color = Color("#FFC53D"), font_size := 44) -> void:
+func float_text(global_pos: Vector2, text: String, color: Color = Color("#D9A441"), font_size := 44) -> void:
 	var layer := _fx_layer()
 	if layer == null:
 		return
@@ -624,6 +624,9 @@ func float_text(global_pos: Vector2, text: String, color: Color = Color("#FFC53D
 	l.text = text
 	l.add_theme_font_size_override("font_size", font_size)
 	l.add_theme_color_override("font_color", color)
+	# Ink outline so floats read over the liquid-paint background.
+	l.add_theme_color_override("font_outline_color", Color("#0A080E"))
+	l.add_theme_constant_override("outline_size", 8)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(l)
 	var sz := l.get_combined_minimum_size()

@@ -44,13 +44,12 @@ const CARD_SIZE_SMALL := Vector2(60, 90)
 const SEMITONE := 1.0594631
 
 # Brief §1.3 semantic colours.
-const C_BASE := Color("#009DFF")     # plain card value
-const C_MULT := Color("#FE5F55")     # J / K (10)
-const C_RARE := Color("#8867A5")     # Q (0)
-const C_GOLD := Color("#F3B958")
-const C_ORANGE := Color("#FF8A1F")
-const C_MAGENTA := Color("#E05BFF")
-const MOODS := [C_GOLD, C_ORANGE, C_MAGENTA]
+# Pixel Classic semantic colours (scripts/ui/ui.gd), kept distinct per value kind.
+const C_BASE := UI.COLOR_INFO        # plain card value: light court blue
+const C_MULT := UI.COLOR_RED_LIGHT   # J / K (10)
+const C_RARE := UI.COLOR_CREAM       # Q (0)
+const C_GOLD := UI.COLOR_GOLD
+const C_ORANGE := UI.COLOR_RED_LIGHT     # escalation pulse
 
 var _bg: Control
 var _slide: Control                 # everything that slides in from below
@@ -81,7 +80,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_bg = TableBackground.create()
 	add_child(_bg)
-	_bg.apply_preset("result", 0.0)   # magenta / orange / gold burst (ART-DIRECTION §0)
+	_bg.apply_preset("result", 0.0)   # crimson marble with gold veins
 
 	_slide = Control.new()
 	_slide.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -227,9 +226,15 @@ func _set_title(text: String) -> void:
 		l.queue_free()
 	_letters.clear()
 	for ch in text:
-		var l := UI.label(ch, UI.FS_LOGO, C_GOLD)
+		# Cream letters, thick ink outline (BannerLabel), hard gold extrusion
+		# below (red for "Game abandoned"): readable on the crimson/gold paint.
+		var l := UI.label(ch, UI.FS_LOGO, UI.COLOR_CREAM)
 		l.theme_type_variation = &"BannerLabel"
 		l.add_theme_font_size_override("font_size", UI.FS_LOGO)
+		l.add_theme_color_override("font_shadow_color", UI.COLOR_RED_LIGHT if _title_abandoned else C_GOLD)
+		l.add_theme_constant_override("shadow_offset_x", 0)
+		l.add_theme_constant_override("shadow_offset_y", 8)
+		l.add_theme_constant_override("shadow_outline_size", 20)
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		l.scale = Vector2.ZERO
 		l.resized.connect(func() -> void: l.pivot_offset = l.size / 2.0)
@@ -239,7 +244,7 @@ func _set_title(text: String) -> void:
 
 func _make_plaque(display_name: String, is_me: bool, is_winner: bool, hand: Array, score: int) -> Dictionary:
 	var panel := PanelContainer.new()
-	var style := UI.panel_style(UI.COLOR_PANEL, UI.COLOR_FELT_LIGHT, 2)
+	var style := UI.panel_style()   # felt/gold plaque, frame lit for the winner
 	style.set_content_margin_all(14)
 	panel.add_theme_stylebox_override("panel", style)
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -261,7 +266,7 @@ func _make_plaque(display_name: String, is_me: bool, is_winner: bool, hand: Arra
 	left.add_child(name_row)
 	if Device.is_phone() and display_name.length() > 14:
 		display_name = display_name.left(13) + "…"
-	var chip := UI.chip(display_name, C_GOLD if is_winner else UI.COLOR_CYAN, UI.FS_SMALL)
+	var chip := UI.chip(display_name, C_GOLD if is_winner else UI.COLOR_BLUE, UI.FS_SMALL)
 	name_row.add_child(chip)
 	if is_me:
 		var you := UI.label("(you)", UI.FS_SMALL, UI.COLOR_TEXT)
@@ -375,16 +380,14 @@ func _start_ambience() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
-	# Per-letter bob with a phase offset (brief §1.2) + slow flat colour cycle.
-	var c := UI.COLOR_RED
-	if not _title_abandoned:
-		var k := fmod(_time * 0.25, 3.0)
-		var i := int(k)
-		c = MOODS[i].lerp(MOODS[(i + 1) % 3], k - i)
+	# Per-letter bob with a phase offset (brief §1.2); a light gold glint runs
+	# along the cream letters every few seconds (the title stays cream).
+	var glint := fmod(_time * 0.6, 4.0) * float(maxi(_letters.size(), 1)) / 2.0 - 2.0
 	for i in _letters.size():
 		var l: Label = _letters[i]
 		l.position.y = sin(_time * 3.0 + i * 0.6) * 2.0 * Effects.motion_scale
-		l.add_theme_color_override("font_color", c)
+		var k := clampf(1.0 - absf(float(i) - glint) / 1.5, 0.0, 1.0) * 0.6 * Effects.motion_scale
+		l.add_theme_color_override("font_color", UI.COLOR_CREAM.lerp(UI.COLOR_GOLD_LIGHT, k))
 	# Revealed plaques breathe.
 	for e in _plaques:
 		if e["done"]:
@@ -543,11 +546,11 @@ func _finish_plaque(e: Dictionary, animate: bool) -> void:
 	var score := int(e["score"])
 	if e["winner"]:
 		var style: StyleBoxFlat = e["style"]
-		style.border_color = C_GOLD
+		style.border_color = UI.COLOR_CREAM
 		style.set_border_width_all(4)
-		style.shadow_color = Color(C_GOLD, 0.45)
-		style.shadow_size = 14
-		style.shadow_offset = Vector2(0, 0)
+		style.shadow_color = C_GOLD          # hard gold shadow, no blur (Pixel Classic)
+		style.shadow_size = 1
+		style.shadow_offset = Vector2(6, 6)
 		for card in e["hand"].cards():
 			card.set_glow(Color(C_GOLD, 0.9))
 		var flame: ColorRect = e["flame"]

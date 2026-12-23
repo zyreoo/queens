@@ -43,7 +43,7 @@ theme_override_constants/separation = 4
 
 [node name="Tagline" type="Label" parent="Body/Column"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.56, 0.64, 0.608, 1)
+theme_type_variation = &"MutedLabel"
 theme_override_font_sizes/font_size = 22
 text = "a memory card game for 2–4 players"
 horizontal_alignment = 1
@@ -73,7 +73,6 @@ theme_type_variation = &"HeadingLabel"
 text = "PLAY"
 
 [node name="NameEdit" type="LineEdit" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox"]
-theme_type_variation = &"LineEditDark"
 layout_mode = 2
 theme_type_variation = &"LineEditDark"
 placeholder_text = "Your name"
@@ -81,7 +80,6 @@ max_length = 20
 caret_blink = true
 
 [node name="RoomNameEdit" type="LineEdit" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox"]
-theme_type_variation = &"LineEditDark"
 layout_mode = 2
 theme_type_variation = &"LineEditDark"
 placeholder_text = "Room name (optional)"
@@ -104,7 +102,6 @@ layout_mode = 2
 text = "Players"
 
 [node name="MaxPlayers" type="OptionButton" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox/Options"]
-theme_type_variation = &"OptionButtonDark"
 layout_mode = 2
 theme_type_variation = &"OptionButtonDark"
 
@@ -123,7 +120,6 @@ layout_mode = 2
 theme_override_constants/separation = 14
 
 [node name="CodeEdit" type="LineEdit" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox/JoinRow"]
-theme_type_variation = &"LineEditDark"
 layout_mode = 2
 theme_type_variation = &"LineEditDark"
 size_flags_horizontal = 3
@@ -133,7 +129,7 @@ max_length = 10
 [node name="JoinBtn" type="Button" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox/JoinRow"]
 layout_mode = 2
 mouse_default_cursor_shape = 2
-theme_type_variation = &"ButtonCyan"
+theme_type_variation = &"ButtonBlue"
 theme_override_font_sizes/font_size = 33
 text = "JOIN BY CODE"
 
@@ -179,14 +175,14 @@ theme_override_constants/separation = 10
 
 [node name="Empty" type="Label" parent="Body/Column/Columns/RoomsSlot/RoomsPanel/VBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.56, 0.64, 0.608, 1)
+theme_type_variation = &"MutedLabel"
 theme_override_font_sizes/font_size = 33
 text = "No public rooms yet. Create one!"
 horizontal_alignment = 1
 
 [node name="Hint" type="Label" parent="Body/Column/Columns/RoomsSlot/RoomsPanel/VBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.56, 0.64, 0.608, 1)
+theme_type_variation = &"MutedLabel"
 theme_override_font_sizes/font_size = 22
 text = "Click a room to join."
 horizontal_alignment = 1
@@ -203,14 +199,14 @@ theme_override_constants/separation = 10
 
 [node name="Version" type="Label" parent="Body/Column/Footer/ChipBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.56, 0.64, 0.608, 1)
+theme_type_variation = &"MutedLabel"
 theme_override_font_sizes/font_size = 22
 text = "dev"
 
 [node name="Status" type="Label" parent="Body/Column/Footer"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.56, 0.64, 0.608, 1)
+theme_type_variation = &"MutedLabel"
 theme_override_font_sizes/font_size = 22
 horizontal_alignment = 1
 vertical_alignment = 1

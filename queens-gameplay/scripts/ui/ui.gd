@@ -11,34 +11,36 @@ const ScoreCounterScript = preload("res://scripts/ui/score_counter.gd")
 const BannerScript = preload("res://scripts/ui/banner.gd")
 const CountdownChipScript = preload("res://scripts/ui/countdown_chip.gd")
 
-# Palette (docs/ART-DIRECTION.md §2).
-const COLOR_BG_DEEP := Color("#0B1A20")
-const COLOR_BG_GREEN := Color("#0F3A2E")
-const COLOR_BG_WARM := Color("#2A1A2E")
-const COLOR_FELT := Color("#12332B")
-const COLOR_FELT_LIGHT := Color(0.3308, 0.424, 0.4014)   # FELT.lightened(0.28): 2px borders
-const COLOR_INK := Color("#06100F")
-const COLOR_GOLD := Color("#FFC53D")
-const COLOR_RED := Color("#FF4B5C")
-const COLOR_CYAN := Color("#3BD6FF")
-const COLOR_MAGENTA := Color("#E05BFF")
-const COLOR_GREEN := Color("#5CF59B")
-# Vividness mandate (docs/ART-DIRECTION.md §0): per-screen background palettes.
-const COLOR_PURPLE := Color("#7B2FFF")
-const COLOR_PINK := Color("#FF2E97")
-const COLOR_TEAL := Color("#14E0C8")
-const COLOR_LIME := Color("#B4FF3C")
-const COLOR_ORANGE := Color("#FF8A1F")
-const COLOR_AURORA_DARK := Color("#15082E")
+# Palette: "Pixel Classic" (docs/STYLE-PIXEL-CLASSIC.md). Keep in step with
+# tools/build_theme.gd, which paints the theme's slabs from the same colours.
+const COLOR_CREAM := Color("#F3EAD3")       # text, card stock
+const COLOR_MUTED := Color("#A89F8A")       # secondary text
+const COLOR_GOLD := Color("#D9A441")        # frames, primary button, headings
+const COLOR_GOLD_LIGHT := Color("#F2C96B")
+const COLOR_GOLD_DARK := Color("#8C5E1A")
+const COLOR_RED := Color("#B5231F")         # red button / chip fill
+const COLOR_RED_LIGHT := Color("#E0483A")   # red text and glows on dark ground
+const COLOR_CRIMSON := Color("#8E1022")     # background paint
+const COLOR_FELT := Color("#1F4B35")        # plaques
+const COLOR_FELT_LIGHT := Color("#2C6449")
+const COLOR_FELT_DARK := Color("#123022")
+const COLOR_GREEN := Color("#3E9A5E")       # ready / ok
+const COLOR_NAVY := Color("#1C2A5A")        # card back, ghost buttons, fields
+const COLOR_NAVY_LIGHT := Color("#3A4D8F")
+const COLOR_NAVY_DARK := Color("#111A3A")
+const COLOR_BLUE := Color("#3F68C4")        # court-card blue: info, peek, secondary
+const COLOR_INK := Color("#0A080E")         # outlines, hard shadows
 
-# Legacy names used by the screens (kept, retuned to the palette).
-const COLOR_BG := COLOR_BG_DEEP
-const COLOR_PANEL := Color(0.0706, 0.2, 0.1686, 0.9)   # felt @ 0.9
+# Semantic names used by the screens.
+const COLOR_BG := COLOR_NAVY_DARK
+const COLOR_PANEL := COLOR_FELT
 const COLOR_ACCENT := COLOR_GOLD
-const COLOR_TEXT := Color("#F3EFE4")
-const COLOR_MUTED := Color("#8FA39B")
-const COLOR_ERROR := COLOR_RED
+const COLOR_TEXT := COLOR_CREAM
+const COLOR_INFO := Color("#8FB0F0")        # light court blue: info text, peek glow
+const COLOR_ERROR := Color("#FF9E8A")       # light coral: red *text* that reads on the crimson paint
 const COLOR_OK := COLOR_GREEN
+const COLOR_LIME := COLOR_GREEN             # alias kept for snap / bot code from main
+const COLOR_CYAN := COLOR_BLUE              # alias kept for timer chips / bot chips from main
 
 # Font sizes (multiples of 11, §3).
 const FS_SMALL := 22
@@ -48,7 +50,8 @@ const FS_BANNER := 66
 const FS_LOGO := 88
 
 const BUTTON_VARIANTS := {
-	"gold": &"ButtonGold", "red": &"ButtonRed", "cyan": &"ButtonCyan", "ghost": &"ButtonGhost",
+	"gold": &"ButtonGold", "red": &"ButtonRed", "blue": &"ButtonBlue", "green": &"ButtonGreen",
+	"ghost": &"ButtonGhost", "cyan": &"ButtonBlue",   # "cyan": pre-Pixel-Classic name
 }
 
 static var _theme: Theme
@@ -107,7 +110,7 @@ static func banner(parent: Node, shake_target: Node = null) -> BannerScript:
 	return b
 
 
-## Chunky button. variant: "gold" (default), "red", "cyan", "ghost".
+## Chunky pixel slab button. variant: "gold" (default), "red", "blue", "green", "ghost".
 static func button(text: String, on_pressed: Callable, font_size: int = FS_BODY, variant: String = "gold") -> Button:
 	var b := Button.new()
 	b.text = text
@@ -122,21 +125,12 @@ static func button(text: String, on_pressed: Callable, font_size: int = FS_BODY,
 	return b
 
 
-## Small rounded tag: coloured fill, ink text, darker lip ("READY", "HOST", "LAST ROUND").
+## Small pixel pill: the Canva chip sprite from the theme (Chip* variations,
+## see tools/build_theme.gd), in the chip colour nearest `color`; the text is ink
+## on light fills and cream on dark ones ("READY", "HOST", room codes).
 static func chip(text: String, color: Color = COLOR_GOLD, font_size: int = FS_SMALL) -> PanelContainer:
 	var p := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = color
-	sb.set_corner_radius_all(8)
-	sb.corner_detail = 4
-	sb.anti_aliasing = false
-	sb.border_color = color.darkened(0.45)
-	sb.border_width_bottom = 3
-	sb.content_margin_left = 10
-	sb.content_margin_right = 10
-	sb.content_margin_top = 2
-	sb.content_margin_bottom = 4
-	p.add_theme_stylebox_override("panel", sb)
+	p.theme_type_variation = chip_variation(color)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var l := Label.new()
@@ -144,10 +138,49 @@ static func chip(text: String, color: Color = COLOR_GOLD, font_size: int = FS_SM
 	l.text = text
 	l.theme_type_variation = &"ChipLabel"
 	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_color_override("font_color", chip_text_color(chip_variation_color(color)))
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	p.add_child(l)
 	p.resized.connect(func() -> void: p.pivot_offset = p.size / 2.0)
 	return p
+
+
+## Chip colours the theme has a Canva chip for; any other colour gets the nearest.
+const CHIP_VARIANTS := {
+	&"ChipGold": COLOR_GOLD,
+	&"ChipRed": COLOR_RED,
+	&"ChipGreen": COLOR_GREEN,
+	&"ChipBlue": COLOR_BLUE,
+	&"ChipMuted": COLOR_MUTED,
+}
+
+
+static func chip_variation(color: Color) -> StringName:
+	var best := &"ChipGold"
+	var best_d := INF
+	for v: StringName in CHIP_VARIANTS:
+		var c: Color = CHIP_VARIANTS[v]
+		var d := Vector3(c.r - color.r, c.g - color.g, c.b - color.b).length_squared()
+		if d < best_d:
+			best_d = d
+			best = v
+	return best
+
+
+## Recolour a chip made by chip(): sprite variation and text colour together.
+static func set_chip_color(chip_node: PanelContainer, color: Color) -> void:
+	chip_node.theme_type_variation = chip_variation(color)
+	var l := chip_node.get_node_or_null("Text") as Label
+	if l != null:
+		l.add_theme_color_override("font_color", chip_text_color(chip_variation_color(color)))
+
+
+static func chip_variation_color(color: Color) -> Color:
+	return CHIP_VARIANTS[chip_variation(color)]
+
+
+static func chip_text_color(fill: Color) -> Color:
+	return COLOR_INK if fill.get_luminance() > 0.42 else COLOR_CREAM
 
 
 ## Turn countdown chip; set `active` on whoever must act (see countdown_chip.gd).
@@ -157,28 +190,38 @@ static func countdown_chip(color: Color = COLOR_GOLD, font_size: int = FS_SMALL)
 	var c := p as CountdownChipScript
 	c.calm_color = color
 	c.urgent_color = COLOR_RED
+	c.calm_variation = chip_variation(color)
+	c.urgent_variation = chip_variation(COLOR_RED)
+	c.calm_text = chip_text_color(chip_variation_color(color))
+	c.urgent_text = chip_text_color(chip_variation_color(COLOR_RED))
 	return c
 
 
-## Felt panel: 2px lighter border, hard ink shadow below.
-static func panel_style(color: Color = COLOR_PANEL, border: Color = COLOR_FELT_LIGHT, border_width: int = 2) -> StyleBoxFlat:
+## Felt plaque as a StyleBoxFlat, for plaques whose frame colour is animated at
+## runtime (turn glow, away pulse). Static panels use the theme's PanelContainer
+## (a crisper 9-slice with an ink outline) or a Panel* type variation instead.
+## Pixel look: 45-degree stepped corners, 4 px frame, hard ink shadow down-right.
+static func panel_style(color: Color = COLOR_PANEL, border: Color = COLOR_GOLD, border_width: int = 4) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = color
-	sb.set_corner_radius_all(12)
-	sb.corner_detail = 5
+	sb.set_corner_radius_all(6)
+	sb.corner_detail = 1
 	sb.anti_aliasing = false
 	sb.set_content_margin_all(18)
 	sb.border_color = border
 	sb.set_border_width_all(border_width)
 	sb.shadow_color = Color(COLOR_INK, 0.85 * color.a)
 	sb.shadow_size = 1
-	sb.shadow_offset = Vector2(0, 8)
+	sb.shadow_offset = Vector2(4, 4)
 	return sb
 
 
-static func panel(color: Color = COLOR_PANEL) -> PanelContainer:
+## Plaque from the theme. variant: "" (felt/gold), "PanelGlow", "PanelAlert",
+## "PanelNavy", "PanelNavyHot" (see tools/build_theme.gd).
+static func panel(variant: StringName = &"") -> PanelContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", panel_style(color))
+	if variant != &"":
+		p.theme_type_variation = variant
 	return p
 
 
@@ -208,9 +251,6 @@ static func centered_column(parent: Control, width: float) -> VBoxContainer:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	parent.add_child(center)
 	var p := PanelContainer.new()
-	var sb := panel_style()
-	sb.set_content_margin_all(14)
-	p.add_theme_stylebox_override("panel", sb)
 	p.custom_minimum_size = Vector2(width, 0)
 	center.add_child(p)
 	var v := vbox(10)
