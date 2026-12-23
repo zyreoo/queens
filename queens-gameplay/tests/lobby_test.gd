@@ -100,6 +100,10 @@ func _run() -> void:
 	check(await until(func() -> bool: return option("bot_level") == "hard"), "bot_level changed")
 	lobby.get("_add_bot_btn").pressed.emit()
 	check(await until(func() -> bool: return gs.players().size() == 2), "bot added")
+	check(Protocol.player_bot_level(gs.players()[1]) == "hard", "the bot has the room's bot level")
+	var pickers := lobby.find_children("*", "OptionButton", true, false).filter(func(o: OptionButton) -> bool:
+		return o.item_count > 0 and o.get_item_text(0).to_lower() == "easy")
+	check(pickers.size() == 1, "one bot level list, found %d" % pickers.size())
 	net.send(Protocol.remove_bot(Protocol.player_id_of(gs.players()[1])))
 	check(await until(func() -> bool: return gs.players().size() == 1), "bot removed")
 	await _kick_a_guest()

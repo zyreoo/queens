@@ -615,6 +615,20 @@ func confetti(global_pos: Vector2, amount := 60) -> void:
 
 
 ## A label that pops in at `global_pos`, rises ~90 px and fades out (e.g. "+10").
+## How far a float_text label rises, and the gap it keeps from the screen edges
+## (the CRT curve bends the outermost pixels away).
+const FLOAT_RISE := 90.0
+const FLOAT_MARGIN := 32.0
+
+
+## Where a float_text label of `size` centred on `centre` starts, so that its
+## whole rise stays on a screen of `view`.
+static func float_start(centre: Vector2, size: Vector2, view: Vector2) -> Vector2:
+	var low := Vector2(FLOAT_MARGIN, FLOAT_MARGIN + FLOAT_RISE)
+	var high := view - size - Vector2.ONE * FLOAT_MARGIN
+	return (centre - size / 2.0).clamp(low, high.max(low))
+
+
 func float_text(global_pos: Vector2, text: String, color: Color = Color("#D9A441"), font_size := 44) -> void:
 	var layer := _fx_layer()
 	if layer == null:
@@ -632,12 +646,12 @@ func float_text(global_pos: Vector2, text: String, color: Color = Color("#D9A441
 	var sz := l.get_combined_minimum_size()
 	l.size = sz
 	l.pivot_offset = sz / 2.0
-	l.position = global_pos - sz / 2.0
+	l.position = float_start(global_pos, sz, l.get_viewport_rect().size)
 	l.scale = Vector2.ONE * 0.6
 	var tw := l.create_tween()
 	tw.set_parallel(true)
 	tw.tween_property(l, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(l, "position:y", l.position.y - 90.0, 0.9).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(l, "position:y", l.position.y - FLOAT_RISE, 0.9).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.tween_property(l, "modulate:a", 0.0, 0.35).set_delay(0.55)
 	tw.chain().tween_callback(l.queue_free)
 
