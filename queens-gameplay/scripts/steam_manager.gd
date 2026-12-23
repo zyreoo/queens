@@ -31,13 +31,16 @@ signal room_join_requested(room_code: String)
 ## Emitted once after initialization, whether Steam came up or not.
 signal steam_initialized(success: bool)
 
-## Steam App ID. 480 is Valve's public test app ("Spacewar").
-## Replace with the real App ID before shipping (also in steam_appid.txt; see STEAM.md).
-const APP_ID: int = 480
+## The App ID lives in one place: res://steam_appid.txt (exported through the
+## presets' include_filter; see STEAM.md).
+const APP_ID_FILE: String = "res://steam_appid.txt"
+## Valve's public test app ("Spacewar"), used until we have our own App ID.
+const TEST_APP_ID: int = 480
 
-## When true, a release build launched outside Steam asks Steam to relaunch it
-## (Steam.restartAppIfNecessary). Keep false while APP_ID is 480 and for DRM-free builds.
-const RELAUNCH_THROUGH_STEAM: bool = false
+## A release build launched outside Steam asks Steam to relaunch it
+## (Steam.restartAppIfNecessary). Never done in debug builds or with TEST_APP_ID.
+## Set to false for a DRM-free build.
+const RELAUNCH_THROUGH_STEAM: bool = true
 
 ## Prefix used in the Rich Presence "connect" string. Steam passes the connect string to
 ## the game verbatim: as the `join_game_requested` signal while running, or as extra
@@ -46,6 +49,7 @@ const CONNECT_PREFIX: String = "+connect_room"
 
 const FALLBACK_NAME: String = "Player"
 
+var app_id: int = TEST_APP_ID
 var is_steam_ready: bool = false
 var steam_id: int = 0
 var player_name: String = FALLBACK_NAME
@@ -57,6 +61,7 @@ var _pending_room_code: String = ""
 
 
 func _ready() -> void:
+	app_id = _read_app_id()
 	player_name = _local_player_name()
 	_pending_room_code = _room_code_from_args(OS.get_cmdline_args())
 	_init_steam()
@@ -117,13 +122,14 @@ func _init_steam() -> void:
 		return
 	_steam = Engine.get_singleton("Steam")
 
-	if RELAUNCH_THROUGH_STEAM and not OS.is_debug_build() and APP_ID != 480:
-		if _steam.restartAppIfNecessary(APP_ID):
+	if RELAUNCH_THROUGH_STEAM and not OS.is_debug_build() and app_id != TEST_APP_ID:
+		if _steam.restartAppIfNecessary(app_id):
+			print("[SteamManager] relaunching through Steam (app %d)" % app_id)
 			get_tree().quit()
 			return
 
 	# embed_callbacks=false: we call run_callbacks() ourselves in _process().
-	var result: Dictionary = _steam.steamInitEx(APP_ID, false)
+	var result: Dictionary = _steam.steamInitEx(app_id, false)
 	var status: int = int(result.get("status", -1))
 	if status != 0:  # 0 == Steam.STEAM_API_INIT_RESULT_OK
 		init_error = "Steam init failed (status %d): %s" % [status, str(result.get("verbal", ""))]
@@ -136,7 +142,18 @@ func _init_steam() -> void:
 	if not persona.strip_edges().is_empty():
 		player_name = persona
 	_steam.connect("join_game_requested", _on_join_game_requested)
-	print("[SteamManager] Steam ready: %s (%d), app %d" % [player_name, steam_id, APP_ID])
+	print("[SteamManager] Steam ready: %s (%d), app %d" % [player_name, steam_id, app_id])
+
+
+func _read_app_id() -> int:
+	var text := FileAccess.get_file_as_string(APP_ID_FILE).strip_edges()
+	var id := text.to_int() if text.is_valid_int() else 0
+	if id <= 0:
+		id = TEST_APP_ID
+		push_warning("[SteamManager] no App ID in %s; using the test app %d" % [APP_ID_FILE, id])
+	if id == TEST_APP_ID and not OS.is_debug_build():
+		push_error("[SteamManager] release build with the test App ID %d; see STEAM.md" % id)
+	return id
 
 
 func _on_join_game_requested(_friend_id: int, connect_string: String) -> void:

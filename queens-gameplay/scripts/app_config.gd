@@ -3,9 +3,11 @@ extends RefCounted
 ##
 ## Server URL precedence (first non-empty wins):
 ##   1. command line   --server=ws://host:port
-##   2. user://settings.cfg   [network] server_url
-##   3. project.godot   application/config/server_url
-##   4. DEFAULT_SERVER_URL
+##   2. user://settings.cfg   [network] server_url  (menu: Advanced -> Server)
+##   3. project.godot   application/config/server_url.release in release exports,
+##      application/config/server_url in the editor and debug builds
+##   4. DEFAULT_SERVER_URL (editor and debug builds only)
+## See CONFIG.md.
 ## A URL without a path gets the server's WebSocket path "/ws" appended
 ## (ws://localhost:8080 -> ws://localhost:8080/ws).
 ##
@@ -23,6 +25,8 @@ extends RefCounted
 
 const DEFAULT_SERVER_URL := "ws://localhost:8080"
 const PROJECT_SETTING := "application/config/server_url"
+## Marks a server_url.release that was never filled in (see CONFIG.md).
+const PLACEHOLDER := "REPLACE-ME"
 const SETTINGS_PATH := "user://settings.cfg"
 
 
@@ -43,12 +47,42 @@ const WS_PATH := "/ws"
 static func server_url() -> String:
 	var v := cmdline_value("server")
 	if v.is_empty():
-		v = str(_settings().get_value("network", "server_url", "")).strip_edges()
+		v = custom_server_url()
 	if v.is_empty():
-		v = str(ProjectSettings.get_setting(PROJECT_SETTING, "")).strip_edges()
-	if v.is_empty():
-		v = DEFAULT_SERVER_URL
+		return default_server_url()
 	return normalize_url(v)
+
+
+## The URL this build ships with, ignoring --server and the saved override.
+static func default_server_url() -> String:
+	# get_setting() ignores feature overrides such as ".release".
+	var v := str(ProjectSettings.get_setting_with_override(PROJECT_SETTING)).strip_edges()
+	if v.is_empty() or v == "<null>":
+		v = "wss://%s.example" % PLACEHOLDER if not OS.is_debug_build() else DEFAULT_SERVER_URL
+	return normalize_url(v)
+
+
+## The URL saved from the menu's Advanced -> Server field ("" = use the default).
+static func custom_server_url() -> String:
+	return str(_settings().get_value("network", "server_url", "")).strip_edges()
+
+
+static func save_custom_server_url(u: String) -> void:
+	save_section("network", {"server_url": u.strip_edges()})
+
+
+## "" when `u` can be used as a server URL, else what is wrong with it.
+static func url_problem(u: String) -> String:
+	u = u.strip_edges()
+	if u.is_empty():
+		return "Enter a server address."
+	var full := normalize_url(u)
+	if not (full.begins_with("ws://") or full.begins_with("wss://")):
+		return "The address must start with ws:// or wss://."
+	var host := full.substr(full.find("://") + 3).get_slice("/", 0)
+	if host.is_empty() or host.begins_with(":") or host.contains(" "):
+		return "That is not a valid server address."
+	return ""
 
 
 static func normalize_url(u: String) -> String:

@@ -17,7 +17,8 @@ extends SceneTree
 ## --shots=1 saves a screenshot (Effects.save_screenshot) ~0.7 s after every
 ## state change and after the final animations, named by phase/step.
 ## --act-delay=S waits S seconds before acting (lets animations play).
-## Exits 0 when the game finishes (result screen), 1 on timeout or server error.
+## Exits 0 when the game finishes (result screen), 1 on timeout, server error or
+## a game that ended "abandoned".
 
 const Protocol = preload("res://scripts/protocol.gd")
 const AppConfig = preload("res://scripts/app_config.gd")
@@ -257,6 +258,10 @@ func _result(screen: Node, gs: Node) -> void:
 	if shots:
 		_shot("result")
 	gs.leave_room()
+	if Protocol.result_reason(res) == Protocol.REASON_ABANDONED:
+		_log("FAIL: the game was abandoned")
+		_finish(1)
+		return
 	_finish(0)
 
 

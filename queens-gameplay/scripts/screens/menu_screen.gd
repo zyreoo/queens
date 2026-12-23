@@ -40,6 +40,8 @@ const LOGO_HUE_PERIOD := 9.0      # s for one gold -> magenta -> gold cycle
 const ROW_LIFT_PX := 4.0
 const ENTRY_SLIDE_PX := 520.0
 const LETTER_POP_STAGGER := 0.07
+const VERSION_CLICKS := 5
+const VERSION_CLICK_GAP_MSEC := 800
 
 @onready var _body: MarginContainer = $Body
 @onready var _logo: HBoxContainer = $Body/Column/LogoBox/Logo
@@ -72,6 +74,9 @@ var _logo_mark: TextureRect
 var _logo_time := 0.0
 var _rooms_signature := ""
 var _was_connected := false
+var _advanced: Control = null
+var _version_clicks := 0
+var _version_click_msec := 0
 
 
 func _ready() -> void:
@@ -182,6 +187,8 @@ func _build_controls() -> void:
 	_wire_button(_refresh_btn, _on_refresh_pressed)
 	_wire_button(_quit_btn, func() -> void: get_tree().quit())
 	_version.text = _version_text()
+	_version.mouse_filter = Control.MOUSE_FILTER_STOP
+	_version.gui_input.connect(_on_version_input)
 
 
 ## The panels sit in plain Control slots (laid out by the HBox) and take the
@@ -281,7 +288,72 @@ func _on_join_code() -> void:
 
 
 func _on_refresh_pressed() -> void:
-	_request_rooms()
+	if Network.is_connected_to_server():
+		_request_rooms()
+	else:
+		Network.retry_now()
+
+
+# --- Advanced -> Server (hidden: 5 clicks on the version) -------------------------------
+
+func _on_version_input(ev: InputEvent) -> void:
+	if not (ev is InputEventMouseButton and ev.pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT):
+		return
+	var now := Time.get_ticks_msec()
+	_version_clicks = _version_clicks + 1 if now - _version_click_msec < VERSION_CLICK_GAP_MSEC else 1
+	_version_click_msec = now
+	if _version_clicks >= VERSION_CLICKS:
+		_version_clicks = 0
+		_open_advanced()
+
+
+func _open_advanced() -> void:
+	if _advanced != null:
+		return
+	_advanced = Control.new()
+	_advanced.name = "Advanced"
+	_advanced.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_advanced.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_advanced)
+	var dim := ColorRect.new()
+	dim.color = Color(UI.COLOR_INK, 0.72)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_advanced.add_child(dim)
+	var col := UI.centered_column(_advanced, 820.0)
+	col.add_child(UI.heading("Advanced"))
+	col.add_child(UI.label("Server", UI.FS_SMALL, UI.COLOR_MUTED))
+	var edit := LineEdit.new()
+	edit.name = "ServerEdit"
+	edit.placeholder_text = AppConfig.default_server_url()
+	edit.text = AppConfig.custom_server_url()
+	col.add_child(edit)
+	var note := UI.label("Leave empty to use the game's own server.", UI.FS_SMALL, UI.COLOR_MUTED)
+	col.add_child(note)
+	var save := func() -> void:
+		var text := edit.text.strip_edges()
+		var problem := AppConfig.url_problem(text) if not text.is_empty() else ""
+		if not problem.is_empty():
+			note.text = problem
+			note.add_theme_color_override("font_color", UI.COLOR_RED)
+			AudioManager.play("error")
+			return
+		AppConfig.save_custom_server_url(text)
+		_close_advanced()
+		Network.set_server_url(AppConfig.server_url())
+	edit.text_submitted.connect(func(_t: String) -> void: save.call())
+	var buttons := UI.hbox(16)
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_child(UI.button("Save", save, UI.FS_BODY, "gold"))
+	buttons.add_child(UI.button("Cancel", _close_advanced, UI.FS_BODY, "ghost"))
+	col.add_child(buttons)
+	edit.grab_focus()
+
+
+func _close_advanced() -> void:
+	if _advanced != null:
+		_advanced.queue_free()
+		_advanced = null
 
 
 func _join(code: String) -> void:
@@ -462,7 +534,7 @@ func _refresh_status() -> void:
 	var connected: bool = Network.is_connected_to_server()
 	_create_btn.disabled = _busy or not connected
 	_join_btn.disabled = _busy or not connected
-	_refresh_btn.disabled = not connected
+	_refresh_btn.text = "REFRESH" if connected else "RETRY"
 	var color := UI.COLOR_MUTED
 	var text := ""
 	var chip_state := "offline"
