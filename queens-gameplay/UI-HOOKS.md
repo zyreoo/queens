@@ -175,6 +175,18 @@ The actions are in `project.godot`:
 `active` is true, turns red for the last 5 seconds and hides itself when the
 server has no timer. It sits in the opponent plaques and in my own.
 
+### App lifecycle (`scripts/app_lifecycle.gd`, autoload `AppLifecycle`)
+
+| Member | Meaning |
+|---|---|
+| `entered_background`, `entered_foreground` | The app left the screen / is back. It already calls `Network.set_paused()`; the current scene is frozen in between. |
+| `foreground_fps` | Frame cap while in front (0 = vsync). Set this, never `Engine.max_fps`. |
+| `back_requested` | Android back button, handled by `scripts/ui/back_handler.gd`. |
+
+**Back button for popups:** a panel that should close on back joins the group
+`"back_handler"` and has `handle_back() -> bool` (true = I handled it). In a
+room, back opens a "Leave?" dialog.
+
 ## Game screen (`scripts/screens/game_screen.gd`)
 
 ### Signals

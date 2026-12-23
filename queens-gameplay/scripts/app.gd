@@ -13,6 +13,7 @@ const ConnectionOverlay = preload("res://scripts/ui/connection_overlay.gd")
 const FocusCursor = preload("res://scripts/ui/focus_cursor.gd")
 const InputDevice = preload("res://scripts/input_device.gd")
 const SettingsPanel = preload("res://scripts/ui/settings_panel.gd")
+const BackHandler = preload("res://scripts/ui/back_handler.gd")
 
 const SCREENS := {
 	"menu": preload("res://scenes/screens/menu_screen.tscn"),
@@ -64,6 +65,7 @@ func _ready() -> void:
 	_settings.visibility_changed.connect(_update_input_block)
 	add_child(FocusCursor.new())
 	get_viewport().gui_focus_changed.connect(_on_focus_changed)
+	add_child(BackHandler.new())
 
 	GameState.room_changed.connect(_route)
 	GameState.game_changed.connect(_route)
