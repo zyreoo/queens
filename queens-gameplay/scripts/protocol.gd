@@ -1,6 +1,6 @@
 extends RefCounted
 ## Wire protocol between the Godot client and the Go server
-## (queens-server-go, PROTOCOL.md, protocol version 2).
+## (queens-server-go, PROTOCOL.md, protocol version 3; version 2 still works).
 ##
 ## This is the ONLY file that knows message type names and field names on the
 ## wire. Everything else uses these constants and helpers.
@@ -10,7 +10,16 @@ extends RefCounted
 ##
 ## Usage: const Protocol = preload("res://scripts/protocol.gd")
 
-const VERSION := 2
+## Newest protocol this client speaks, and the oldest server it can play on.
+const VERSION := 3
+const MIN_VERSION := 2
+
+# Optional server abilities (Network.supports()).
+const FEATURE_BOTS := "bots"
+const FEATURE_RESUME := "resume"
+## Protocol version that brought each feature, for servers whose hello has no
+## `features` list.
+const FEATURE_SINCE := {FEATURE_BOTS: 3, FEATURE_RESUME: 3}
 
 # --- client -> server -------------------------------------------------------
 const C_LIST_ROOMS := "list_rooms"
@@ -27,6 +36,9 @@ const C_SWAP_DRAWN := "swap_drawn"
 const C_KING_PEEK := "king_peek"
 const C_JACK_SWAP := "jack_swap"
 const C_PING := "ping"
+const C_ADD_BOT := "add_bot"
+const C_REMOVE_BOT := "remove_bot"
+const C_RESUME := "resume"
 
 # --- server -> client -------------------------------------------------------
 const S_HELLO := "hello"
@@ -37,6 +49,7 @@ const S_LEFT := "left"
 const S_PEEK := "peek"
 const S_PONG := "pong"
 const S_STATE := "state"
+const S_CLOSING := "closing"
 
 ## Server message type -> Network signal name.
 const SIGNAL_FOR_TYPE := {
@@ -48,6 +61,7 @@ const SIGNAL_FOR_TYPE := {
 	S_PEEK: "peek",
 	S_PONG: "pong",
 	S_STATE: "state",
+	S_CLOSING: "closing",
 }
 
 # --- values -----------------------------------------------------------------------
@@ -63,6 +77,7 @@ const STEP_JACK_SWAP := "jack_swap"
 const REASON_QUEENS := "queens"
 const REASON_DECK_EMPTY := "deck_empty"
 const REASON_ABANDONED := "abandoned"
+const REASON_TURN_LIMIT := "turn_limit"
 const PEEK_INITIAL := "initial"
 const PEEK_KING := "king"
 const ACTION_DRAW := "draw"
@@ -82,6 +97,11 @@ const LEFT_REPLACED := "replaced"
 
 const ERR_INVALID_SESSION_TOKEN := "invalid_session_token"
 const ERR_ALREADY_IN_ROOM := "already_in_room"
+
+## WebSocket close code: we were in no room and idle. Do not auto-reconnect.
+const CLOSE_IDLE := 4001
+
+const BOT_LEVELS := ["easy", "medium", "hard"]
 
 const MIN_PLAYERS := 2
 const MAX_PLAYERS := 4
@@ -116,6 +136,12 @@ const ERROR_TEXT := {
 	"card_not_in_hand": "That card is not in your hand.",
 	"invalid_selection": "Pick exactly 2 different cards.",
 	"already_selected": "You already picked your cards.",
+	"invalid_turn_seconds": "Turns last 10 to 120 seconds.",
+	"not_host": "Only the host can do that.",
+	"invalid_bot_level": "The server does not know that bot level.",
+	"bot_not_found": "That bot has already left.",
+	"too_many_rooms_from_ip": "Too many open rooms from your network.",
+	"name_not_allowed": "Please pick another name.",
 	"internal_error": "The server hit a bug. Please report it.",
 }
 
@@ -181,6 +207,20 @@ static func ping() -> Dictionary:
 	return {"type": C_PING}
 
 
+## Host only, in the lobby. level: one of BOT_LEVELS.
+static func add_bot(level: String) -> Dictionary:
+	return {"type": C_ADD_BOT, "level": level}
+
+
+static func remove_bot(player_id: String) -> Dictionary:
+	return {"type": C_REMOVE_BOT, "player_id": player_id}
+
+
+## Take my seat back after the server played for me (player_auto).
+static func resume() -> Dictionary:
+	return {"type": C_RESUME}
+
+
 # --- generic accessors --------------------------------------------------------------
 static func msg_type(msg: Dictionary) -> String:
 	return str(msg.get("type", ""))
@@ -226,6 +266,12 @@ static func hello_server(msg: Dictionary) -> String:
 	return _str(msg, "server")
 
 
+## Optional list of abilities; null when the server does not send one.
+static func hello_features(msg: Dictionary) -> Variant:
+	var v: Variant = msg.get("features", null)
+	return v if v is Array else null
+
+
 static func hello_reconnect_grace(msg: Dictionary) -> int:
 	return _int(msg, "reconnect_grace_seconds")
 
@@ -258,7 +304,11 @@ static func error_message(msg: Dictionary) -> String:
 ## Text to show a player for an error message.
 static func error_text(msg: Dictionary) -> String:
 	var code := error_code(msg)
-	return str(ERROR_TEXT.get(code, error_message(msg) if not error_message(msg).is_empty() else code))
+	var text := str(ERROR_TEXT.get(code, error_message(msg) if not error_message(msg).is_empty() else code))
+	var wait := _int(msg, "retry_after_ms")
+	if wait > 0:
+		text += " Try again in %d s." % ceili(wait / 1000.0)
+	return text
 
 
 static func peek_reason(msg: Dictionary) -> String:
@@ -303,6 +353,16 @@ static func state_player_id(msg: Dictionary) -> String:
 	return _str(msg, "player_id")
 
 
+## Server clock (Unix ms) when this state was sent; 0 on a version 2 server.
+static func state_server_time(msg: Dictionary) -> int:
+	return _int(msg, "server_time")
+
+
+## When the server moves for the current player (Unix ms); 0 when no timer runs.
+static func state_turn_deadline(msg: Dictionary) -> int:
+	return _int(msg, "turn_deadline")
+
+
 static func state_room(msg: Dictionary) -> Dictionary:
 	return _dict(msg, "room")
 
@@ -345,6 +405,11 @@ static func room_players(room: Dictionary) -> Array:
 	return _array(room, "players")
 
 
+## [{id, name}] of players who left during the finished game.
+static func room_former_players(room: Dictionary) -> Array:
+	return _array(room, "former_players")
+
+
 static func player_id_of(player: Dictionary) -> String:
 	return _str(player, "id")
 
@@ -364,6 +429,24 @@ static func player_connected(player: Dictionary) -> bool:
 
 static func player_is_host(player: Dictionary) -> bool:
 	return _bool(player, "is_host")
+
+
+static func player_is_bot(player: Dictionary) -> bool:
+	return _bool(player, "is_bot")
+
+
+static func player_bot_level(player: Dictionary) -> String:
+	return _str(player, "bot_level")
+
+
+## The server plays this seat because its player missed two turns.
+static func player_auto(player: Dictionary) -> bool:
+	return _bool(player, "auto")
+
+
+## This player left mid-game; the server plays the seat to the end.
+static func player_left(player: Dictionary) -> bool:
+	return _bool(player, "left")
 
 
 ## Unix time (seconds) when a disconnected player loses their seat; 0 if connected.
@@ -477,6 +560,11 @@ static func result_called_by(res: Dictionary) -> String:
 
 static func result_left_player(res: Dictionary) -> String:
 	return _str(res, "left_player_id")
+
+
+## Players who left mid-game (they never win).
+static func result_forfeited(res: Dictionary) -> Array:
+	return _array(res, "forfeited_player_ids")
 
 
 static func result_winners(res: Dictionary) -> Array:

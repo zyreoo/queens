@@ -9,6 +9,7 @@ const THEME_PATH := "res://theme/queens_theme.tres"
 const JuicyLabelScript = preload("res://scripts/ui/juicy_label.gd")
 const ScoreCounterScript = preload("res://scripts/ui/score_counter.gd")
 const BannerScript = preload("res://scripts/ui/banner.gd")
+const CountdownChipScript = preload("res://scripts/ui/countdown_chip.gd")
 
 # Palette (docs/ART-DIRECTION.md §2).
 const COLOR_BG_DEEP := Color("#0B1A20")
@@ -147,6 +148,16 @@ static func chip(text: String, color: Color = COLOR_GOLD, font_size: int = FS_SM
 	p.add_child(l)
 	p.resized.connect(func() -> void: p.pivot_offset = p.size / 2.0)
 	return p
+
+
+## Turn countdown chip; set `active` on whoever must act (see countdown_chip.gd).
+static func countdown_chip(color: Color = COLOR_GOLD, font_size: int = FS_SMALL) -> CountdownChipScript:
+	var p := chip("0:00", color, font_size)
+	p.set_script(CountdownChipScript)
+	var c := p as CountdownChipScript
+	c.calm_color = color
+	c.urgent_color = COLOR_RED
+	return c
 
 
 ## Felt panel: 2px lighter border, hard ink shadow below.

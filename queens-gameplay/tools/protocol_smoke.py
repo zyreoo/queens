@@ -11,7 +11,7 @@ It checks the wire contract, not the Godot code. Usage:
 Exit code 0 = a full game (create, list, join, ready, select, draw, discard
 or swap, King peek / Jack swap when they come up, disconnect + rejoin
 mid-game, QUEENS final round, result, rematch ready) worked with no
-unexpected error. Protocol version 2.
+unexpected error. Works with protocol versions 2 and 3.
 """
 import asyncio
 import json
@@ -38,7 +38,7 @@ class Client:
     async def connect(self):
         self.ws = await websockets.connect(URL)
         hello = json.loads(await self.ws.recv())
-        assert hello["type"] == "hello" and hello["protocol"] == 2, hello
+        assert hello["type"] == "hello" and hello["protocol"] in (2, 3), hello
         if self.token:  # Network._on_hello: rejoin first
             await self.ws.send(json.dumps({"type": "rejoin", "session_token": self.token, "request_id": "rejoin"}))
         self.reader = asyncio.create_task(self._read())

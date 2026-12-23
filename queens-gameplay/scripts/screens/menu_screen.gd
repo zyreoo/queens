@@ -40,6 +40,10 @@ const LOGO_HUE_PERIOD := 9.0      # s for one gold -> magenta -> gold cycle
 const ROW_LIFT_PX := 4.0
 const ENTRY_SLIDE_PX := 520.0
 const LETTER_POP_STAGGER := 0.07
+## The server closes connections that sit in the menu for 60 s. Keep the room
+## list alive while somebody is here; after AWAY_MSEC without input let it close.
+const LIST_REFRESH_SECONDS := 30.0
+const AWAY_MSEC := 300000
 const VERSION_CLICKS := 5
 const VERSION_CLICK_GAP_MSEC := 800
 
@@ -77,6 +81,7 @@ var _was_connected := false
 var _advanced: Control = null
 var _version_clicks := 0
 var _version_click_msec := 0
+var _last_input_msec := 0
 
 
 func _ready() -> void:
@@ -112,7 +117,22 @@ func _ready() -> void:
 	_refresh_status()
 	# One request subscribes this connection: the server pushes list changes.
 	_request_rooms()
+	_last_input_msec = Time.get_ticks_msec()
+	var refresh := Timer.new()
+	refresh.wait_time = LIST_REFRESH_SECONDS
+	refresh.autostart = true
+	refresh.timeout.connect(func() -> void:
+		if Time.get_ticks_msec() - _last_input_msec < AWAY_MSEC:
+			_request_rooms())
+	add_child(refresh)
 	_play_entry()
+
+
+## Somebody is here: wake the connection if the server closed it for idling.
+func _input(_event: InputEvent) -> void:
+	_last_input_msec = Time.get_ticks_msec()
+	if Network.asleep:
+		Network.connect_to_server()
 
 
 func _process(delta: float) -> void:
@@ -550,6 +570,8 @@ func _refresh_status() -> void:
 	elif Network.connection_state == Network.State.CONNECTING or Network.connection_state == Network.State.CONNECTED:
 		text = "Connecting to %s…" % Network.url
 		chip_state = "connecting"
+	elif Network.asleep:
+		text = "Paused while you were away"
 	else:
 		color = UI.COLOR_RED
 		text = "Not connected to %s. %s" % [Network.url, Network.last_error]

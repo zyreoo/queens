@@ -15,7 +15,7 @@ on screen must still be renderable from `GameState.game` alone (a rejoin
 replays no events), so treat these signals as triggers for animation, not as
 the source of truth.
 
-Protocol: `queens-server-go/PROTOCOL.md` version 2. All wire names live in
+Protocol: `queens-server-go/PROTOCOL.md` version 3 (version 2 servers still work). All wire names live in
 `scripts/protocol.gd`; read fields through its accessors
 (`Protocol.card_rank(card)`, `Protocol.action_type(a)`, …), not by key.
 
@@ -33,6 +33,9 @@ Protocol: `queens-server-go/PROTOCOL.md` version 2. All wire names live in
 | `phase()` | `selecting`, `playing`, `finished` or `""`. |
 | `step()` | While playing: `draw`, `decide`, `king_peek`, `jack_swap`. |
 | `is_my_turn()`, `my_step_is(step)` | Turn helpers. |
+| `turn_seconds_left()` | Seconds until the server moves for whoever must act; `-1` when no timer runs. |
+| `server_now_msec()` | The server's clock in Unix ms. Use it for every deadline, never the PC clock. |
+| `am_auto()`, `resume()` | The server plays my seat (two missed turns) / take it back. |
 | `seat_order()`, `opponents()` | Player ids in turn order; opponents start after me. |
 | `hand_of(id)` | That player's `hands[]` entry (`cards` in hand order). |
 | `peeked_face(card_id)` | The face I peeked at (initial selection or King) for the next 4 s, else `{}`. |
@@ -95,6 +98,16 @@ value changes, so forwarding both the focus and the pause notifications is fine.
 The server keeps a seat for `reconnect_grace_seconds` (120 s by default); after
 that the rejoin fails and `GameState.left_room("session_expired")` fires.
 
+#### Optional server features
+
+`Network.supports(Protocol.FEATURE_*)` says whether this server has a feature.
+Hide the control when it is false.
+
+`Network.asleep`: the server closed the connection because we sat in the menu
+for a minute without refreshing the list. It is not an error and there is no
+automatic reconnect; the menu wakes it on any input. The room list is refreshed
+every 30 s while somebody is there (input in the last 5 minutes).
+
 #### Heartbeat
 
 After 10 s without any message the client sends a `ping`. After 25 s without any
@@ -106,6 +119,12 @@ answer a rejoin, within 8 s each. The backoff resets only on `session_ready`.
 `Network.send(msg)` returns the `request_id`, or `""` when it was refused.
 Offline, only `list_rooms`, `create_room` and `join_room` are kept (the newest of
 each) and sent after `session_ready`. Game intents are refused and never replayed.
+
+### Turn countdown
+
+`UI.countdown_chip(color)` returns a chip that shows the time left while its
+`active` is true, turns red for the last 5 seconds and hides itself when the
+server has no timer. It sits in the opponent plaques and in my own.
 
 ## Game screen (`scripts/screens/game_screen.gd`)
 

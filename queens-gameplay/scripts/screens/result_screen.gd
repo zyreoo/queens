@@ -165,7 +165,7 @@ func _build() -> void:
 	var winners := Protocol.result_winners(res)
 	var reason := Protocol.result_reason(res)
 
-	if reason == Protocol.REASON_ABANDONED:
+	if reason == Protocol.REASON_ABANDONED and winners.is_empty():
 		title = "Game abandoned"
 		_title_abandoned = true
 	elif winners.has(me):
@@ -179,7 +179,10 @@ func _build() -> void:
 	elif reason == Protocol.REASON_DECK_EMPTY:
 		_reason.text = "No cards left to draw. Lowest score wins."
 	elif reason == Protocol.REASON_ABANDONED:
-		_reason.text = "%s left the game. Nobody wins." % GameState.player_name(Protocol.result_left_player(res))
+		_reason.text = "%s left the game.%s" % [GameState.player_name(Protocol.result_left_player(res)),
+			" Nobody wins." if winners.is_empty() else ""]
+	elif reason == Protocol.REASON_TURN_LIMIT:
+		_reason.text = "The game reached its turn limit. Lowest score wins."
 	else:
 		_reason.text = reason
 
@@ -193,7 +196,10 @@ func _build() -> void:
 		first = false
 		var id := Protocol.result_player_id(pr)
 		var is_winner := winners.has(id)
-		var entry := _make_plaque(GameState.player_name(id), id == me, is_winner, Protocol.result_hand(pr), Protocol.result_score(pr))
+		var shown_name: String = GameState.player_name(id)
+		if Protocol.result_forfeited(res).has(id):
+			shown_name += " (left)"
+		var entry := _make_plaque(shown_name, id == me, is_winner, Protocol.result_hand(pr), Protocol.result_score(pr))
 		_plaques.append(entry)
 		_plaques_box.add_child(entry["panel"])
 

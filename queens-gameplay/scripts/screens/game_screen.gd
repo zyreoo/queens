@@ -83,6 +83,8 @@ var _banner: Banner
 var _room_chip: PanelContainer
 var _last_round_chip: PanelContainer
 var _me_turn_chip: PanelContainer
+var _me_timer: PanelContainer  # countdown_chip.gd
+var _resume_btn: Button
 var _me_style: StyleBoxFlat
 
 var _seats: Dictionary = {}  # player_id -> OpponentSeat
@@ -229,6 +231,13 @@ func _build_panels() -> void:
 	_me_turn_chip = UI.chip("YOUR TURN", UI.COLOR_GOLD, 22)
 	_me_turn_chip.visible = false
 	_me_row.add_child(_me_turn_chip)
+	_me_timer = UI.countdown_chip(UI.COLOR_GOLD, 22)
+	_me_timer.ticks = true
+	_me_row.add_child(_me_timer)
+	# The server plays for a player who missed two turns: let them take over.
+	_resume_btn = UI.button("I'm back", func() -> void: GameState.resume(), 22, "cyan")
+	_resume_btn.visible = false
+	_me_row.add_child(_resume_btn)
 
 
 ## Compact spacing when the logical viewport is short (QUEENS_VIEW_SIZE=1280x800).
@@ -348,6 +357,10 @@ func _on_game_changed() -> void:
 		_banner.cancel("YOUR TURN")  # queued or already playing: the turn has passed
 	if Protocol.step(game) != Protocol.STEP_DECIDE:
 		_swap_pick = ""
+	if Protocol.step(game) != Protocol.STEP_DRAW:
+		_queens_armed = false  # the server may have moved for us
+	if Protocol.step(game) != Protocol.STEP_JACK_SWAP:
+		_jack_pick = ""
 	if next.phase != Protocol.PHASE_SELECTING and not _selection.is_empty():
 		_selection.clear()  # the initial picks must not stay raised all game
 	_render()
@@ -851,6 +864,9 @@ func _render() -> void:
 			_me_style.border_color = UI.COLOR_FELT_LIGHT
 		_me_style.set_border_width_all(3 if show_turn else 2)
 		_me_plaque.queue_redraw()
+	_me_timer.active = show_turn or (phase == Protocol.PHASE_SELECTING \
+		and not Protocol.hand_selection_done(GameState.hand_of(me)))
+	_resume_btn.visible = GameState.am_auto() and phase == Protocol.PHASE_PLAYING
 	_queens_btn.visible = phase == Protocol.PHASE_PLAYING
 	var called := not queens_by.is_empty()
 	_queens_btn.disabled = not (can_draw and not called)

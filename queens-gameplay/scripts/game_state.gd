@@ -45,6 +45,13 @@ var version := -1
 ## True once the player dismissed the result screen of the current game.
 var result_acknowledged := false
 
+# Server clock: Unix ms at our tick 0 (0 = unknown, a version 2 server).
+var _server_epoch_msec := 0
+# Local tick when the current turn times out (0 = no timer).
+var _turn_deadline_tick := 0
+# Names seen in this room, so players who left can still be named.
+var _names: Dictionary = {}
+
 # card_id -> {"card": Dictionary, "until": msec}
 var _peeked: Dictionary = {}
 
@@ -76,7 +83,27 @@ func player_name(id: String) -> String:
 	for p in players():
 		if p is Dictionary and Protocol.player_id_of(p) == id:
 			return Protocol.player_name_of(p)
-	return "Player " + id.right(4)
+	return str(_names.get(id, "Player " + id.right(4)))
+
+
+## Unix ms on the server's clock (the local clock if the server sent none).
+func server_now_msec() -> int:
+	if _server_epoch_msec > 0:
+		return _server_epoch_msec + Time.get_ticks_msec()
+	return int(Time.get_unix_time_from_system() * 1000.0)
+
+
+## Seconds until the server moves for whoever must act (everyone while
+## selecting, else the turn player). -1 when no timer runs.
+func turn_seconds_left() -> float:
+	if _turn_deadline_tick == 0:
+		return -1.0
+	return maxf(0.0, (_turn_deadline_tick - Time.get_ticks_msec()) / 1000.0)
+
+
+## The server is playing my seat because I missed two turns.
+func am_auto() -> bool:
+	return Protocol.player_auto(player_info(player_id))
 
 
 func player_info(id: String) -> Dictionary:
@@ -144,6 +171,11 @@ func peeked_face(card_id: String) -> Dictionary:
 	return entry["card"]
 
 
+## Give me my seat back from the server's autoplay.
+func resume() -> void:
+	Network.send(Protocol.resume())
+
+
 # --- intents -----------------------------------------------------------------------
 func leave_room() -> void:
 	# Offline, the message would only reach the server after a reconnect
@@ -185,10 +217,14 @@ func _on_state(msg: Dictionary) -> void:
 	if not pid.is_empty():
 		player_id = pid
 
+	_read_clock(msg)
 	var prev_game := game
 	var prev_phase := Protocol.phase(game)
 	room = Protocol.state_room(msg)
 	game = Protocol.state_game(msg)
+	for p in Protocol.room_former_players(room) + players():
+		if p is Dictionary:
+			_names[Protocol.player_id_of(p)] = Protocol.player_name_of(p)
 	var ph := Protocol.phase(game)
 	if ph != prev_phase and ph != Protocol.PHASE_FINISHED:
 		result_acknowledged = false
@@ -197,6 +233,15 @@ func _on_state(msg: Dictionary) -> void:
 	room_changed.emit()
 	game_changed.emit()
 	_emit_game_events(prev_game)
+
+
+## Deadlines are kept in local ticks, so a wrong PC clock does not matter.
+func _read_clock(msg: Dictionary) -> void:
+	var now := Time.get_ticks_msec()
+	var server := Protocol.state_server_time(msg)
+	var deadline := Protocol.state_turn_deadline(msg)
+	_server_epoch_msec = server - now if server > 0 else 0
+	_turn_deadline_tick = now + deadline - server if server > 0 and deadline > 0 else 0
 
 
 ## Fine-grained events derived from the change between two snapshots. Purely
@@ -258,6 +303,8 @@ func _clear_room() -> void:
 	game = {}
 	version = -1
 	result_acknowledged = false
+	_turn_deadline_tick = 0
+	_names.clear()
 	_peeked.clear()
 	room_changed.emit()
 	game_changed.emit()

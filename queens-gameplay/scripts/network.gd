@@ -48,8 +48,9 @@ signal state(msg: Dictionary)
 signal peek(msg: Dictionary)
 signal server_error(msg: Dictionary)
 signal pong(msg: Dictionary)
+signal closing(msg: Dictionary)
 
-const BACKOFF_SECONDS := [0.5, 1.0, 2.0, 4.0, 8.0, 15.0]
+const BACKOFF_SECONDS := [0.5, 1.0, 2.0, 4.0, 8.0, 15.0, 30.0]
 ## Requests that still make sense after a reconnect (one of each is kept).
 const OFFLINE_OK := [Protocol.C_LIST_ROOMS, Protocol.C_CREATE_ROOM, Protocol.C_JOIN_ROOM]
 const REJOIN_REQUEST_ID := "rejoin"
@@ -69,8 +70,13 @@ var url := ""
 var connection_state: int = State.DISCONNECTED
 ## "queens-server-go/x.y.z" from the server's hello.
 var server_version := ""
-## Set when the server speaks another protocol version; reconnecting stops.
+## Protocol version from the server's hello.
+var server_protocol := 0
+## Set when the server speaks a protocol we do not; reconnecting stops.
 var incompatible := false
+## The server closed the connection because we sat in the menu without doing
+## anything. Not an error: connect_to_server() (or any menu request) wakes it.
+var asleep := false
 ## Human-readable description of the last connection problem ("" when fine).
 var last_error := ""
 ## Failed attempts since the last successful connection.
@@ -84,6 +90,7 @@ var _retry_at_msec := 0
 var _queue: Array[Dictionary] = []
 var _session_ready := false
 var _rejoining := false
+var _features: Variant = null     # Array from hello, or null
 var _phase_started_msec := 0      # open / rejoin sent: start of the handshake phase
 var _last_rx_msec := 0
 var _ping_sent_msec := 0          # 0 = no ping waiting for an answer
@@ -109,6 +116,7 @@ func connect_to_server() -> void:
 	if incompatible:
 		return
 	_want_connected = true
+	asleep = false
 	if _ws != null or _paused:
 		return
 	_open()
@@ -147,6 +155,7 @@ func retry_now() -> void:
 	if incompatible:
 		return
 	_want_connected = true
+	asleep = false
 	if _paused:
 		return
 	if is_connected_to_server():
@@ -170,6 +179,13 @@ func set_paused(paused: bool) -> void:
 
 func is_paused() -> bool:
 	return _paused
+
+
+## Whether the server has an optional ability (Protocol.FEATURE_*).
+func supports(feature: String) -> bool:
+	if _features is Array:
+		return (_features as Array).has(feature)
+	return server_protocol >= int(Protocol.FEATURE_SINCE.get(feature, Protocol.VERSION + 1))
 
 
 ## Usable: hello received and our seat (if any) taken back. Game intents are
@@ -264,6 +280,12 @@ func _process(_delta: float) -> void:
 				return
 			var code := _ws.get_close_code()
 			var reason := _ws.get_close_reason()
+			if code == Protocol.CLOSE_IDLE:
+				_drop_socket()
+				_want_connected = false
+				asleep = true
+				_set_state(State.DISCONNECTED)
+				return
 			var why := "Could not connect to %s" % url
 			if connection_state == State.CONNECTED:
 				why = "Connection to the server was lost"
@@ -335,10 +357,15 @@ func _lose(why: String) -> void:
 func _on_hello(msg: Dictionary) -> void:
 	server_version = Protocol.hello_server(msg)
 	var proto := Protocol.hello_protocol(msg)
-	if proto != Protocol.VERSION:
+	server_protocol = proto
+	_features = Protocol.hello_features(msg)
+	if proto < Protocol.MIN_VERSION or proto > Protocol.VERSION:
 		incompatible = true
 		_want_connected = false
-		var why := "The server speaks protocol %d but this client needs %d. Please update the game." % [proto, Protocol.VERSION]
+		var why := "This version of the game is too old for the server. Please update the game."
+		if proto < Protocol.MIN_VERSION:
+			why = "The server is older than this version of the game. Please try again later."
+		print("[Network] server protocol %d, client %d-%d" % [proto, Protocol.MIN_VERSION, Protocol.VERSION])
 		_ws.close(1000, "protocol mismatch")
 		_ws = null
 		_queue.clear()

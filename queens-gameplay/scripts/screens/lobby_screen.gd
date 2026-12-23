@@ -42,6 +42,8 @@ const COPIED_SECONDS := 1.2
 @onready var _invite_btn: Button = $Body/Column/Buttons/InviteBtn
 @onready var _status: JuicyLabel = $Body/Column/Status
 
+var _bot_level: OptionButton
+var _add_bot_btn: Button
 var _code_chip: PanelContainer
 var _code_label: Label
 var _code_text := ""
@@ -68,6 +70,7 @@ func _ready() -> void:
 	_wire_button(_leave_btn, func() -> void: GameState.leave_room())
 	_wire_button(_invite_btn, _invite_friends)
 	_invite_btn.visible = SteamManager.is_steam_ready
+	_build_bot_controls()
 	_build_ready_styles()
 	GameState.room_changed.connect(_refresh)
 	GameState.server_error.connect(func(_c: String, text: String, _t: String) -> void: _set_status(text, true))
@@ -101,6 +104,20 @@ func _wire_button(b: Button, on_pressed: Callable) -> void:
 	b.resized.connect(func() -> void: b.pivot_offset = b.size / 2.0)
 	Effects.add_button_effects(b)
 	Effects.wire_button(b)
+
+
+## Host only: a level picker and "ADD BOT", next to the other buttons.
+func _build_bot_controls() -> void:
+	_bot_level = OptionButton.new()
+	for level in Protocol.BOT_LEVELS:
+		_bot_level.add_item(str(level).capitalize())
+	_bot_level.select(1)
+	_bot_level.tooltip_text = "Bot level"
+	_ready_btn.get_parent().add_child(_bot_level)
+	_add_bot_btn = UI.button("ADD BOT", func() -> void:
+		Network.send(Protocol.add_bot(Protocol.BOT_LEVELS[_bot_level.selected])), UI.FS_BODY, "cyan")
+	Effects.wire_button(_add_bot_btn)
+	_ready_btn.get_parent().add_child(_add_bot_btn)
 
 
 func _build_code_chip() -> void:
@@ -213,7 +230,7 @@ func _refresh() -> void:
 			continue
 		var id := Protocol.player_id_of(p)
 		var is_ready := Protocol.player_ready(p)
-		all_ready = all_ready and is_ready
+		all_ready = all_ready and (is_ready or Protocol.player_is_bot(p))
 		if id == GameState.player_id:
 			me_ready = is_ready
 		seen[id] = true
@@ -230,13 +247,19 @@ func _refresh() -> void:
 		if not _first_refresh:
 			Effects.juice_up(_ready_btn, 0.3, 0.05)
 	var enough := players.size() >= Protocol.MIN_PLAYERS
-	_ready_btn.disabled = Protocol.room_phase(room) == Protocol.ROOM_IN_GAME
+	var in_game := Protocol.room_phase(room) == Protocol.ROOM_IN_GAME
+	_ready_btn.disabled = in_game
+	var can_add_bots: bool = GameState.is_host() and Network.supports(Protocol.FEATURE_BOTS) and not in_game
+	_bot_level.visible = can_add_bots
+	_add_bot_btn.visible = can_add_bots
+	_add_bot_btn.disabled = players.size() >= Protocol.room_max_players(room)
 
 	# The server starts the game by itself once 2+ players are all ready.
 	if Protocol.room_phase(room) == Protocol.ROOM_IN_GAME:
 		_set_status("A game is running in this room…", false)
 	elif not enough:
-		_set_status("Waiting for more players (at least %d). The game starts when everyone is ready." % Protocol.MIN_PLAYERS, false)
+		_set_status("Waiting for more players (at least %d). %s" % [Protocol.MIN_PLAYERS,
+			"Invite someone or add a bot." if can_add_bots else "The game starts when everyone is ready."], false)
 	elif not all_ready:
 		_set_status("The game starts as soon as everyone is ready.", false)
 	else:
@@ -255,7 +278,9 @@ func _upsert_plaque(id: String, p: Dictionary, is_host: bool, index: int) -> voi
 	var is_me := id == GameState.player_id
 	var is_ready := Protocol.player_ready(p)
 	var connected := Protocol.player_connected(p)
-	var sig := "%s|%s|%s|%s|%s" % [Protocol.player_name_of(p), is_host, is_ready, connected, is_me]
+	var is_bot := Protocol.player_is_bot(p)
+	var removable: bool = is_bot and GameState.is_host() and Protocol.room_phase(GameState.room) != Protocol.ROOM_IN_GAME
+	var sig := "%s|%s|%s|%s|%s|%s" % [Protocol.player_name_of(p), is_host, is_ready, connected, is_me, removable]
 	var entry: Dictionary = _plaques.get(id, {})
 	var node: PanelContainer = entry.get("node", null)
 	var is_new := node == null or not is_instance_valid(node)
@@ -322,7 +347,11 @@ func _upsert_plaque(id: String, p: Dictionary, is_host: bool, index: int) -> voi
 	var chips := UI.hbox(8)
 	chips.alignment = BoxContainer.ALIGNMENT_CENTER
 	chips.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if not connected:
+	if is_bot:
+		chips.add_child(UI.chip("BOT · %s" % Protocol.player_bot_level(p).to_upper(), UI.COLOR_CYAN))
+		if removable:
+			chips.add_child(UI.button("Remove", func() -> void: Network.send(Protocol.remove_bot(id)), UI.FS_SMALL, "ghost"))
+	elif not connected:
 		chips.add_child(UI.chip("DISCONNECTED", UI.COLOR_RED))
 	elif is_ready:
 		var ready_chip := UI.chip("READY", UI.COLOR_GREEN)
