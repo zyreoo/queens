@@ -30,7 +30,9 @@ an error at startup. To check a build, start it from a terminal and read the
 ## Version
 
 `config/version` is shown in the menu. Bump it for every release, together
-with the version fields in `export_presets.cfg`.
+with the version fields in `export_presets.cfg`. The server gets it as a build
+number (`1.2.3` becomes `10203`) and can refuse old builds with `MIN_BUILD`, so
+it must grow with every release and each part must stay below 100.
 
 ## Steam App ID
 

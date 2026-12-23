@@ -18,6 +18,8 @@ const MIN_VERSION := 2
 const FEATURE_BOTS := "bots"
 const FEATURE_RESUME := "resume"
 const FEATURE_QUICK_PLAY := "quick_play"
+const FEATURE_CLIENT_HELLO := "client_hello"
+const FEATURE_KICK := "kick"
 ## Protocol version that brought each feature. Features not in this table must be
 ## in the `features` list of the server's hello.
 const FEATURE_SINCE := {FEATURE_BOTS: 3, FEATURE_RESUME: 3, FEATURE_QUICK_PLAY: 3}
@@ -40,6 +42,8 @@ const C_PING := "ping"
 const C_ADD_BOT := "add_bot"
 const C_REMOVE_BOT := "remove_bot"
 const C_RESUME := "resume"
+const C_HELLO := "hello"
+const C_KICK := "kick"
 const C_SET_OPTIONS := "set_options"
 const C_QUICK_PLAY := "quick_play"
 const C_CANCEL_QUICK_PLAY := "cancel_quick_play"
@@ -55,6 +59,8 @@ const S_PONG := "pong"
 const S_STATE := "state"
 const S_CLOSING := "closing"
 const S_QUEUED := "queued"
+const S_HELLO_OK := "hello_ok"
+const S_UPDATE_REQUIRED := "update_required"
 
 ## Server message type -> Network signal name.
 const SIGNAL_FOR_TYPE := {
@@ -68,6 +74,8 @@ const SIGNAL_FOR_TYPE := {
 	S_STATE: "state",
 	S_CLOSING: "closing",
 	S_QUEUED: "queued",
+	S_HELLO_OK: "hello_ok",
+	S_UPDATE_REQUIRED: "update_required",
 }
 
 # --- values -----------------------------------------------------------------------
@@ -101,6 +109,7 @@ const LEFT_TIMEOUT := "timeout"
 const LEFT_ROOM_CLOSED := "room_closed"
 const LEFT_REPLACED := "replaced"
 const LEFT_CANCELLED := "cancelled"
+const LEFT_KICKED := "kicked"
 
 const ERR_INVALID_SESSION_TOKEN := "invalid_session_token"
 const ERR_ALREADY_IN_ROOM := "already_in_room"
@@ -108,6 +117,7 @@ const ERR_NOT_QUEUED := "not_queued"
 
 ## WebSocket close code: we were in no room and idle. Do not auto-reconnect.
 const CLOSE_IDLE := 4001
+const CLOSE_UPDATE_REQUIRED := 4002
 
 const BOT_LEVELS := ["easy", "medium", "hard"]
 
@@ -159,6 +169,8 @@ const ERROR_TEXT := {
 	"invalid_options": "The server does not accept that option.",
 	"in_queue": "Wait until Quick Play has found a table.",
 	"not_queued": "The game has already started.",
+	"kicked": "The host removed you from this room.",
+	"player_not_found": "That player is not here any more.",
 	"bot_not_found": "That bot has already left.",
 	"too_many_rooms_from_ip": "Too many open rooms from your network.",
 	"name_not_allowed": "Please pick another name.",
@@ -234,6 +246,16 @@ static func add_bot(level: String) -> Dictionary:
 
 static func remove_bot(player_id: String) -> Dictionary:
 	return {"type": C_REMOVE_BOT, "player_id": player_id}
+
+
+## First message on a connection, only when the server lists client_hello.
+static func hello(build: int, platform: String) -> Dictionary:
+	return {"type": C_HELLO, "protocol": VERSION, "build": build, "platform": platform.left(32)}
+
+
+## Host only, in the lobby. The player cannot come back to this room.
+static func kick(player_id: String) -> Dictionary:
+	return {"type": C_KICK, "player_id": player_id}
 
 
 ## Host only, in the lobby. options: only the ones to change.

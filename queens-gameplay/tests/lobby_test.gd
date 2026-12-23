@@ -46,6 +46,37 @@ func option(key: String) -> Variant:
 	return Protocol.room_options(gs.room).get(key)
 
 
+## A second player on a bare socket joins, the host kicks them in two presses.
+func _kick_a_guest() -> void:
+	var guest := WebSocketPeer.new()
+	guest.connect_to_url(root.get_node("Network").url)
+	var got: Array = []
+	var poll := func() -> void:
+		guest.poll()
+		while guest.get_available_packet_count() > 0:
+			got.append(JSON.parse_string(guest.get_packet().get_string_from_utf8()))
+	process_frame.connect(poll)
+	await until(func() -> bool: return guest.get_ready_state() == WebSocketPeer.STATE_OPEN)
+	guest.send_text(JSON.stringify(Protocol.join_room("Guest", Protocol.room_code(gs.room))))
+	check(await until(func() -> bool: return gs.players().size() == 2), "guest joined: %s" % [got.slice(1)])
+	await process_frame
+	var btn: Button = null
+	for b in main.get("_current").find_children("*", "Button", true, false):
+		if b.text == "Kick":
+			btn = b
+	check(btn != null, "host sees Kick")
+	if btn != null:
+		btn.pressed.emit()
+		await create_timer(0.3).timeout
+		check(gs.players().size() == 2 and btn.text == "Sure?", "the first press only asks")
+		btn.pressed.emit()
+	check(await until(func() -> bool: return gs.players().size() == 1), "guest is gone")
+	check(await until(func() -> bool: return got.any(func(m: Dictionary) -> bool:
+		return m.type == "left" and m.reason == "kicked")), "guest is told why")
+	process_frame.disconnect(poll)
+	guest.close()
+
+
 func _run() -> void:
 	var net := root.get_node("Network")
 	check(await until(func() -> bool: return net.is_connected_to_server()), "connects")
@@ -66,6 +97,7 @@ func _run() -> void:
 	check(await until(func() -> bool: return gs.players().size() == 2), "bot added")
 	net.send(Protocol.remove_bot(Protocol.player_id_of(gs.players()[1])))
 	check(await until(func() -> bool: return gs.players().size() == 1), "bot removed")
+	await _kick_a_guest()
 	gs.leave_room()
 	check(await until(func() -> bool: return on("menu")), "back in the menu")
 

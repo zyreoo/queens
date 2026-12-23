@@ -368,7 +368,9 @@ func _upsert_plaque(id: String, p: Dictionary, is_host: bool, index: int) -> voi
 	var is_bot := Protocol.player_is_bot(p)
 	var removable: bool = is_bot and GameState.is_host() and Protocol.room_phase(GameState.room) != Protocol.ROOM_IN_GAME \
 		and not GameState.is_queued()
-	var sig := "%s|%s|%s|%s|%s|%s" % [Protocol.player_name_of(p), is_host, is_ready, connected, is_me, removable]
+	var kickable: bool = not is_bot and not is_me and Network.supports(Protocol.FEATURE_KICK) and GameState.is_host() \
+		and Protocol.room_phase(GameState.room) != Protocol.ROOM_IN_GAME and not GameState.is_queued()
+	var sig := "%s|%s|%s|%s|%s|%s|%s" % [Protocol.player_name_of(p), is_host, is_ready, connected, is_me, removable, kickable]
 	var entry: Dictionary = _plaques.get(id, {})
 	var node: PanelContainer = entry.get("node", null)
 	var is_new := node == null or not is_instance_valid(node)
@@ -452,10 +454,29 @@ func _upsert_plaque(id: String, p: Dictionary, is_host: bool, index: int) -> voi
 		var waiting := UI.label("not ready", UI.FS_SMALL, UI.COLOR_MUTED)
 		waiting.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		chips.add_child(waiting)
+	if kickable:
+		chips.add_child(_kick_button(id))
 	col.add_child(chips)
 	if ready_changed:
 		Effects.juice_up(node, 0.25, 0.04)
 		AudioManager.play("card_drop" if is_ready else "card_slide")
+
+
+## The player cannot come back, so the first press only asks.
+func _kick_button(id: String) -> Button:
+	var btn := UI.button("Kick", Callable(), UI.FS_SMALL, "ghost")
+	btn.tooltip_text = "Remove this player. They cannot join this room again."
+	var armed_until := [0]
+	btn.pressed.connect(func() -> void:
+		if Time.get_ticks_msec() < armed_until[0]:
+			Network.send(Protocol.kick(id))
+			return
+		armed_until[0] = Time.get_ticks_msec() + 3000
+		btn.text = "Sure?"
+		var tw := btn.create_tween()
+		tw.tween_interval(3.0)
+		tw.tween_callback(func() -> void: btn.text = "Kick"))
+	return btn
 
 
 func _remove_plaque(id: String) -> void:
