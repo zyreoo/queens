@@ -50,10 +50,13 @@ signal server_error(msg: Dictionary)
 signal pong(msg: Dictionary)
 signal closing(msg: Dictionary)
 signal queued(msg: Dictionary)
+signal hello_ok(msg: Dictionary)
+signal update_required(msg: Dictionary)
 
 const BACKOFF_SECONDS := [0.5, 1.0, 2.0, 4.0, 8.0, 15.0, 30.0]
 ## Requests that still make sense after a reconnect (one of each is kept).
 const OFFLINE_OK := [Protocol.C_LIST_ROOMS, Protocol.C_CREATE_ROOM, Protocol.C_JOIN_ROOM, Protocol.C_QUICK_PLAY]
+const UPDATE_TEXT := "This version of the game is too old for the server. Please update the game."
 const REJOIN_REQUEST_ID := "rejoin"
 
 # Timings in msec; variables so tests can shorten them.
@@ -285,6 +288,9 @@ func _process(_delta: float) -> void:
 				return
 			var code := _ws.get_close_code()
 			var reason := _ws.get_close_reason()
+			if code == Protocol.CLOSE_UPDATE_REQUIRED:
+				_refuse(UPDATE_TEXT)
+				return
 			if code == Protocol.CLOSE_IDLE:
 				_drop_socket()
 				_want_connected = false
@@ -364,21 +370,21 @@ func _on_hello(msg: Dictionary) -> void:
 	var proto := Protocol.hello_protocol(msg)
 	server_protocol = proto
 	_features = Protocol.hello_features(msg)
-	if proto < Protocol.MIN_VERSION or proto > Protocol.VERSION:
-		incompatible = true
-		_want_connected = false
-		var why := "This version of the game is too old for the server. Please update the game."
-		if proto < Protocol.MIN_VERSION:
-			why = "The server is older than this version of the game. Please try again later."
+	var says_hello := supports(Protocol.FEATURE_CLIENT_HELLO)
+	# A newer server that takes our hello decides itself whether we are too old.
+	if proto < Protocol.MIN_VERSION or (proto > Protocol.VERSION and not says_hello):
 		print("[Network] server protocol %d, client %d-%d" % [proto, Protocol.MIN_VERSION, Protocol.VERSION])
-		_ws.close(1000, "protocol mismatch")
-		_ws = null
-		_queue.clear()
-		last_error = why
-		push_warning("[Network] " + why)
-		connection_error.emit(why)
-		_set_state(State.DISCONNECTED)
+		_refuse(UPDATE_TEXT if proto > Protocol.VERSION
+			else "The server is older than this version of the game. Please try again later.")
 		return
+	if says_hello:
+		# By path: the tests load this script without the autoloads.
+		var steam := get_node_or_null("/root/SteamManager")
+		var on_steam: bool = steam != null and steam.is_steam_ready
+		var platform := "steam" if on_steam else OS.get_name().to_lower()
+		var mine := Protocol.hello(AppConfig.build_number(), platform)
+		_tag(mine)
+		_send_now(mine)
 	if _token.is_empty() or _token_url != url:
 		_session_ready = true
 		return
@@ -389,6 +395,20 @@ func _on_hello(msg: Dictionary) -> void:
 	rejoin_msg["request_id"] = REJOIN_REQUEST_ID
 	_remember_request(REJOIN_REQUEST_ID, Protocol.C_REJOIN)
 	_send_now(rejoin_msg)
+
+
+## This client and this server do not fit: stop, and do not reconnect.
+func _refuse(why: String) -> void:
+	incompatible = true
+	_want_connected = false
+	if _ws != null:
+		_ws.close(1000, "incompatible")
+		_ws = null
+	_queue.clear()
+	last_error = why
+	push_warning("[Network] " + why)
+	connection_error.emit(why)
+	_set_state(State.DISCONNECTED)
 
 
 ## The session just became usable: tell everyone, then send what waited for it.
@@ -427,6 +447,10 @@ func _handle_text(text: String) -> void:
 		_on_hello(msg)
 		if _ws == null:
 			return
+	elif type == Protocol.S_UPDATE_REQUIRED:
+		update_required.emit(msg)
+		_refuse(UPDATE_TEXT)
+		return
 	elif type == Protocol.S_STATE and _rejoining:
 		# "joined" is followed by the state: usable once that is applied.
 		_rejoining = false
@@ -447,7 +471,7 @@ func _handle_text(text: String) -> void:
 			if _rejoining:
 				_rejoining = false
 				_session_ready = true
-		elif _rejoining:
+		elif _rejoining and (rid == REJOIN_REQUEST_ID or rid.is_empty()):
 			# Not a verdict on our seat (rate limit, server bug): try again later.
 			_lose("Could not rejoin the room (%s)" % Protocol.error_code(msg))
 			return

@@ -106,6 +106,8 @@ func _on_left_room(reason: String) -> void:
 			pass
 		"session_expired", "timeout":
 			show_toast("You were away too long and lost your seat.")
+		Protocol.LEFT_KICKED:
+			show_toast(Protocol.ERROR_TEXT["kicked"])
 		"room_closed":
 			show_toast("The room was closed after being idle.")
 		"replaced":

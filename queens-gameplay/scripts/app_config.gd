@@ -96,6 +96,16 @@ static func normalize_url(u: String) -> String:
 	return u
 
 
+## Build number for the server's version check, from application/config/version:
+## 1.2.3 -> 10203. Grows with every release as long as the parts stay below 100.
+static func build_number() -> int:
+	var parts := str(ProjectSettings.get_setting("application/config/version", "0.0.0")).split(".")
+	var n := 0
+	for i in 3:
+		n = n * 100 + clampi(parts[i].to_int() if i < parts.size() else 0, 0, 99)
+	return n
+
+
 static func profile() -> String:
 	return cmdline_value("profile").validate_filename()
 

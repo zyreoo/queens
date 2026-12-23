@@ -6,6 +6,7 @@ extends SceneTree
 
 const Net = preload("res://scripts/network.gd")
 const Protocol = preload("res://scripts/protocol.gd")
+const AppConfig = preload("res://scripts/app_config.gd")
 const PORT := 18555
 
 var failures := 0
@@ -19,6 +20,8 @@ var received: Array = []                # every client message, in order
 var send_hello := true
 var answer := true                      # false = accept and stay silent
 var token_ok := true
+var takes_hello := false                # features: client_hello
+var hello_answer := {}                  # what the fake server says to our hello
 var lost := 0
 var ready_events: Array = []
 
@@ -38,7 +41,10 @@ func _process(_delta: float) -> bool:
 			continue
 		if send_hello and not opened.has(ws):
 			opened.append(ws)
-			_reply(ws, {"type": "hello", "protocol": Protocol.VERSION, "server": "fake"})
+			var hi := {"type": "hello", "protocol": Protocol.VERSION, "server": "fake"}
+			if takes_hello:
+				hi["features"] = ["client_hello"]
+			_reply(ws, hi)
 		while ws.get_available_packet_count() > 0:
 			var msg: Dictionary = JSON.parse_string(ws.get_packet().get_string_from_utf8())
 			received.append(msg)
@@ -50,6 +56,10 @@ func _process(_delta: float) -> bool:
 func _answer(ws: WebSocketPeer, msg: Dictionary) -> void:
 	var rid: String = msg.get("request_id", "")
 	match msg.type:
+		"hello":
+			var a := hello_answer.duplicate()
+			a["request_id"] = rid
+			_reply(ws, a)
 		"ping":
 			_reply(ws, {"type": "pong", "request_id": rid})
 		"list_rooms":
@@ -176,6 +186,29 @@ func _run() -> void:
 	check(await wait_until(down), "server close is noticed")
 	check(await wait_until(up, 4.0), "connects again")
 	check(not net.has_session() and ready_events.back() == false, "an expired seat is forgotten")
+
+	# A server that takes our hello gets it first, before the rejoin; whatever it
+	# answers to it (short of update_required) does not cost us the seat.
+	token_ok = true
+	net.send(Protocol.create_room("A", "again", true, 2))
+	check(await wait_until(func() -> bool: return net.has_session()), "seated again")
+	takes_hello = true
+	hello_answer = {"type": "error", "code": "bad_message"}
+	received.clear()
+	net._lose("test")
+	check(await wait_until(up, 4.0), "connects with a hello")
+	check(types().slice(0, 2) == ["hello", "rejoin"], "hello, then rejoin: %s" % [types()])
+	check(received[0].protocol == Protocol.VERSION and int(received[0].build) == AppConfig.build_number() and received[0].platform is String,
+		"hello has protocol, build, platform: %s" % [received[0]])
+	check(net.has_session() and ready_events.back() == true, "a refused hello does not cost the seat")
+	check(net.supports(Protocol.FEATURE_BOTS) and not net.supports(Protocol.FEATURE_KICK), "features: by version or by list")
+
+	hello_answer = {"type": "update_required", "min_build": 999, "min_protocol": 3}
+	net._lose("test")
+	check(await wait_until(func() -> bool: return net.incompatible, 4.0), "update_required stops the client")
+	sockets = peers.size()
+	await create_timer(1.2).timeout
+	check(peers.size() == sockets and net.last_error.contains("update"), "no reconnect, and it says to update")
 
 	net.disconnect_from_server()
 	print("[net] %d checks, %d failed" % [checks, failures])
