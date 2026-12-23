@@ -10,7 +10,13 @@ extends Node
 ## - stores the token from "joined" in user://session.cfg (or
 ##   user://session_<profile>.cfg, see app_config.gd) together with the server
 ##   URL, and forgets it on "left" / invalid_session_token;
-## - queues messages sent before the handshake and flushes them after it;
+## - is "connected" for the rest of the game only once that rejoin has been
+##   answered (is_connected_to_server(), signal session_ready);
+## - keeps only menu requests (OFFLINE_OK) sent while offline and flushes them
+##   once the session is ready. Game intents are never queued or replayed: the
+##   table may have moved on by then. send() returns "" for those;
+## - pings the server when the line is quiet and reconnects with a new
+##   WebSocketPeer when nothing arrives for rx_timeout_msec;
 ## - tags every request with a request_id so errors can be traced back;
 ## - emits message_received(type, msg) for every message plus one signal per
 ##   message type (see Protocol.SIGNAL_FOR_TYPE);
@@ -25,6 +31,11 @@ enum State { DISCONNECTED, CONNECTING, CONNECTED, RECONNECTING }
 signal state_changed(state: int)
 signal connection_error(message: String)
 signal message_received(type: String, msg: Dictionary)
+## The connection is usable: hello received and, if we had a seat, the rejoin
+## answered. in_room: we are back in our seat (its state has been applied).
+signal session_ready(in_room: bool)
+## The connection stopped being usable (dropped, timed out, closed).
+signal session_lost
 
 # One signal per server message type (Protocol.SIGNAL_FOR_TYPE).
 # The argument is the whole message. server_error messages also carry
@@ -39,8 +50,20 @@ signal server_error(msg: Dictionary)
 signal pong(msg: Dictionary)
 
 const BACKOFF_SECONDS := [0.5, 1.0, 2.0, 4.0, 8.0, 15.0]
-const CONNECT_TIMEOUT_MSEC := 8000
-const MAX_QUEUE := 64
+## Requests that still make sense after a reconnect (one of each is kept).
+const OFFLINE_OK := [Protocol.C_LIST_ROOMS, Protocol.C_CREATE_ROOM, Protocol.C_JOIN_ROOM]
+const REJOIN_REQUEST_ID := "rejoin"
+
+# Timings in msec; variables so tests can shorten them.
+var connect_timeout_msec := 8000
+## From the open socket to the server's hello, and from rejoin to its answer.
+var handshake_timeout_msec := 8000
+## Ping when nothing arrived for this long.
+var ping_after_msec := 10000
+## The link is dead when nothing arrived for this long, pong included.
+var rx_timeout_msec := 25000
+## ...but a ping always gets at least this long (the app may have been asleep).
+var ping_grace_msec := 5000
 
 var url := ""
 var connection_state: int = State.DISCONNECTED
@@ -59,7 +82,12 @@ var _want_connected := false
 var _connect_started_msec := 0
 var _retry_at_msec := 0
 var _queue: Array[Dictionary] = []
-var _handshake_done := false
+var _session_ready := false
+var _rejoining := false
+var _phase_started_msec := 0      # open / rejoin sent: start of the handshake phase
+var _last_rx_msec := 0
+var _ping_sent_msec := 0          # 0 = no ping waiting for an answer
+var _paused := false
 var _token := ""
 var _token_url := ""
 var _player_id := ""
@@ -81,9 +109,8 @@ func connect_to_server() -> void:
 	if incompatible:
 		return
 	_want_connected = true
-	if _ws != null:
+	if _ws != null or _paused:
 		return
-	_retry_at_msec = 0
 	_open()
 
 
@@ -93,6 +120,7 @@ func disconnect_from_server() -> void:
 	_retry_at_msec = 0
 	if _ws != null:
 		_ws.close(1000, "client quit")
+		_ws.poll()
 		_ws = null
 	_set_state(State.DISCONNECTED)
 
@@ -112,23 +140,42 @@ func set_server_url(new_url: String) -> void:
 	connect_to_server()
 
 
-## Skip the backoff wait and try again now.
+## Reconnect now with a fresh WebSocketPeer, skipping any backoff wait. When the
+## connection looks fine it is only checked: a ping that must be answered within
+## ping_grace_msec, or the link is dropped and reopened. Safe to call any time.
 func retry_now() -> void:
 	if incompatible:
 		return
 	_want_connected = true
-	if _ws != null and connection_state == State.CONNECTED:
+	if _paused:
 		return
-	if _ws != null:
-		_ws.close()
-		_ws = null
-	_retry_at_msec = 0
+	if is_connected_to_server():
+		_last_rx_msec = Time.get_ticks_msec() - rx_timeout_msec
+		_send_ping()
+		return
+	_drop_socket()
 	_open()
 
 
-## Connected and past the handshake: messages go out right away.
+## App in the background (true) or back in front (false). While paused no
+## reconnect is attempted and no timeout fires; the session is kept. Coming back
+## checks the connection, or reopens it at once. Safe to call repeatedly.
+func set_paused(paused: bool) -> void:
+	if paused == _paused:
+		return
+	_paused = paused
+	if not paused and _want_connected:
+		retry_now()
+
+
+func is_paused() -> bool:
+	return _paused
+
+
+## Usable: hello received and our seat (if any) taken back. Game intents are
+## accepted only now.
 func is_connected_to_server() -> bool:
-	return connection_state == State.CONNECTED and _handshake_done
+	return connection_state == State.CONNECTED and _session_ready
 
 
 ## Seconds until the next reconnect attempt (0 when not waiting).
@@ -146,25 +193,38 @@ func has_session() -> bool:
 	return not _token.is_empty()
 
 
-## Send a message built with Protocol.*. Queued until connected and past the
-## handshake. Returns the request_id it was tagged with.
+## Send a message built with Protocol.*. Returns the request_id it was tagged
+## with, or "" when it was refused: we are offline and it is not one of
+## OFFLINE_OK (those wait for the session to be ready).
 func send(msg: Dictionary) -> String:
-	var rid := "c%d" % _next_request
-	_next_request += 1
-	msg["request_id"] = rid
-	_request_types[rid] = Protocol.msg_type(msg)
-	if _request_types.size() > 64:
-		_request_types.erase(_request_types.keys()[0])
-	if is_connected_to_server() and _ws != null:
-		_send_now(msg)
-		return rid
-	if _queue.size() >= MAX_QUEUE:
-		_queue.pop_front()
-		push_warning("[Network] send queue full, dropping oldest message")
+	var type := Protocol.msg_type(msg)
+	var ready := is_connected_to_server() and _ws != null
+	if not ready and not OFFLINE_OK.has(type):
+		push_warning("[Network] offline: '%s' not sent" % type)
+		return ""
+	var rid := _tag(msg)
+	if ready:
+		return rid if _send_now(msg) else ""
+	# The newest request of a type replaces the older one.
+	_queue = _queue.filter(func(m: Dictionary) -> bool: return Protocol.msg_type(m) != type)
 	_queue.append(msg)
 	if not _want_connected:
 		connect_to_server()
 	return rid
+
+
+func _tag(msg: Dictionary) -> String:
+	var rid := "c%d" % _next_request
+	_next_request += 1
+	msg["request_id"] = rid
+	_remember_request(rid, Protocol.msg_type(msg))
+	return rid
+
+
+func _remember_request(rid: String, type: String) -> void:
+	_request_types[rid] = type
+	if _request_types.size() > 64:
+		_request_types.erase(_request_types.keys()[0])
 
 
 func set_player_name(n: String) -> void:
@@ -179,23 +239,23 @@ func clear_session() -> void:
 
 
 func _process(_delta: float) -> void:
+	var now := Time.get_ticks_msec()
 	if _ws == null:
-		if _want_connected and _retry_at_msec > 0 and Time.get_ticks_msec() >= _retry_at_msec:
-			_retry_at_msec = 0
+		if _want_connected and not _paused and _retry_at_msec > 0 and now >= _retry_at_msec:
 			_open()
 		return
 
 	_ws.poll()
 	match _ws.get_ready_state():
 		WebSocketPeer.STATE_CONNECTING:
-			if Time.get_ticks_msec() - _connect_started_msec > CONNECT_TIMEOUT_MSEC:
-				_ws.close()
-				_ws = null
-				_fail("Timed out connecting to %s" % url)
+			if not _paused and now - _connect_started_msec > connect_timeout_msec:
+				_lose("Timed out connecting to %s" % url)
 		WebSocketPeer.STATE_OPEN:
 			if connection_state != State.CONNECTED:
 				_on_open()
 			_drain()
+			if _ws != null and not _paused:
+				_check_link(Time.get_ticks_msec())
 		WebSocketPeer.STATE_CLOSING:
 			_drain()
 		WebSocketPeer.STATE_CLOSED:
@@ -204,22 +264,40 @@ func _process(_delta: float) -> void:
 				return
 			var code := _ws.get_close_code()
 			var reason := _ws.get_close_reason()
-			var was_connected := connection_state == State.CONNECTED
-			_ws = null
-			var why := ""
-			if was_connected:
+			var why := "Could not connect to %s" % url
+			if connection_state == State.CONNECTED:
 				why = "Connection to the server was lost"
-			else:
-				why = "Could not connect to %s" % url
 			if code != -1:
 				why += " (code %d%s)" % [code, (": " + reason) if not reason.is_empty() else ""]
-			_fail(why)
+			_lose(why)
+
+
+## Timeouts of an open socket: the handshake first, then the heartbeat.
+func _check_link(now: int) -> void:
+	if not _session_ready:
+		if now - _phase_started_msec > handshake_timeout_msec:
+			_lose("The server accepted the connection but did not answer")
+		return
+	if _ping_sent_msec == 0:
+		if now - _last_rx_msec >= ping_after_msec:
+			_send_ping()
+	elif now - _last_rx_msec >= rx_timeout_msec and now - _ping_sent_msec >= ping_grace_msec:
+		_lose("The server stopped responding")
+
+
+func _send_ping() -> void:
+	var msg := Protocol.ping()
+	_tag(msg)
+	_ping_sent_msec = Time.get_ticks_msec()
+	_send_now(msg)
 
 
 func _open() -> void:
+	_retry_at_msec = 0
 	if url.is_empty():
 		_fail("No server URL configured")
 		return
+	# Always a new peer: a used WebSocketPeer does not reconnect reliably.
 	_ws = WebSocketPeer.new()
 	_ws.inbound_buffer_size = 1 << 20
 	var err := _ws.connect_to_url(url)
@@ -232,11 +310,26 @@ func _open() -> void:
 
 
 func _on_open() -> void:
-	attempt = 0
-	last_error = ""
-	_handshake_done = false
+	_rejoining = false
+	_session_ready = false
+	_ping_sent_msec = 0
+	_last_rx_msec = Time.get_ticks_msec()
+	_phase_started_msec = _last_rx_msec
 	_set_state(State.CONNECTED)
 	# Nothing is sent until the server's hello arrives (see _on_hello).
+
+
+## Forget the socket without reading it again: whatever a dead link still
+## delivers (e.g. an old "left: replaced") must not touch the new session.
+func _drop_socket() -> void:
+	if _ws != null:
+		_ws.close(-1)
+		_ws = null
+
+
+func _lose(why: String) -> void:
+	_drop_socket()
+	_fail(why)
 
 
 func _on_hello(msg: Dictionary) -> void:
@@ -254,22 +347,36 @@ func _on_hello(msg: Dictionary) -> void:
 		connection_error.emit(why)
 		_set_state(State.DISCONNECTED)
 		return
-	_handshake_done = true
-	# Rejoin our seat first; the server handles messages in order.
-	if not _token.is_empty() and _token_url == url:
-		var rejoin_msg := Protocol.rejoin(_token)
-		rejoin_msg["request_id"] = "rejoin"
-		_request_types["rejoin"] = Protocol.C_REJOIN
-		_send_now(rejoin_msg)
+	if _token.is_empty() or _token_url != url:
+		_session_ready = true
+		return
+	# Take our seat back before anything else is sent.
+	_rejoining = true
+	_phase_started_msec = Time.get_ticks_msec()
+	var rejoin_msg := Protocol.rejoin(_token)
+	rejoin_msg["request_id"] = REJOIN_REQUEST_ID
+	_remember_request(REJOIN_REQUEST_ID, Protocol.C_REJOIN)
+	_send_now(rejoin_msg)
+
+
+## The session just became usable: tell everyone, then send what waited for it.
+func _on_session_ready(in_room: bool) -> void:
+	attempt = 0
+	last_error = ""
 	var pending := _queue.duplicate()
 	_queue.clear()
+	session_ready.emit(in_room)
 	for m in pending:
-		_send_now(m)
+		# Back in our seat, a queued create/join would only be refused.
+		if _ws != null and not (in_room and Protocol.msg_type(m) != Protocol.C_LIST_ROOMS):
+			_send_now(m)
 
 
 func _drain() -> void:
 	while _ws != null and _ws.get_available_packet_count() > 0:
 		var pkt := _ws.get_packet()
+		_last_rx_msec = Time.get_ticks_msec()
+		_ping_sent_msec = 0
 		_handle_text(pkt.get_string_from_utf8())
 
 
@@ -282,10 +389,17 @@ func _handle_text(text: String) -> void:
 		return
 	var msg: Dictionary = parsed
 	var type := Protocol.msg_type(msg)
+	var was_ready := _session_ready
+	var back_in_room := false
 	if type == Protocol.S_HELLO:
 		_on_hello(msg)
 		if _ws == null:
 			return
+	elif type == Protocol.S_STATE and _rejoining:
+		# "joined" is followed by the state: usable once that is applied.
+		_rejoining = false
+		_session_ready = true
+		back_in_room = true
 	elif type == Protocol.S_JOINED:
 		_player_id = Protocol.joined_player_id(msg)
 		_token = Protocol.joined_token(msg)
@@ -298,22 +412,32 @@ func _handle_text(text: String) -> void:
 		msg["request_type"] = str(_request_types.get(rid, ""))
 		if Protocol.error_code(msg) == Protocol.ERR_INVALID_SESSION_TOKEN:
 			clear_session()
+			if _rejoining:
+				_rejoining = false
+				_session_ready = true
+		elif _rejoining:
+			# Not a verdict on our seat (rate limit, server bug): try again later.
+			_lose("Could not rejoin the room (%s)" % Protocol.error_code(msg))
+			return
 	message_received.emit(type, msg)
 	var sig: String = Protocol.SIGNAL_FOR_TYPE.get(type, "")
 	if sig.is_empty():
 		push_warning("[Network] unknown message type '%s'" % type)
-		return
-	emit_signal(sig, msg)
+	else:
+		emit_signal(sig, msg)
+	if _session_ready and not was_ready:
+		_on_session_ready(back_in_room)
 
 
-func _send_now(msg: Dictionary) -> void:
+## False when the socket refused the message; the caller must not count on it.
+func _send_now(msg: Dictionary) -> bool:
 	var err := _ws.send_text(JSON.stringify(msg))
-	if err != OK:
-		var why := "Could not send '%s' to the server (%s)" % [Protocol.msg_type(msg), error_string(err)]
-		push_warning("[Network] " + why)
-		connection_error.emit(why)
-		# Keep it for the next connection rather than losing the player's action.
-		_queue.append(msg)
+	if err == OK:
+		return true
+	var why := "Could not send '%s' to the server (%s)" % [Protocol.msg_type(msg), error_string(err)]
+	push_warning("[Network] " + why)
+	connection_error.emit(why)
+	return false
 
 
 func _fail(message: String) -> void:
@@ -331,12 +455,15 @@ func _fail(message: String) -> void:
 
 
 func _set_state(s: int) -> void:
+	var was_ready := _session_ready
 	if s != State.CONNECTED:
-		_handshake_done = false
-	if s == connection_state:
-		return
-	connection_state = s
-	state_changed.emit(s)
+		_session_ready = false
+		_rejoining = false
+	if s != connection_state:
+		connection_state = s
+		state_changed.emit(s)
+	if was_ready and not _session_ready:
+		session_lost.emit()
 
 
 func _load_session() -> void:
