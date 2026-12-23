@@ -1,0 +1,103 @@
+# Headless checks of the Godot client. See queens-gameplay/tests/README.md.
+name: client
+
+on:
+  pull_request:
+    paths: ["queens-gameplay/**", ".github/workflows/client.yml"]
+  push:
+    branches: [main]
+    paths: ["queens-gameplay/**", ".github/workflows/client.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: client-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: 4.8-stable
+  GODOT_SHA512: 3b56f9fe8f0ea24c9af9ed820d6f7897664aef4aa0fba5fa8cfc2ed6022782bba1a7a1ca69b940e680b0e942b3e154c651db1609c9eb9c96f31f2fad8352193b
+  LOG_DIR: ${{ github.workspace }}/test-logs
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [offline, online]
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The server repository is private: its read-only deploy key is a secret,
+      # which pull requests from forks do not get.
+      - name: Is the server available?
+        id: server
+        if: matrix.part == 'online'
+        env:
+          KEY: ${{ secrets.SERVER_DEPLOY_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=Games not tested::The secret SERVER_DEPLOY_KEY is not set, so nothing was played against the server. See queens-gameplay/tests/README.md."
+          fi
+
+      - name: Get Godot
+        if: matrix.part == 'offline' || steps.server.outputs.ok == 'true'
+        run: |
+          file="Godot_v${GODOT_VERSION}_linux.x86_64"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/godot.zip" \
+            "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/${file}.zip"
+          echo "${GODOT_SHA512}  $RUNNER_TEMP/godot.zip" | sha512sum -c -
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          echo "GODOT=$RUNNER_TEMP/godot/$file" >> "$GITHUB_ENV"
+
+      - name: Load, logic and network tests
+        if: matrix.part == 'offline'
+        run: queens-gameplay/tests/run_all.sh offline
+
+      - name: Get the server
+        if: steps.server.outputs.ok == 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: zyreoo/queens-server-go
+          ssh-key: ${{ secrets.SERVER_DEPLOY_KEY }}
+          path: server
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        if: steps.server.outputs.ok == 'true'
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+
+      - name: Build the server
+        if: steps.server.outputs.ok == 'true'
+        working-directory: server
+        run: go build -o "$RUNNER_TEMP/queens-server" ./cmd/server
+
+      - name: Screens and whole games
+        if: steps.server.outputs.ok == 'true'
+        env:
+          SERVER_BIN: ${{ runner.temp }}/queens-server
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q websockets==15.0.1
+          PATH="$RUNNER_TEMP/venv/bin:$PATH" queens-gameplay/tests/run_all.sh online
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: logs-${{ matrix.part }}
+          # This repository is public, the server is not: leave its log out.
+          path: |
+            test-logs/*.log
+            !test-logs/server.log
+          if-no-files-found: ignore

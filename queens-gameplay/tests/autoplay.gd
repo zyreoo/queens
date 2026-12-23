@@ -18,7 +18,7 @@ extends SceneTree
 
 const Protocol = preload("res://scripts/protocol.gd")
 const AppConfig = preload("res://scripts/app_config.gd")
-const TIMEOUT_MSEC := 180000
+const TIMEOUT_MSEC := 85000
 
 var role := ""
 var room_name := "Autoplay"
@@ -133,9 +133,9 @@ func _lobby(screen: Node, gs: Node) -> void:
 
 
 func _game(screen: Node, gs: Node) -> void:
-	if gs.version == acted_version or not screen.get("_pending").is_empty():
+	if gs.version == acted_version or not screen.get("_pending_rid").is_empty():
 		return
-	if Time.get_ticks_msec() < next_action_at:
+	if Time.get_ticks_msec() < next_action_at or screen.get("_drawn_flying"):
 		return
 	next_action_at = Time.get_ticks_msec() + ACTION_GAP_MSEC
 	var game: Dictionary = gs.game
@@ -154,8 +154,8 @@ func _game(screen: Node, gs: Node) -> void:
 		acted_version = gs.version
 		var cards: Array = hand_view.cards()
 		_log("select 2 cards")
-		screen.call("_on_card_clicked", cards[0])
-		screen.call("_on_card_clicked", cards[1])
+		screen.call("_on_hand_card_clicked", cards[0])
+		screen.call("_on_hand_card_clicked", cards[1])
 	elif phase == Protocol.PHASE_PLAYING and gs.is_my_turn():
 		acted_version = gs.version
 		var step := Protocol.step(game)
@@ -169,7 +169,7 @@ func _game(screen: Node, gs: Node) -> void:
 				_count("queens")
 			else:
 				_log("draw")
-				screen.call("_on_deck_clicked")
+				screen.call("_on_deck_pressed")
 		elif step == Protocol.STEP_DECIDE:
 			var drawn = screen.get("_drawn_card")
 			if drawn == null or not drawn.face_up:
@@ -182,30 +182,30 @@ func _game(screen: Node, gs: Node) -> void:
 			if drawn.rank >= 11 or plays % 2 == 0:
 				_log("discard %s" % name)
 				_count("discard")
-				var center: Control = screen.get("_center_slot")
-				screen.call("_on_drawn_dropped", drawn, center.get_global_rect().get_center())
+				var pile: Rect2 = screen.get("_pile").get_drop_rect()
+				screen.call("_on_drawn_dropped", drawn, pile.get_center())
 			else:
 				var target = hand_cards[plays % hand_cards.size()]
 				_count("swap")
 				if plays % 4 == 1:
 					_log("swap %s into the hand (click, click)" % name)
-					screen.call("_on_card_clicked", target)
-					screen.call("_on_card_clicked", target)
+					screen.call("_on_hand_card_clicked", target)
+					screen.call("_on_hand_card_clicked", target)
 				else:
 					_log("swap %s into the hand (drag)" % name)
 					screen.call("_on_drawn_dropped", drawn, target.get_global_rect().get_center())
 		elif step == Protocol.STEP_KING_PEEK:
 			_log("king peek")
 			_count("king")
-			screen.call("_on_card_clicked", hand_cards[0])
+			screen.call("_on_hand_card_clicked", hand_cards[0])
 		elif step == Protocol.STEP_JACK_SWAP:
 			var opp: String = gs.opponents()[0]
 			var seat = screen.get("_seats")[opp]
 			var targets: Array = seat.hand_view.cards()
 			_log("jack swap with %s" % gs.player_name(opp))
 			_count("jack")
-			screen.call("_on_card_clicked", hand_cards[0])
-			screen.call("_on_opponent_card_picked", opp, targets[targets.size() - 1])
+			screen.call("_on_hand_card_clicked", hand_cards[0])
+			screen.call("_on_seat_card_clicked", seat, targets[targets.size() - 1])
 
 
 func _count(kind: String) -> void:
@@ -219,9 +219,9 @@ func _result(screen: Node, gs: Node) -> void:
 		var scores: Array = []
 		for pr in Protocol.result_players(res):
 			scores.append("%s=%d" % [gs.player_name(Protocol.result_player_id(pr)), Protocol.result_score(pr)])
-		_log("RESULT %s winners=%s scores=%s title='%s'" % [Protocol.result_reason(res),
+		_log("RESULT %s winners=%s scores=%s" % [Protocol.result_reason(res),
 			Protocol.result_winners(res).map(func(id: String) -> String: return gs.player_name(id)),
-			", ".join(scores), screen.get("_title").text])
+			", ".join(scores)])
 	if not played_again:
 		played_again = true
 		_log("play again")
