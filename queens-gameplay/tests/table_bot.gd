@@ -221,6 +221,10 @@ func _game(screen: Node, gs: Node) -> void:
 		return
 	if Time.get_ticks_msec() < act_at_msec:
 		return
+	# The drawn card turns over when it lands. A busy machine can be slower than
+	# act_delay, so wait for it, but not forever: a stuck card must fail below.
+	if screen.get("_drawn_flying") == true and Time.get_ticks_msec() < act_at_msec + 3000:
+		return
 	act_pending = false
 	acted_version = gs.version
 	var step := Protocol.step(game)
