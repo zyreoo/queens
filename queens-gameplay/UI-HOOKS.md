@@ -73,6 +73,40 @@ a Jack swap), so you can find "the same card" before and after a move by id.
 and `connection_error(text)` drive the connection overlay.
 `Network.incompatible` is true when the server speaks another protocol version.
 
+| Signal | When |
+|---|---|
+| `session_ready(in_room)` | The connection is usable: hello received and, if we had a seat, the rejoin answered. `in_room` = back in our seat, fresh state applied. |
+| `session_lost` | It stopped being usable. Game input is refused until the next `session_ready`. |
+
+`state_changed(CONNECTED)` only means the socket is open. Ask
+`Network.is_connected_to_server()`, which is true between `session_ready` and
+`session_lost`.
+
+#### For the app lifecycle (mobile, `app_lifecycle.gd`)
+
+| Call | Effect |
+|---|---|
+| `Network.set_paused(true)` | App in the background. No reconnect attempts, no timeouts; the session token is kept. The socket is left alone: the OS may or may not kill it. |
+| `Network.set_paused(false)` | App in front again. If the link looks alive, it must answer a ping within 5 s or it is replaced. If it is down, it reconnects at once with a new `WebSocketPeer`. |
+| `Network.retry_now()` | The same check/reconnect on demand (Retry button, network change). Does nothing while paused. |
+
+All are safe to call repeatedly and in any state. `set_paused` acts only when the
+value changes, so forwarding both the focus and the pause notifications is fine.
+The server keeps a seat for `reconnect_grace_seconds` (120 s by default); after
+that the rejoin fails and `GameState.left_room("session_expired")` fires.
+
+#### Heartbeat
+
+After 10 s without any message the client sends a `ping`. After 25 s without any
+message it drops the socket and reconnects. The server must also say hello, and
+answer a rejoin, within 8 s each. The backoff resets only on `session_ready`.
+
+#### Sending
+
+`Network.send(msg)` returns the `request_id`, or `""` when it was refused.
+Offline, only `list_rooms`, `create_room` and `join_room` are kept (the newest of
+each) and sent after `session_ready`. Game intents are refused and never replayed.
+
 ## Game screen (`scripts/screens/game_screen.gd`)
 
 ### Signals

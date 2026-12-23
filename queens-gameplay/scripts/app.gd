@@ -55,6 +55,9 @@ func _ready() -> void:
 	GameState.left_room.connect(_on_left_room)
 	GameState.server_error.connect(func(_code: String, text: String, _request_type: String) -> void: show_toast(text))
 	Network.connection_error.connect(_on_connection_error)
+	Network.session_lost.connect(_update_input_block)
+	Network.session_ready.connect(func(_in_room: bool) -> void: _update_input_block())
+	GameState.room_changed.connect(_update_input_block)
 
 	_route()
 	Network.connect_to_server()
@@ -87,6 +90,14 @@ func _played_in_last_game() -> bool:
 		if pr is Dictionary and Protocol.result_player_id(pr) == GameState.player_id:
 			return true
 	return false
+
+
+## The overlay stops the mouse; this stops keyboard and gamepad focus from
+## reaching the screen under it while we are in a room but offline.
+func _update_input_block() -> void:
+	var blocked: bool = GameState.in_room() and not Network.is_connected_to_server()
+	_screen_host.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED if blocked \
+		else Control.FOCUS_BEHAVIOR_INHERITED
 
 
 func _on_left_room(reason: String) -> void:

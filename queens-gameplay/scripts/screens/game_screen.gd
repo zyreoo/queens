@@ -167,6 +167,7 @@ func _ready() -> void:
 
 	Network.message_received.connect(_on_message)
 	Network.joined.connect(_on_rejoined)
+	Network.session_lost.connect(_on_session_lost)
 	GameState.game_changed.connect(_on_game_changed)
 	GameState.room_changed.connect(_render)
 	GameState.peeked.connect(_on_peeked)
@@ -298,9 +299,26 @@ func _snapshot(game: Dictionary) -> Dictionary:
 ## After a rejoin the next snapshot is a fresh start: no diff animation, no pending.
 func _on_rejoined(_msg: Dictionary) -> void:
 	_prev = {}
+	_reset_input()
+
+
+## Forget everything half-done: picks, the armed QUEENS, a drag, the request in
+## flight. After a drop nobody knows whether it arrived; the next state tells.
+func _reset_input() -> void:
 	_clear_pending()
+	_selection.clear()
+	_selection_sent = false
 	_jack_pick = ""
+	_swap_pick = ""
 	_queens_armed = false
+	_arm_timer.stop()
+	if _drawn_card != null and is_instance_valid(_drawn_card):
+		_drawn_card.cancel_drag()
+
+
+func _on_session_lost() -> void:
+	_reset_input()
+	_render()
 
 
 func _on_message(type: String, msg: Dictionary) -> void:
@@ -848,9 +866,15 @@ func _render() -> void:
 		_bg.clear_mood()
 
 
+## Game input is accepted: connected, back in our seat, nothing in flight. Every
+## intent goes through this, so keys and pads cannot act under the overlay.
+func _can_act() -> bool:
+	return Network.is_connected_to_server() and _pending_rid.is_empty()
+
+
 func _can_draw() -> bool:
-	return GameState.is_my_turn() and Protocol.step(GameState.game) == Protocol.STEP_DRAW \
-		and _pending_rid.is_empty() and Protocol.phase(GameState.game) == Protocol.PHASE_PLAYING
+	return _can_act() and GameState.is_my_turn() and Protocol.step(GameState.game) == Protocol.STEP_DRAW \
+		and Protocol.phase(GameState.game) == Protocol.PHASE_PLAYING
 
 
 func _layout_seats(_game: Dictionary, turn: String, phase: String, step: String, my_turn: bool) -> void:
@@ -1066,7 +1090,12 @@ func _set_chip(chip: PanelContainer, text: String) -> void:
 
 # --- input -> intents ------------------------------------------------------------------
 func _send(msg: Dictionary, card_id: String = "") -> void:
-	_pending_rid = Network.send(msg)
+	var rid := Network.send(msg)
+	if rid.is_empty():
+		_reset_input()  # not sent: the connection just dropped
+		_render()
+		return
+	_pending_rid = rid
 	_pending_card = card_id
 	_pending_step = Protocol.step(GameState.game)
 	_pending_turn = Protocol.turn_player(GameState.game)
@@ -1075,7 +1104,7 @@ func _send(msg: Dictionary, card_id: String = "") -> void:
 
 
 func _on_discard_pressed() -> void:
-	if not (GameState.is_my_turn() and Protocol.step(GameState.game) == Protocol.STEP_DECIDE and _pending_rid.is_empty()):
+	if not (GameState.is_my_turn() and Protocol.step(GameState.game) == Protocol.STEP_DECIDE and _can_act()):
 		return
 	AudioManager.play("card_drop")
 	Effects.juice_up(_discard_btn, 0.3, 0.05)
@@ -1113,7 +1142,7 @@ func _on_hand_card_clicked(card: Control) -> void:
 	var game: Dictionary = GameState.game
 	var id: String = card.card_id
 	if Protocol.phase(game) == Protocol.PHASE_SELECTING:
-		if _selection_sent or _selection.has(id):
+		if _selection_sent or _selection.has(id) or not _can_act():
 			return
 		_selection.append(id)
 		AudioManager.play("card_pick")
@@ -1123,7 +1152,7 @@ func _on_hand_card_clicked(card: Control) -> void:
 		else:
 			_render()
 		return
-	if not GameState.is_my_turn() or not _pending_rid.is_empty():
+	if not GameState.is_my_turn() or not _can_act():
 		return
 	match Protocol.step(game):
 		Protocol.STEP_DECIDE:
@@ -1147,7 +1176,7 @@ func _on_hand_card_clicked(card: Control) -> void:
 
 func _on_seat_card_clicked(seat: PanelContainer, card: Control) -> void:
 	Effects.juice_up(card, 0.3, 0.08, 0.35)
-	if _jack_pick.is_empty() or not _pending_rid.is_empty():
+	if _jack_pick.is_empty() or not _can_act():
 		return
 	if not (GameState.is_my_turn() and Protocol.step(GameState.game) == Protocol.STEP_JACK_SWAP):
 		return
@@ -1180,7 +1209,7 @@ func _on_drawn_dropped(card: Control, global_pos: Vector2) -> void:
 	if not _hover_kind.is_empty():
 		_hover_kind = ""
 		drop_target_changed.emit("", "")
-	var deciding: bool = GameState.is_my_turn() and Protocol.step(GameState.game) == Protocol.STEP_DECIDE and _pending_rid.is_empty()
+	var deciding: bool = GameState.is_my_turn() and Protocol.step(GameState.game) == Protocol.STEP_DECIDE and _can_act()
 	if not deciding:
 		_render()
 		return

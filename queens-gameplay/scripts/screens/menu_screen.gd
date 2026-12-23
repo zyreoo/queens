@@ -97,9 +97,13 @@ func _ready() -> void:
 	Network.state_changed.connect(func(_s: int) -> void: _refresh_status())
 	Network.connection_error.connect(func(_m: String) -> void: _refresh_status())
 	GameState.room_list_changed.connect(_fill_rooms)
-	Network.hello.connect(func(_m: Dictionary) -> void:
-		_request_rooms()
-		_join_pending())
+	Network.session_ready.connect(func(in_room: bool) -> void:
+		_refresh_status()
+		if not in_room:
+			_request_rooms()
+			_join_pending())
+	# A request that was on its way when the line dropped gets no answer.
+	Network.session_lost.connect(func() -> void: _set_busy(false))
 	# Steam friend invites: "Join game" while running, or a cold launch via invite.
 	SteamManager.room_join_requested.connect(_on_invite_code)
 	_on_invite_code(SteamManager.take_pending_room_code())
