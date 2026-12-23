@@ -54,6 +54,7 @@ const PEEK_REFRESH_SECONDS := 4.1
 const QUEENS_CONFIRM_SECONDS := 2.0
 ## No answer to a move for this long: unlock the table.
 const PENDING_TIMEOUT_MSEC := 5000
+const InputDevice = preload("res://scripts/input_device.gd")
 ## The server takes one emote every 2 s.
 const EMOTE_COOLDOWN_MSEC := 2100
 const EMOTE_BUTTONS := ["hi", "nice", "good_game", "oops", "hurry", "thinking"]
@@ -125,7 +126,8 @@ var _snap_armed := false
 var _snap_shown := false
 var _snap_btn: Button
 var _emote_btn: Button
-var _emote_popup: PopupPanel
+var _emote_popup: PanelContainer
+var _decision := ""                    # what I am asked to do; the cursor moves when it changes
 var _emote_ready_msec := 0
 var _leave_timer: Timer                 # runs while "Leave" waits for the second press
 var _peek_timer: Timer
@@ -171,6 +173,7 @@ func _ready() -> void:
 	_leave_timer.timeout.connect(_render)
 	add_child(_leave_timer)
 	_build_snap_and_emotes()
+	add_to_group(InputDevice.GROUP)
 	_peek_timer = Timer.new()
 	_peek_timer.one_shot = true
 	_peek_timer.timeout.connect(func() -> void:
@@ -299,14 +302,80 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE:
-		if _can_draw():
-			_on_deck_pressed()
-			accept_event()
-	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_S:
-		if GameState.snap_open():
-			_on_snap_pressed()
-			accept_event()
+	if focus_mode_blocked():
+		return
+	var used := true
+	if event.is_action_pressed("draw") and _can_draw():
+		_on_deck_pressed()
+	elif event.is_action_pressed("discard") and _discard_btn.visible:
+		_on_discard_pressed()
+	elif event.is_action_pressed("snap") and GameState.snap_open():
+		_on_snap_pressed()
+	elif event.is_action_pressed("queens") and _can_draw():
+		_on_queens_pressed()
+	elif event.is_action_pressed("emote") and _emote_btn.visible:
+		_open_emotes()
+	elif event.is_action_pressed("ui_cancel"):
+		used = _step_back()
+	else:
+		used = false
+	if used:
+		accept_event()
+
+
+## B or Esc: undo the half-made choice. False when there is none.
+func _step_back() -> bool:
+	if _emote_popup.visible:
+		_close_emotes()
+	elif _snap_armed or not _jack_pick.is_empty() or not _swap_pick.is_empty() or _queens_armed or not _leave_timer.is_stopped():
+		_snap_armed = false
+		_jack_pick = ""
+		_swap_pick = ""
+		_queens_armed = false
+		_arm_timer.stop()
+		_leave_timer.stop()
+		_render()
+		_guide_focus(true)
+	else:
+		return false
+	return true
+
+
+func refresh_prompts() -> void:
+	_render()
+	_guide_focus(false)
+
+
+## What to do now, for keys and pads: the first thing a click would work on.
+func default_focus() -> Control:
+	if _can_draw() and not _snap_armed:
+		return _deck
+	for card in _hand.cards():
+		if card.clickable:
+			return card
+	for id in GameState.opponents():
+		var seat = _seats.get(id)
+		if seat != null:
+			for card in seat.hand_view.cards():
+				if card.clickable:
+					return card
+	return _emote_btn if _emote_btn.visible else _leave_btn
+
+
+## Moves the cursor to the next decision when one comes up (force), or when the
+## focused card is gone. The mouse needs no cursor.
+func _guide_focus(force: bool) -> void:
+	if InputDevice.kind == InputDevice.Kind.MOUSE or not Network.is_connected_to_server():
+		return
+	if _emote_popup.visible or focus_mode_blocked():
+		return
+	if force or get_viewport().gui_get_focus_owner() == null:
+		default_focus().grab_focus()
+
+
+## Another panel (settings, connection) is on top.
+func focus_mode_blocked() -> bool:
+	return _leave_btn.get_focus_mode_with_override() == Control.FOCUS_NONE
 
 
 # --- snapshot + diff -------------------------------------------------------------
@@ -943,7 +1012,9 @@ func _render() -> void:
 	# Always there when the room has the rule, so the row does not jump.
 	_snap_btn.visible = phase == Protocol.PHASE_PLAYING and Protocol.room_options(room).get("snap") == true
 	_snap_btn.disabled = not _snap_shown or pending
-	_snap_btn.text = "WHICH?" if _snap_armed else "SNAP"
+	_snap_btn.text = "WHICH?" if _snap_armed else InputDevice.labelled("SNAP", "snap")
+	_discard_btn.text = InputDevice.labelled("Discard", "discard")
+	_emote_btn.text = InputDevice.labelled("Emote", "emote")
 	_snap_btn.theme_type_variation = &"ButtonRed" if _snap_armed else &"ButtonCyan"
 	_emote_btn.visible = not Network.emotes.is_empty()
 	_leave_btn.text = "Leave" if _leave_timer.is_stopped() else "Give up?"
@@ -951,7 +1022,7 @@ func _render() -> void:
 	var called := not queens_by.is_empty()
 	_queens_btn.disabled = not (can_draw and not called and Protocol.can_call_queens(game))
 	_queens_btn.tooltip_text = "" if called or not can_draw or Protocol.can_call_queens(game) else Protocol.ERROR_TEXT["queens_too_early"]
-	_queens_btn.text = "SURE?" if _queens_armed else ("CALLED" if called else "QUEENS")
+	_queens_btn.text = "SURE?" if _queens_armed else ("CALLED" if called else InputDevice.labelled("QUEENS", "queens"))
 	_queens_btn.theme_type_variation = &"ButtonRed" if (_queens_armed or called) else &"ButtonGold"
 
 	# Mood: gold while it is my turn, red once QUEENS is called.
@@ -961,6 +1032,22 @@ func _render() -> void:
 		_bg.set_mood(UI.COLOR_GOLD, 0.22)
 	else:
 		_bg.clear_mood()
+	_follow_decision.call_deferred()
+
+
+## The cursor goes where the next decision is made, once per decision.
+func _follow_decision() -> void:
+	var game: Dictionary = GameState.game
+	var now := "%s|%s|%s" % [_snap_armed, not _jack_pick.is_empty(), not _pending_rid.is_empty()]
+	if GameState.is_my_turn():
+		now += "|%s|%s" % [Protocol.step(game), Protocol.turn_player(game)]
+	elif Protocol.phase(game) == Protocol.PHASE_SELECTING:
+		now += "|selecting"
+	else:
+		now += "|"
+	var changed := now != _decision
+	_decision = now
+	_guide_focus(changed and (_snap_armed or GameState.is_my_turn()) and _pending_rid.is_empty())
 
 
 ## Game input is accepted: connected, back in our seat, nothing in flight. Every
@@ -1115,7 +1202,7 @@ func _render_status(phase: String, step: String, turn: String, my_turn: bool, pe
 			color = UI.COLOR_GOLD
 			match step:
 				Protocol.STEP_DRAW:
-					text = "QUEENS armed: press again to call it" if _queens_armed else "Your turn: draw a card (Space) or call QUEENS"
+					text = "QUEENS armed: press again to call it" if _queens_armed else "Your turn: draw a card (%s) or call QUEENS" % InputDevice.prompt("draw")
 				Protocol.STEP_DECIDE:
 					text = "Swap it into your hand or discard it"
 				Protocol.STEP_KING_PEEK:
@@ -1247,7 +1334,9 @@ func _build_snap_and_emotes() -> void:
 	_leave_btn.add_sibling(stack)
 	_leave_btn.reparent(stack, false)
 	stack.add_child(_emote_btn)
-	_emote_popup = PopupPanel.new()
+	_emote_popup = UI.panel()
+	_emote_popup.visible = false
+	_emote_popup.z_index = 150
 	var row := UI.hbox(8)
 	for id in EMOTE_BUTTONS:
 		row.add_child(UI.button(EMOTE_TEXT[id], _send_emote.bind(id), 22, "ghost"))
@@ -1270,13 +1359,34 @@ func _open_emotes() -> void:
 	var row := _emote_popup.get_child(0)
 	for i in EMOTE_BUTTONS.size():
 		row.get_child(i).visible = Network.emotes.has(EMOTE_BUTTONS[i])
+	if _emote_popup.visible:
+		_close_emotes()
+		return
+	_emote_popup.visible = true
 	_emote_popup.reset_size()
-	var at := _emote_btn.get_screen_position()
-	_emote_popup.popup(Rect2i(Vector2i(at) - Vector2i(0, _emote_popup.size.y + 8), Vector2i.ZERO))
+	var want := _emote_btn.global_position - Vector2(0, _emote_popup.size.y + 40)
+	_emote_popup.global_position = want.min(size - _emote_popup.size - Vector2(24, 24)).max(Vector2.ZERO)
+	if InputDevice.kind != InputDevice.Kind.MOUSE:
+		var first := _emote_popup.find_next_valid_focus()
+		if first != null:
+			first.grab_focus()
+
+
+func _close_emotes() -> void:
+	_emote_popup.visible = false
+	_guide_focus(true)
+
+
+## A click anywhere else closes the emotes.
+func _input(event: InputEvent) -> void:
+	if _emote_popup.visible and event is InputEventMouseButton and event.pressed \
+			and not _emote_popup.get_global_rect().has_point(event.global_position) \
+			and not _emote_btn.get_global_rect().has_point(event.global_position):
+		_emote_popup.visible = false
 
 
 func _send_emote(id: String) -> void:
-	_emote_popup.hide()
+	_close_emotes()
 	if Time.get_ticks_msec() < _emote_ready_msec or not Network.is_connected_to_server():
 		return
 	_emote_ready_msec = Time.get_ticks_msec() + EMOTE_COOLDOWN_MSEC

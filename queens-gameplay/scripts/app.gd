@@ -10,6 +10,8 @@ extends Control
 const Protocol = preload("res://scripts/protocol.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 const ConnectionOverlay = preload("res://scripts/ui/connection_overlay.gd")
+const FocusCursor = preload("res://scripts/ui/focus_cursor.gd")
+const InputDevice = preload("res://scripts/input_device.gd")
 const SettingsPanel = preload("res://scripts/ui/settings_panel.gd")
 
 const SCREENS := {
@@ -24,6 +26,7 @@ var _current_name := ""
 var _current: Node = null
 var _toast: Label
 var _settings: SettingsPanel
+var _overlay: ConnectionOverlay
 var _toast_tween: Tween
 var _presence := ""
 var _invite_code := ""                  # accepted Steam invite, not joined yet
@@ -54,10 +57,13 @@ func _ready() -> void:
 	_toast.visible = false
 	add_child(_toast)
 
-	add_child(ConnectionOverlay.new())
+	_overlay = ConnectionOverlay.new()
+	add_child(_overlay)
 	_settings = SettingsPanel.new()
 	add_child(_settings)
 	_settings.visibility_changed.connect(_update_input_block)
+	add_child(FocusCursor.new())
+	get_viewport().gui_focus_changed.connect(_on_focus_changed)
 
 	GameState.room_changed.connect(_route)
 	GameState.game_changed.connect(_route)
@@ -106,6 +112,8 @@ func _route() -> void:
 	_current_name = target
 	_current = SCREENS[target].instantiate()
 	_screen_host.add_child(_current)
+	if InputDevice.kind == InputDevice.Kind.PAD:
+		_focus_something.call_deferred()
 
 
 ## A player who joined after the last game ended goes straight to the lobby.
@@ -172,6 +180,12 @@ func open_settings() -> void:
 
 ## Before the screens and the focused control: Alt+Enter must not press a button.
 func _input(event: InputEvent) -> void:
+	if InputDevice.feed(event):
+		get_tree().call_group(InputDevice.GROUP, "refresh_prompts")
+	# Nothing has the focus yet: the first arrow or button only shows the cursor.
+	if get_viewport().gui_get_focus_owner() == null and _is_navigation(event) and _focus_something():
+		get_viewport().set_input_as_handled()
+		return
 	if not (event is InputEventKey and event.pressed and not event.echo) or not Effects.can_change_window():
 		return
 	if event.keycode == KEY_F11 or (event.alt_pressed and event.keycode in [KEY_ENTER, KEY_KP_ENTER]):
@@ -179,8 +193,46 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+func _is_navigation(event: InputEvent) -> bool:
+	for action in ["ui_up", "ui_down", "ui_left", "ui_right", "ui_focus_next", "ui_accept"]:
+		if event.is_action_pressed(action):
+			return true
+	return false
+
+
+## Give the focus to the sensible start of whatever is on top.
+func _focus_something() -> bool:
+	var start: Control = null
+	for host in [_settings if _settings.visible else null, _overlay, _current]:
+		if host == null or not is_instance_valid(host) or not host.is_visible_in_tree():
+			continue
+		if host.has_method("default_focus"):
+			start = host.default_focus()
+		if start == null and host == _current:
+			start = host.find_next_valid_focus()
+		if start != null:
+			break
+	if start == null or start.get_focus_mode_with_override() == Control.FOCUS_NONE:
+		return false
+	start.grab_focus()
+	return true
+
+
+## A pad cannot type: bring up the Steam keyboard for a text field in use.
+func _on_focus_changed(control: Control) -> void:
+	if control is LineEdit and not control.editing_toggled.is_connected(_on_editing):
+		control.editing_toggled.connect(_on_editing.bind(control))
+
+
+func _on_editing(on: bool, edit: LineEdit) -> void:
+	if on and InputDevice.kind == InputDevice.Kind.PAD:
+		var on_screen := edit.get_viewport().get_screen_transform() * edit.get_global_rect()
+		SteamManager.show_keyboard(Rect2i(on_screen))
+
+
+## The screens and the open panel get the event first (B or Esc to step back).
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("pause"):
 		_settings.toggle()
 		get_viewport().set_input_as_handled()
 

@@ -156,6 +156,10 @@ func _process(delta: float) -> void:
 		_countdown.text = "Trying %s…" % Network.url
 
 
+func default_focus() -> Control:
+	return _retry_btn if visible and not _retry_btn.disabled else null
+
+
 func _show() -> void:
 	_shown = true
 	visible = true

@@ -136,10 +136,8 @@ Sursele sunt [compat](https://partner.steamgames.com/doc/steamhardware/compat) �
   ```
   Apoi verifici layout-ul la 1280×800, inclusiv benzile de 16:10.
 - [ ] **Text lizibil.** Textul nu are voie să scadă **sub 9 px** înălțime la 1280×800, iar Valve recomandă **≥ 12 px**. Viewport-ul de 1920×1080 se micșorează de 1,5 ori pe Deck, deci în editor fonturile trebuie să aibă minimum **14 px**, recomandat **≥ 18 px**.
-- [ ] **Controller.** Toată funcționalitatea trebuie să fie accesibilă cu gamepad-ul, din configurația implicită. Acum `project.godot` nu are niciun `[input]` pentru controller și jocul e doar cu mouse. Ai două variante:
-  - navigare cu focus pe toate butoanele și cărțile (`ui_accept`, `ui_cancel`, `ui_left`/`ui_right`…, deja mapate implicit la D-pad și A/B), plus acțiuni proprii pentru „joacă carte” și „trage carte”;
-  - varianta minimă acceptată pentru „Playable”: un template Steam Input de tip „mouse + trackpad”, configurat în Steamworks. Pentru „Verified” e nevoie de suport nativ pentru controller.
-- [ ] **Tastatură pe ecran.** Când jocul cere text (numele jucătorului, codul camerei), trebuie să deschidă automat tastatura Steam: `Steam.showFloatingGamepadTextInput(...)` când rulezi pe Deck (`OS.get_environment("SteamDeck") == "1"`) sau `Steam.isSteamInBigPictureMode()`. Se poate adăuga în `SteamManager` când apare UI-ul de input.
+- [x] **Controller.** Tot jocul merge doar cu gamepad-ul, din configurația implicită (tabelul cu butoane e în `queens-gameplay/UI-HOOKS.md`). Testat cu evenimente simulate (`tests/pad_test.gd`), nu cu un controller real sau pe un Deck.
+- [x] **Tastatură pe ecran.** Când editezi un câmp de text cu controllerul, `app.gd` deschide tastatura Steam (`SteamManager.show_keyboard`). Netestat pe un Deck real.
 - [ ] Fără launcher separat, cu performanță stabilă de 30 fps la 800p (ușor pentru un joc de cărți), și build-ul de Linux testat pe Deck sau în Proton.
 - [x] Calea case-sensitive `card.tscn` (C7) e reparată pe `main`. Rămâne de testat build-ul de Linux pe Deck sau în Proton.
 

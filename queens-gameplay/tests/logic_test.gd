@@ -17,6 +17,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_test_config()
+	_test_prompts()
 	await _test_advanced_menu()
 	await _test_settings()
 	print("[logic] %d checks, %d failed" % [checks, failures])
@@ -114,3 +115,21 @@ func _test_advanced_menu() -> void:
 	AppConfig.save_custom_server_url(before)
 	net.disconnect_from_server()
 	menu.queue_free()
+
+
+func _test_prompts() -> void:
+	const InputDevice = preload("res://scripts/input_device.gd")
+	InputDevice.kind = InputDevice.Kind.KEYS
+	eq([InputDevice.prompt("draw"), InputDevice.prompt("snap"), InputDevice.labelled("SNAP", "snap")], ["Space", "S", "SNAP"], "key prompts")
+	InputDevice.kind = InputDevice.Kind.PAD
+	for pair in [["Xbox Series Controller", "X"], ["Steam Deck", "X"], ["PS5 Controller", "Square"], ["Nintendo Switch Pro Controller", "Y"]]:
+		InputDevice.pad_style = InputDevice.style_of(pair[0])
+		eq(InputDevice.prompt("draw"), pair[1], "draw on a %s" % pair[0])
+	InputDevice.pad_style = "xbox"
+	eq(InputDevice.labelled("SNAP", "snap"), "SNAP (Y)", "labelled on a pad")
+	InputDevice.kind = InputDevice.Kind.MOUSE
+	# Space on a focused button must not press it: it draws a card.
+	var space := InputEventKey.new()
+	space.keycode = KEY_SPACE
+	space.pressed = true
+	check(not space.is_action_pressed("ui_accept") and space.is_action_pressed("draw"), "Space draws and presses no button")

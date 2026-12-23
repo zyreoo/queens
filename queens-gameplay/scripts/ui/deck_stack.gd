@@ -59,6 +59,7 @@ var interactive := true:
 		interactive = v
 		mouse_filter = Control.MOUSE_FILTER_STOP if v else Control.MOUSE_FILTER_IGNORE
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if v else Control.CURSOR_ARROW
+		focus_mode = Control.FOCUS_ALL if v else Control.FOCUS_NONE
 
 var _glow := false
 var _hovered := false
@@ -288,6 +289,10 @@ func _draw_empty() -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
+	if interactive and event.is_action_pressed("ui_accept"):
+		pressed.emit()
+		accept_event()
+		return
 	if not interactive:
 		return
 	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
