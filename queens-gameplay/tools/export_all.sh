@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Export Queens for every Steam platform.
+# Export Queens for every Steam platform (mobile: build_android.sh / build_ios.sh).
 #
 # Usage (from anywhere):
 #   queens-gameplay/tools/export_all.sh            # all presets, release
