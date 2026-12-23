@@ -122,11 +122,12 @@ static func button(text: String, on_pressed: Callable, font_size: int = FS_BODY,
 	return b
 
 
-## Small pixel pill: coloured fill, notched corners, dark lip below; the text is
-## ink on light fills and cream on dark ones ("READY", "HOST", room codes).
+## Small pixel pill: the Canva chip sprite from the theme (Chip* variations,
+## see tools/build_theme.gd), in the chip colour nearest `color`; the text is ink
+## on light fills and cream on dark ones ("READY", "HOST", room codes).
 static func chip(text: String, color: Color = COLOR_GOLD, font_size: int = FS_SMALL) -> PanelContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", chip_style(color))
+	p.theme_type_variation = chip_variation(color)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var l := Label.new()
@@ -134,40 +135,45 @@ static func chip(text: String, color: Color = COLOR_GOLD, font_size: int = FS_SM
 	l.text = text
 	l.theme_type_variation = &"ChipLabel"
 	l.add_theme_font_size_override("font_size", font_size)
-	l.add_theme_color_override("font_color", chip_text_color(color))
+	l.add_theme_color_override("font_color", chip_text_color(chip_variation_color(color)))
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	p.add_child(l)
 	p.resized.connect(func() -> void: p.pivot_offset = p.size / 2.0)
 	return p
 
 
-static func chip_style(color: Color) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = color
-	sb.set_corner_radius_all(4)
-	sb.corner_detail = 1          # 45-degree pixel step, not a curve
-	sb.anti_aliasing = false
-	sb.border_color = color.darkened(0.55)
-	sb.border_width_left = 2
-	sb.border_width_right = 2
-	sb.border_width_top = 2
-	sb.border_width_bottom = 4
-	sb.content_margin_left = 10
-	sb.content_margin_right = 10
-	sb.content_margin_top = 2
-	sb.content_margin_bottom = 4
-	return sb
+## Chip colours the theme has a Canva chip for; any other colour gets the nearest.
+const CHIP_VARIANTS := {
+	&"ChipGold": COLOR_GOLD,
+	&"ChipRed": COLOR_RED,
+	&"ChipGreen": COLOR_GREEN,
+	&"ChipBlue": COLOR_BLUE,
+	&"ChipMuted": COLOR_MUTED,
+}
 
 
-## Recolour a chip made by chip(): fill, lip and text colour together.
+static func chip_variation(color: Color) -> StringName:
+	var best := &"ChipGold"
+	var best_d := INF
+	for v: StringName in CHIP_VARIANTS:
+		var c: Color = CHIP_VARIANTS[v]
+		var d := Vector3(c.r - color.r, c.g - color.g, c.b - color.b).length_squared()
+		if d < best_d:
+			best_d = d
+			best = v
+	return best
+
+
+## Recolour a chip made by chip(): sprite variation and text colour together.
 static func set_chip_color(chip_node: PanelContainer, color: Color) -> void:
-	var sb := chip_node.get_theme_stylebox("panel") as StyleBoxFlat
-	if sb != null:
-		sb.bg_color = color
-		sb.border_color = color.darkened(0.55)
+	chip_node.theme_type_variation = chip_variation(color)
 	var l := chip_node.get_node_or_null("Text") as Label
 	if l != null:
-		l.add_theme_color_override("font_color", chip_text_color(color))
+		l.add_theme_color_override("font_color", chip_text_color(chip_variation_color(color)))
+
+
+static func chip_variation_color(color: Color) -> Color:
+	return CHIP_VARIANTS[chip_variation(color)]
 
 
 static func chip_text_color(fill: Color) -> Color:

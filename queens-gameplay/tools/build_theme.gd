@@ -429,12 +429,19 @@ func _panels(t: Theme) -> void:
 		t.set_type_variation(v, "PanelContainer")
 		t.set_stylebox("panel", v, variants[v])
 
-	# Canva chips as PanelContainer variations (ChipGold / ChipRed), ink and
-	# cream text respectively via ChipLabel. Same content margins as UI.chip().
-	for v: String in ["ChipGold", "ChipRed"]:
-		var chip := _canva("chip_gold" if v == "ChipGold" else "chip_red", {}, "", false, 10, 2, 4)
+	# Canva chips as PanelContainer variations, used by UI.chip(): ChipGold and
+	# ChipRed are the two Canva chips; green, blue and muted are the gold chip
+	# recoloured. Same content margins as the old flat chip.
+	var chips := {
+		"ChipGold": ["chip_gold", {}],
+		"ChipRed": ["chip_red", {}],
+		"ChipGreen": ["chip_gold", {GOLD: GREEN}],
+		"ChipBlue": ["chip_gold", {GOLD: BLUE}],
+		"ChipMuted": ["chip_gold", {GOLD: MUTED}],
+	}
+	for v: String in chips:
 		t.set_type_variation(v, "PanelContainer")
-		t.set_stylebox("panel", v, chip)
+		t.set_stylebox("panel", v, _canva(chips[v][0], chips[v][1], "", false, 10, 2, 4))
 
 	var tip := _field(INK, GOLD).duplicate() as StyleBoxTexture
 	tip.content_margin_left = 12
