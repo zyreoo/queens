@@ -45,7 +45,7 @@ Fluxul de invitație:
 
 ## 3. Export și build-uri
 
-- [x] `queens-gameplay/export_presets.cfg` are 3 preset-uri curate:
+- [x] `queens-gameplay/export_presets.cfg` are 3 preset-uri curate pentru Steam (cele de mobil sunt descrise în `queens-gameplay/docs/MOBILE-BUILD.md`):
 
   | Preset | Ieșire | Note |
   |---|---|---|
@@ -55,10 +55,10 @@ Fluxul de invitație:
 
   - Bibliotecile GodotSteam sunt copiate automat pentru fiecare platformă, prin `[dependencies]` din `godotsteam.gdextension`.
   - Am scos preset-urile Web și căile personale `../../Desktop/...` (problema C13 din audit).
-- [x] Icon-urile sunt în `queens-gameplay/export_icons/` (`icon.ico`, `icon.icns`, `icon_1024.png`). Le-am generat din `icon.svg`, care **e încă logo-ul implicit Godot**.
+- [x] Icon-urile sunt în `queens-gameplay/export_icons/` (`icon.ico`, `icon.icns`, `icon_1024.png`). Sunt generate din `icon.svg`: coroana din `assets/logo_mark.png`, provizorie.
   - [ ] 👤 Faci un icon propriu.
   - [ ] Regenerezi icon-urile cu `queens-gameplay/tools/make_icons.sh`.
-- [ ] 👤 `company_name` e pus provizoriu „Queens”, iar `bundle_identifier` e `com.games.simone`. Le schimbi după numele studioului sau al dezvoltatorului din Steamworks.
+- [ ] 👤 `company_name` e pus provizoriu „Queens”, iar `bundle_identifier` e `com.CHANGEME.queens` (vezi [CONFIG.md](queens-gameplay/CONFIG.md)). Le schimbi după numele studioului sau al dezvoltatorului din Steamworks.
 - [x] `queens-gameplay/tools/export_all.sh` face întâi `--import` și apoi `--export-release` pentru fiecare preset. Merge și cu bash 3.2 de pe macOS.
 - [x] Godot **4.8.stable** e instalat (`~/Downloads/Godot.app`; mută-l în `/Applications` sau setezi `GODOT=`). Templates: e instalat doar `macos.zip` pentru 4.8.
 - [ ] 👤 Instalezi toate export templates 4.8 (Editor → Manage Export Templates → Download) ca să poți exporta și Windows și Linux. Templates trebuie să aibă exact versiunea editorului. GodotSteam 4.24 cere Godot ≥ 4.4, deci merge și pe 4.8. Prima deschidere în 4.8 actualizează `config/features` din `project.godot`, ceea ce e OK.
@@ -145,9 +145,9 @@ Sursele sunt [compat](https://partner.steamgames.com/doc/steamhardware/compat) �
 
 | Setare | Acum | Ce trebuie |
 |---|---|---|
-| `application/config/name` | `queens-gameplay` | `Queens`. Apare în titlul ferestrei, în folderul `user://` și ca `CFBundleName` / numele executabilului din `Queens.app`. |
-| `application/config/version` | `0.1.0` | aceeași valoare ca în preset-uri, la fiecare versiune |
-| `application/config/icon` | `res://icon.svg` (logo Godot) | iconul propriu |
+| `application/config/name` | `Queens` | OK. `user://` e fixat separat, prin `custom_user_dir_name` (vezi [CONFIG.md](queens-gameplay/CONFIG.md)). |
+| `application/config/version` | `0.1.0` | OK; se crește împreună cu preset-urile |
+| `application/config/icon` | `res://icon.svg` (coroană, provizoriu) | iconul propriu |
 | `display/window/size/mode` | `3` (fullscreen) | OK. Mai bine `4` (exclusive fullscreen) sau `3`, plus o opțiune în Settings pentru windowed. |
 | `display/window/size/viewport_*` | 1920×1080 | OK, dar e nevoie de **stretch mode** (vezi secțiunea 8). |
 | `display/window/stretch/*` | lipsă | `canvas_items` + `expand` |
