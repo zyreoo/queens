@@ -46,13 +46,21 @@ extends Node
 ##     crt_scanlines float  0.12   scanline strength (0 = none)
 ##     screen_shake  bool   true   screen_shake() does nothing when off
 ##     reduce_motion bool   false  no shake, no CRT flicker/noise, motion_scale 0.3
-##     game_speed    float  1.0    1 / 2 / 4: every delay helper and EventQueue divides by it
+##     game_speed    float  1.0    1 / 2 / 8 (instant): every delay helper and EventQueue divides by it
 ##     sfx_volume    float  1.0    0..1 linear, sent to AudioManager.set_volume_db
+##     master_volume float  1.0    0..1 linear, audio bus "Master"
+##     music_volume  float  0.8    0..1 linear, audio bus "Music" (nothing plays there yet)
+##     fullscreen    bool   true   desktop only; toggle_fullscreen() for the shortcut
+##     quality       String "auto" "auto" (mobile on phones and tablets, else high), "high" or
+##                                "mobile". Read the result in Effects.lite. Mobile: CRT off unless
+##                                the player chose it, background drawn small and 12 times a second,
+##                                shared card materials (no tilt, foil or sweep), half the
+##                                particles, 60 fps in a room and 30 in the menu (AppLifecycle)
 ##   Effects.speed         float  current game speed (read-only use)
 ##   Effects.motion_scale  float  1.0, or 0.3 with reduce_motion: multiply idle bob/sway/tilt
 ##                                amplitudes by it. juice_up and springs already respect it.
 ## Env overrides for testing (not saved): QUEENS_CRT=0|1, QUEENS_GAME_SPEED=2,
-## QUEENS_REDUCE_MOTION=1.
+## QUEENS_REDUCE_MOTION=1, QUEENS_QUALITY=high|mobile.
 
 signal settings_changed(setting_name: String, value: Variant)
 
@@ -72,7 +80,12 @@ const SETTING_DEFAULTS := {
 	"reduce_motion": false,
 	"game_speed": 1.0,
 	"sfx_volume": 1.0,
+	"master_volume": 1.0,
+	"music_volume": 0.8,
+	"fullscreen": true,
+	"quality": "auto",
 }
+const QUALITY_LEVELS := ["auto", "high", "mobile"]
 const REDUCED_MOTION_SCALE := 0.3
 const SPRING_STEP := 1.0 / 60.0
 const SPRING_MAX_SUBSTEPS := 8
@@ -96,6 +109,10 @@ var settings: Dictionary = SETTING_DEFAULTS.duplicate()
 var speed := 1.0
 ## 1.0 normally, REDUCED_MOTION_SCALE with reduce_motion. Read by idle animations.
 var motion_scale := 1.0
+## The mobile quality preset is on (see "quality" above). Read-only.
+var lite := false
+## The player set crt_enabled: the quality preset then leaves it alone.
+var _crt_chosen := false
 
 var _crt_layer: CanvasLayer
 var _crt_mat: ShaderMaterial
@@ -493,7 +510,11 @@ func set_setting(setting_name: String, value: Variant, save := true) -> void:
 		push_warning("Effects: unknown setting '%s'" % setting_name)
 		return
 	settings[setting_name] = _coerce(setting_name, value)
+	if setting_name == "crt_enabled":
+		_crt_chosen = true
 	_apply_settings()
+	if setting_name == "fullscreen":
+		_apply_window()
 	if save:
 		AppConfig.save_section(SETTINGS_SECTION, {setting_name: settings[setting_name]})
 	settings_changed.emit(setting_name, settings[setting_name])
@@ -503,13 +524,16 @@ func load_settings() -> void:
 	var loaded := AppConfig.load_section(SETTINGS_SECTION, SETTING_DEFAULTS)
 	for k in loaded:
 		settings[k] = _coerce(k, loaded[k])
+	_crt_chosen = AppConfig.has_value(SETTINGS_SECTION, "crt_enabled")
 	# Test overrides (never saved).
 	var env := {"QUEENS_CRT": "crt_enabled", "QUEENS_GAME_SPEED": "game_speed",
-		"QUEENS_REDUCE_MOTION": "reduce_motion"}
+		"QUEENS_REDUCE_MOTION": "reduce_motion", "QUEENS_QUALITY": "quality"}
 	for e in env:
 		var v := OS.get_environment(e)
 		if not v.is_empty():
 			settings[env[e]] = _coerce(env[e], v)
+			if env[e] == "crt_enabled":
+				_crt_chosen = true
 	_apply_settings()
 
 
@@ -519,18 +543,56 @@ func _coerce(setting_name: String, value: Variant) -> Variant:
 		if value is String:
 			return (value as String).to_lower() in ["1", "true", "yes", "on"]
 		return bool(value)
+	if def is String:
+		return str(value) if str(value) in QUALITY_LEVELS else def
 	var f := float(value)
 	match setting_name:
 		"game_speed":
 			return clampf(f, 0.25, 8.0)
-		"sfx_volume":
+		"sfx_volume", "master_volume", "music_volume":
 			return clampf(f, 0.0, 1.0)
 	return f
 
 
+## Desktop with a window of our own: not a phone, a browser or a headless test.
+func can_change_window() -> bool:
+	return OS.has_feature("pc") and not OS.has_feature("web") and DisplayServer.get_name() != "headless"
+
+
+func toggle_fullscreen() -> void:
+	# The window itself, not the setting: macOS can change it behind our back.
+	var full := get_window().mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]
+	set_setting("fullscreen", not full)
+
+
+func _apply_window() -> void:
+	if not can_change_window() or not OS.get_environment("QUEENS_WINDOW").is_empty():
+		return
+	var w := get_window()
+	if bool(settings.fullscreen):
+		w.mode = Window.MODE_FULLSCREEN
+	elif w.mode != Window.MODE_WINDOWED:
+		w.mode = Window.MODE_WINDOWED
+		var screen := DisplayServer.screen_get_usable_rect(w.current_screen)
+		w.size = Vector2i(Vector2(screen.size) * 0.8)
+		w.position = screen.position + (screen.size - w.size) / 2
+
+
+func _set_bus_volume(bus: String, linear: float) -> void:
+	var i := AudioServer.get_bus_index(bus)
+	if i >= 0:
+		AudioServer.set_bus_volume_db(i, linear_to_db(maxf(linear, 0.0001)))
+		AudioServer.set_bus_mute(i, linear <= 0.001)
+
+
 func _apply_settings() -> void:
+	_set_bus_volume("Master", float(settings.master_volume))
+	_set_bus_volume("Music", float(settings.music_volume))
 	speed = float(settings.game_speed)
 	motion_scale = REDUCED_MOTION_SCALE if bool(settings.reduce_motion) else 1.0
+	lite = settings.quality == "mobile" or (settings.quality == "auto" and OS.has_feature("mobile"))
+	if not _crt_chosen:
+		settings.crt_enabled = not lite
 	_apply_crt()
 	var am := get_node_or_null("/root/AudioManager")
 	if am != null:
@@ -538,13 +600,17 @@ func _apply_settings() -> void:
 		am.set_volume_db(-80.0 if vol <= 0.001 else linear_to_db(vol))
 
 
+func _particles(amount: int) -> int:
+	return maxi(1, amount / 2) if lite else amount
+
+
 func burst(global_pos: Vector2, color: Color, amount := 16) -> void:
-	var p := Particles.burst(color, amount)
+	var p := Particles.burst(color, _particles(amount))
 	_emit(p, global_pos)
 
 
 func confetti(global_pos: Vector2, amount := 60) -> void:
-	var p := Particles.confetti(amount)
+	var p := Particles.confetti(_particles(amount))
 	_emit(p, global_pos)
 
 
@@ -646,7 +712,7 @@ func light_sweep(panel: Control, color := Color(1.0, 1.0, 1.0, 0.10), first_dela
 func sparkles(parent: Control, colors: Array, amount := 44) -> CPUParticles2D:
 	var p := CPUParticles2D.new()
 	p.name = "Sparkles"
-	p.amount = amount
+	p.amount = _particles(amount)
 	p.lifetime = 7.0
 	p.preprocess = 7.0
 	p.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
@@ -804,6 +870,8 @@ var _autoshot_done := false
 func _ready() -> void:
 	_apply_window_env()
 	load_settings()
+	if not bool(settings.fullscreen):  # project.godot starts fullscreen
+		_apply_window()
 	# AudioManager is a later autoload: apply the volume once it exists.
 	_apply_settings.call_deferred()
 	var auto := OS.get_environment("QUEENS_AUTOSHOT")

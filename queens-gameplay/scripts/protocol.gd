@@ -1,6 +1,6 @@
 extends RefCounted
 ## Wire protocol between the Godot client and the Go server
-## (queens-server-go, PROTOCOL.md, protocol version 2).
+## (queens-server-go, PROTOCOL.md, protocol version 3; version 2 still works).
 ##
 ## This is the ONLY file that knows message type names and field names on the
 ## wire. Everything else uses these constants and helpers.
@@ -10,7 +10,22 @@ extends RefCounted
 ##
 ## Usage: const Protocol = preload("res://scripts/protocol.gd")
 
-const VERSION := 2
+## Newest protocol this client speaks, and the oldest server it can play on.
+const VERSION := 3
+const MIN_VERSION := 2
+
+# Optional server abilities (Network.supports()).
+const FEATURE_BOTS := "bots"
+const FEATURE_RESUME := "resume"
+const FEATURE_QUICK_PLAY := "quick_play"
+const FEATURE_CLIENT_HELLO := "client_hello"
+const FEATURE_KICK := "kick"
+const FEATURE_STEAM_AUTH := "steam_auth"
+const FEATURE_SNAP := "snap"
+const FEATURE_EMOTES := "emotes"
+## Protocol version that brought each feature. Features not in this table must be
+## in the `features` list of the server's hello.
+const FEATURE_SINCE := {FEATURE_BOTS: 3, FEATURE_RESUME: 3, FEATURE_QUICK_PLAY: 3}
 
 # --- client -> server -------------------------------------------------------
 const C_LIST_ROOMS := "list_rooms"
@@ -27,6 +42,18 @@ const C_SWAP_DRAWN := "swap_drawn"
 const C_KING_PEEK := "king_peek"
 const C_JACK_SWAP := "jack_swap"
 const C_PING := "ping"
+const C_ADD_BOT := "add_bot"
+const C_REMOVE_BOT := "remove_bot"
+const C_RESUME := "resume"
+const C_HELLO := "hello"
+const C_KICK := "kick"
+const C_SNAP := "snap"
+const C_EMOTE := "emote"
+const C_SET_OPTIONS := "set_options"
+const C_QUICK_PLAY := "quick_play"
+const C_CANCEL_QUICK_PLAY := "cancel_quick_play"
+## Sent by the client on its own, not by the player.
+const BACKGROUND_REQUESTS := [C_LIST_ROOMS, C_PING, C_HELLO, C_EMOTE]
 
 # --- server -> client -------------------------------------------------------
 const S_HELLO := "hello"
@@ -37,6 +64,12 @@ const S_LEFT := "left"
 const S_PEEK := "peek"
 const S_PONG := "pong"
 const S_STATE := "state"
+const S_CLOSING := "closing"
+const S_QUEUED := "queued"
+const S_HELLO_OK := "hello_ok"
+const S_EMOTE := "emote"
+const S_SERVER_RESTARTING := "server_restarting"
+const S_UPDATE_REQUIRED := "update_required"
 
 ## Server message type -> Network signal name.
 const SIGNAL_FOR_TYPE := {
@@ -48,6 +81,12 @@ const SIGNAL_FOR_TYPE := {
 	S_PEEK: "peek",
 	S_PONG: "pong",
 	S_STATE: "state",
+	S_CLOSING: "closing",
+	S_QUEUED: "queued",
+	S_HELLO_OK: "hello_ok",
+	S_EMOTE: "emote",
+	S_SERVER_RESTARTING: "server_restarting",
+	S_UPDATE_REQUIRED: "update_required",
 }
 
 # --- values -----------------------------------------------------------------------
@@ -63,12 +102,14 @@ const STEP_JACK_SWAP := "jack_swap"
 const REASON_QUEENS := "queens"
 const REASON_DECK_EMPTY := "deck_empty"
 const REASON_ABANDONED := "abandoned"
+const REASON_TURN_LIMIT := "turn_limit"
 const PEEK_INITIAL := "initial"
 const PEEK_KING := "king"
 const ACTION_DRAW := "draw"
 const ACTION_CALL_QUEENS := "call_queens"
 const ACTION_DISCARD := "discard"
 const ACTION_SWAP := "swap"
+const ACTION_SNAP := "snap"
 const ACTION_KING_PEEK := "king_peek"
 const ACTION_JACK_SWAP := "jack_swap"
 const EFFECT_NONE := "none"
@@ -79,15 +120,39 @@ const LEFT_LEFT := "left"
 const LEFT_TIMEOUT := "timeout"
 const LEFT_ROOM_CLOSED := "room_closed"
 const LEFT_REPLACED := "replaced"
+const LEFT_CANCELLED := "cancelled"
+const LEFT_KICKED := "kicked"
+const LEFT_DELETED := "deleted"
 
 const ERR_INVALID_SESSION_TOKEN := "invalid_session_token"
 const ERR_ALREADY_IN_ROOM := "already_in_room"
+const ERR_NOT_QUEUED := "not_queued"
+
+## WebSocket close code: we were in no room and idle. Do not auto-reconnect.
+const CLOSE_IDLE := 4001
+const CLOSE_UPDATE_REQUIRED := 4002
+
+const BOT_LEVELS := ["easy", "medium", "hard"]
+
+## Room options the lobby can edit, in display order. An option is shown only
+## when the server lists it in room.options, so an entry may be added before the
+## server has it. No `values` = an on/off option.
+const ROOM_OPTIONS := [
+	{"key": "turn_seconds", "label": "Turn", "values": [10, 15, 20, 30, 45, 60, 90, 120], "format": "%d s"},
+	{"key": "fill_with_bots", "label": "Fill with bots"},
+	{"key": "bot_level", "label": "Bots", "values": BOT_LEVELS},
+	{"key": "snap", "label": "Snap"},
+	{"key": "hand_size", "label": "Cards", "values": [4, 6]},
+	{"key": "failed_call_penalty", "label": "Failed QUEENS", "values": [0, 5, 10, 20], "format": "+%d"},
+	{"key": "no_queens_first_lap", "label": "No QUEENS on lap 1"},
+]
 
 const MIN_PLAYERS := 2
 const MAX_PLAYERS := 4
 const INITIAL_PEEKS := 2
 const MAX_PLAYER_NAME := 20
 const MAX_ROOM_NAME := 32
+const MAX_STEAM_TICKET := 5120   # hex characters
 const ROOM_CODE_LENGTH := 6
 
 ## Player-facing text for stable error codes (PROTOCOL.md "Error codes").
@@ -116,6 +181,22 @@ const ERROR_TEXT := {
 	"card_not_in_hand": "That card is not in your hand.",
 	"invalid_selection": "Pick exactly 2 different cards.",
 	"already_selected": "You already picked your cards.",
+	"invalid_turn_seconds": "Turns last 10 to 120 seconds.",
+	"not_host": "Only the host can do that.",
+	"invalid_bot_level": "The server does not know that bot level.",
+	"invalid_options": "The server does not accept that option.",
+	"in_queue": "Wait until Quick Play has found a table.",
+	"not_queued": "The game has already started.",
+	"kicked": "The host removed you from this room.",
+	"server_restarting": "The server is about to restart. Try again in a few minutes.",
+	"queens_too_early": "Everyone must have a turn before QUEENS can be called.",
+	"hand_locked": "That hand is locked: its owner called QUEENS.",
+	"snap_closed": "Too late to snap.",
+	"snap_used": "You already missed on this card.",
+	"player_not_found": "That player is not here any more.",
+	"bot_not_found": "That bot has already left.",
+	"too_many_rooms_from_ip": "Too many open rooms from your network.",
+	"name_not_allowed": "Please pick another name.",
 	"internal_error": "The server hit a bug. Please report it.",
 }
 
@@ -181,6 +262,66 @@ static func ping() -> Dictionary:
 	return {"type": C_PING}
 
 
+## Host only, in the lobby. level: one of BOT_LEVELS.
+static func add_bot(level: String) -> Dictionary:
+	return {"type": C_ADD_BOT, "level": level}
+
+
+static func remove_bot(player_id: String) -> Dictionary:
+	return {"type": C_REMOVE_BOT, "player_id": player_id}
+
+
+## First message on a connection, only when the server lists client_hello.
+## steam_ticket: hex, only when the server lists steam_auth; "" = guest.
+static func hello(build: int, platform: String, steam_ticket: String = "") -> Dictionary:
+	var msg := {"type": C_HELLO, "protocol": VERSION, "build": build, "platform": platform.left(32)}
+	if not steam_ticket.is_empty() and steam_ticket.length() <= MAX_STEAM_TICKET:
+		msg["steam_ticket"] = steam_ticket
+	return msg
+
+
+## Whether the server accepted our Steam ticket.
+static func hello_ok_authenticated(msg: Dictionary) -> bool:
+	return msg.get("authenticated", false) == true
+
+
+## Why it did not: "" when there was no ticket.
+static func hello_ok_auth_error(msg: Dictionary) -> String:
+	return _str(msg, "auth_error")
+
+
+## I think card_id has the same rank as the centre card center_card_id.
+static func snap(card_id: String, center_card_id: String) -> Dictionary:
+	return {"type": C_SNAP, "card_id": card_id, "center_card_id": center_card_id}
+
+
+static func emote(id: String) -> Dictionary:
+	return {"type": C_EMOTE, "id": id}
+
+
+## Host only, in the lobby. The player cannot come back to this room.
+static func kick(player_id: String) -> Dictionary:
+	return {"type": C_KICK, "player_id": player_id}
+
+
+## Host only, in the lobby. options: only the ones to change.
+static func set_options(options: Dictionary) -> Dictionary:
+	return {"type": C_SET_OPTIONS, "room_options": options}
+
+
+static func quick_play(player_name: String) -> Dictionary:
+	return {"type": C_QUICK_PLAY, "player_name": player_name}
+
+
+static func cancel_quick_play() -> Dictionary:
+	return {"type": C_CANCEL_QUICK_PLAY}
+
+
+## Take my seat back after the server played for me (player_auto).
+static func resume() -> Dictionary:
+	return {"type": C_RESUME}
+
+
 # --- generic accessors --------------------------------------------------------------
 static func msg_type(msg: Dictionary) -> String:
 	return str(msg.get("type", ""))
@@ -203,8 +344,8 @@ static func _int(d: Dictionary, key: String, fallback: int = 0) -> int:
 	return fallback
 
 
-static func _bool(d: Dictionary, key: String) -> bool:
-	return d.get(key, false) == true
+static func _bool(d: Dictionary, key: String, fallback: bool = false) -> bool:
+	return d.get(key, fallback) == true
 
 
 static func _dict(d: Dictionary, key: String) -> Dictionary:
@@ -224,6 +365,17 @@ static func hello_protocol(msg: Dictionary) -> int:
 
 static func hello_server(msg: Dictionary) -> String:
 	return _str(msg, "server")
+
+
+## Optional list of abilities; null when the server does not send one.
+static func hello_features(msg: Dictionary) -> Variant:
+	var v: Variant = msg.get("features", null)
+	return v if v is Array else null
+
+
+## Emote ids the server accepts.
+static func hello_emotes(msg: Dictionary) -> Array:
+	return _array(msg, "emotes")
 
 
 static func hello_reconnect_grace(msg: Dictionary) -> int:
@@ -258,7 +410,11 @@ static func error_message(msg: Dictionary) -> String:
 ## Text to show a player for an error message.
 static func error_text(msg: Dictionary) -> String:
 	var code := error_code(msg)
-	return str(ERROR_TEXT.get(code, error_message(msg) if not error_message(msg).is_empty() else code))
+	var text := str(ERROR_TEXT.get(code, error_message(msg) if not error_message(msg).is_empty() else code))
+	var wait := _int(msg, "retry_after_ms")
+	if wait > 0:
+		text += " Try again in %d s." % ceili(wait / 1000.0)
+	return text
 
 
 static func peek_reason(msg: Dictionary) -> String:
@@ -303,6 +459,16 @@ static func state_player_id(msg: Dictionary) -> String:
 	return _str(msg, "player_id")
 
 
+## Server clock (Unix ms) when this state was sent; 0 on a version 2 server.
+static func state_server_time(msg: Dictionary) -> int:
+	return _int(msg, "server_time")
+
+
+## When the server moves for the current player (Unix ms); 0 when no timer runs.
+static func state_turn_deadline(msg: Dictionary) -> int:
+	return _int(msg, "turn_deadline")
+
+
 static func state_room(msg: Dictionary) -> Dictionary:
 	return _dict(msg, "room")
 
@@ -345,6 +511,29 @@ static func room_players(room: Dictionary) -> Array:
 	return _array(room, "players")
 
 
+static func room_options(room: Dictionary) -> Dictionary:
+	return _dict(room, "options")
+
+
+## Unix ms when a waiting Quick Play table starts at the latest; 0 = not waiting.
+static func room_starts_at(room: Dictionary) -> int:
+	return _int(room, "starts_at")
+
+
+## "30 s", "Medium", "On": an option value for display.
+static func option_text(spec: Dictionary, value: Variant) -> String:
+	if not spec.has("values"):
+		return "On" if value == true else "Off"
+	if value is float or value is int:
+		return str(spec.get("format", "%d")) % int(value)
+	return str(value).capitalize()
+
+
+## [{id, name}] of players who left during the finished game.
+static func room_former_players(room: Dictionary) -> Array:
+	return _array(room, "former_players")
+
+
 static func player_id_of(player: Dictionary) -> String:
 	return _str(player, "id")
 
@@ -364,6 +553,24 @@ static func player_connected(player: Dictionary) -> bool:
 
 static func player_is_host(player: Dictionary) -> bool:
 	return _bool(player, "is_host")
+
+
+static func player_is_bot(player: Dictionary) -> bool:
+	return _bool(player, "is_bot")
+
+
+static func player_bot_level(player: Dictionary) -> String:
+	return _str(player, "bot_level")
+
+
+## The server plays this seat because its player missed two turns.
+static func player_auto(player: Dictionary) -> bool:
+	return _bool(player, "auto")
+
+
+## This player left mid-game; the server plays the seat to the end.
+static func player_left(player: Dictionary) -> bool:
+	return _bool(player, "left")
 
 
 ## Unix time (seconds) when a disconnected player loses their seat; 0 if connected.
@@ -425,6 +632,21 @@ static func hand_selection_done(hand: Dictionary) -> bool:
 	return _bool(hand, "selection_done")
 
 
+## Unix ms when the snap window closes; 0 = no window.
+static func state_snap_deadline(msg: Dictionary) -> int:
+	return _int(msg, "snap_deadline")
+
+
+## The snap window is mine to use: not missed on this card yet, hand not locked.
+static func can_snap(game: Dictionary) -> bool:
+	return _bool(_dict(game, "snap"), "can_snap")
+
+
+## Whether the player to move may call QUEENS. Older servers do not say: true.
+static func can_call_queens(game: Dictionary) -> bool:
+	return _bool(game, "can_call_queens", true)
+
+
 static func last_action(game: Dictionary) -> Dictionary:
 	return _dict(game, "last_action")
 
@@ -439,6 +661,11 @@ static func action_player(a: Dictionary) -> String:
 
 static func action_card(a: Dictionary) -> Dictionary:
 	return _dict(a, "card")
+
+
+## Snap: whether the rank matched.
+static func action_correct(a: Dictionary) -> bool:
+	return _bool(a, "correct")
 
 
 static func action_effect(a: Dictionary) -> String:
@@ -479,12 +706,22 @@ static func result_left_player(res: Dictionary) -> String:
 	return _str(res, "left_player_id")
 
 
+## Players who left mid-game (they never win).
+static func result_forfeited(res: Dictionary) -> Array:
+	return _array(res, "forfeited_player_ids")
+
+
 static func result_winners(res: Dictionary) -> Array:
 	return _array(res, "winners")
 
 
 static func result_players(res: Dictionary) -> Array:
 	return _array(res, "players")
+
+
+## Points the caller got on top of (or instead of) the hand; 0 = none.
+static func result_adjustment(pr: Dictionary) -> int:
+	return _int(pr, "adjustment")
 
 
 static func result_player_id(pr: Dictionary) -> String:
@@ -502,6 +739,11 @@ static func result_hand(pr: Dictionary) -> Array:
 # --- cards ------------------------------------------------------------------------------
 static func card_id(card: Dictionary) -> String:
 	return _str(card, "id")
+
+
+## What the card counts for in this room, from the server; -1 = not told.
+static func card_points(card: Dictionary) -> int:
+	return _int(card, "points", -1)
 
 
 static func card_suit(card: Dictionary) -> String:

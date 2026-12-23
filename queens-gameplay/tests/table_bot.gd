@@ -14,10 +14,14 @@ extends SceneTree
 ## the first hand card. King: peek at the first card. Jack: swap the first
 ## own card with the first card of the next opponent. --queens-after=N makes
 ## this bot call QUEENS on its N-th draw step (0 = never).
+## --ai=N makes the host add N server bots in the lobby (--players counts them).
+## --quick=1 uses Quick Play instead of creating / joining a room.
+## --fill=1 (host) turns on the room option "fill with bots" and plays alone.
 ## --shots=1 saves a screenshot (Effects.save_screenshot) ~0.7 s after every
 ## state change and after the final animations, named by phase/step.
 ## --act-delay=S waits S seconds before acting (lets animations play).
-## Exits 0 when the game finishes (result screen), 1 on timeout or server error.
+## Exits 0 when the game finishes (result screen), 1 on timeout, server error or
+## a game that ended "abandoned".
 
 const Protocol = preload("res://scripts/protocol.gd")
 const AppConfig = preload("res://scripts/app_config.gd")
@@ -26,6 +30,10 @@ const TIMEOUT_MSEC := 420000
 var role := ""
 var room_name := "TableBot"
 var players := 2
+var ai := 0
+var quick := false
+var fill := false
+var ai_sent := 0
 var queens_after := 0
 var shots := false
 var act_delay := 1.2
@@ -56,6 +64,9 @@ func _initialize() -> void:
 	var q := AppConfig.cmdline_value("queens-after")
 	if not q.is_empty():
 		queens_after = int(q)
+	quick = AppConfig.cmdline_value("quick") == "1"
+	fill = AppConfig.cmdline_value("fill") == "1"
+	ai = int(AppConfig.cmdline_value("ai"))
 	shots = AppConfig.cmdline_value("shots") == "1"
 	var d := AppConfig.cmdline_value("act-delay")
 	if not d.is_empty():
@@ -129,7 +140,10 @@ func _process(_delta: float) -> bool:
 func _menu(screen: Node, gs: Node) -> void:
 	if screen.get("_busy"):
 		return
-	if role == "host":
+	if quick:
+		_log("quick play")
+		screen.call("_on_quick_play")
+	elif role == "host":
 		screen.get("_room_name_edit").text = room_name
 		var opt: OptionButton = screen.get("_max_players")
 		opt.select(players - Protocol.MIN_PLAYERS)
@@ -148,12 +162,25 @@ func _menu(screen: Node, gs: Node) -> void:
 
 
 func _lobby(screen: Node, gs: Node) -> void:
-	if ready_sent:
+	if ready_sent or gs.is_queued():
+		return
+	if fill and Protocol.room_options(gs.room).get("fill_with_bots") != true:
+		var box: CheckBox = screen.get("_option_controls")["fill_with_bots"]
+		if not box.button_pressed:
+			_log("turn on fill with bots")
+			box.button_pressed = true
 		return
 	var me: Dictionary = gs.player_info(gs.player_id)
 	if me.is_empty() or Protocol.player_ready(me):
 		return
-	if role == "host" and gs.players().size() < players:
+	# Adding a bot clears the ready flags: add them all before getting ready.
+	if role == "host" and ai_sent < ai:
+		if gs.players().size() >= players - ai + ai_sent:
+			ai_sent += 1
+			_log("add bot %d" % ai_sent)
+			screen.get("_add_bot_btn").pressed.emit()
+		return
+	if role == "host" and not fill and gs.players().size() < players:
 		return
 	ready_sent = true
 	_log("ready (%d players)" % gs.players().size())
@@ -193,6 +220,10 @@ func _game(screen: Node, gs: Node) -> void:
 		act_at_msec = Time.get_ticks_msec() + int(act_delay * 1000.0)
 		return
 	if Time.get_ticks_msec() < act_at_msec:
+		return
+	# The drawn card turns over when it lands. A busy machine can be slower than
+	# act_delay, so wait for it, but not forever: a stuck card must fail below.
+	if screen.get("_drawn_flying") == true and Time.get_ticks_msec() < act_at_msec + 3000:
 		return
 	act_pending = false
 	acted_version = gs.version
@@ -257,6 +288,10 @@ func _result(screen: Node, gs: Node) -> void:
 	if shots:
 		_shot("result")
 	gs.leave_room()
+	if Protocol.result_reason(res) == Protocol.REASON_ABANDONED:
+		_log("FAIL: the game was abandoned")
+		_finish(1)
+		return
 	_finish(0)
 
 

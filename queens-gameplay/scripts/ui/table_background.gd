@@ -161,6 +161,7 @@ func _init() -> void:
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	preload("res://scripts/ui/background_cache.gd").attach(self, _rect)  # mobile quality
 	resized.connect(_on_resized)
 	_on_resized()
 

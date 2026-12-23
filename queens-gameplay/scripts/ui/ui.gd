@@ -9,6 +9,7 @@ const THEME_PATH := "res://theme/queens_theme.tres"
 const JuicyLabelScript = preload("res://scripts/ui/juicy_label.gd")
 const ScoreCounterScript = preload("res://scripts/ui/score_counter.gd")
 const BannerScript = preload("res://scripts/ui/banner.gd")
+const CountdownChipScript = preload("res://scripts/ui/countdown_chip.gd")
 
 # Palette: "Pixel Classic" (docs/STYLE-PIXEL-CLASSIC.md). Keep in step with
 # tools/build_theme.gd, which paints the theme's slabs from the same colours.
@@ -172,6 +173,16 @@ static func set_chip_color(chip_node: PanelContainer, color: Color) -> void:
 
 static func chip_text_color(fill: Color) -> Color:
 	return COLOR_INK if fill.get_luminance() > 0.42 else COLOR_CREAM
+
+
+## Turn countdown chip; set `active` on whoever must act (see countdown_chip.gd).
+static func countdown_chip(color: Color = COLOR_GOLD, font_size: int = FS_SMALL) -> CountdownChipScript:
+	var p := chip("0:00", color, font_size)
+	p.set_script(CountdownChipScript)
+	var c := p as CountdownChipScript
+	c.calm_color = color
+	c.urgent_color = COLOR_RED
+	return c
 
 
 ## Felt plaque as a StyleBoxFlat, for plaques whose frame colour is animated at

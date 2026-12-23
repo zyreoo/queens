@@ -21,7 +21,7 @@ extends RefCounted
 
 signal finished
 
-var _items: Array = []  # [delay_seconds: float, callable or null]
+var _items: Array = []  # [delay_seconds: float, callable or null, object id of the callable]
 var _elapsed := 0.0
 var _running := false
 ## Set by Effects: re-registers the queue for ticking when it wakes up.
@@ -29,13 +29,13 @@ var _on_wake := Callable()
 
 
 func add(delay_seconds: float, fn: Callable) -> RefCounted:
-	_items.append([maxf(0.0, delay_seconds), fn])
+	_items.append([maxf(0.0, delay_seconds), fn, fn.get_object_id()])
 	_wake()
 	return self
 
 
 func add_wait(seconds: float) -> RefCounted:
-	_items.append([maxf(0.0, seconds), null])
+	_items.append([maxf(0.0, seconds), null, 0])
 	_wake()
 	return self
 
@@ -59,7 +59,7 @@ func skip_all() -> void:
 	while not _items.is_empty() and guard < 10000:
 		guard += 1
 		var it: Array = _items.pop_front()
-		_call(it[1])
+		_call(it[1], it[2])
 	_elapsed = 0.0
 	_finish()
 
@@ -85,7 +85,7 @@ func tick(scaled_delta: float) -> bool:
 			return true
 		_elapsed -= float(it[0])
 		_items.pop_front()
-		_call(it[1])
+		_call(it[1], it[2])
 	if _items.is_empty():
 		_elapsed = 0.0
 		_finish()
@@ -106,6 +106,9 @@ func _finish() -> void:
 	finished.emit()  # a handler may add() again, which wakes the queue
 
 
-func _call(fn: Variant) -> void:
-	if fn is Callable and (fn as Callable).is_valid():
+## The id was read when the event was added. A lambda keeps a bare pointer to its
+## screen, so asking the lambda after the screen was freed may find another
+## object at the same address.
+func _call(fn: Variant, object_id: int) -> void:
+	if fn is Callable and is_instance_id_valid(object_id) and (fn as Callable).is_valid():
 		(fn as Callable).call()

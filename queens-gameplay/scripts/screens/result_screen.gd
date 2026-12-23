@@ -23,11 +23,12 @@ extends Control
 ##
 ## Scores and winners come only from `game.result` (PROTOCOL.md): nothing is
 ## computed client-side. The "+N" per card is the printed value of that
-## card's rank (Q=0, J/K=10, A=1); the score box counts to the server's score.
+## card's points; the score box counts to the server's score.
 
 signal reveal_finished
 
 const Protocol = preload("res://scripts/protocol.gd")
+const Device = preload("res://scripts/device.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 const HandView = preload("res://scripts/ui/hand_view.gd")
 const TableBackground = preload("res://scripts/ui/table_background.gd")
@@ -56,7 +57,7 @@ var _col: VBoxContainer
 var _title_box: HBoxContainer
 var _letters: Array = []            # per-letter Labels
 var _reason: Label
-var _plaques_box: VBoxContainer
+var _plaques_box: Container
 var _buttons: HBoxContainer
 var _again_btn: Button
 var _menu_btn: Button
@@ -111,8 +112,16 @@ func _ready() -> void:
 	_reason.modulate.a = 0.0
 	_col.add_child(_reason)
 
-	_plaques_box = UI.vbox(12)
-	_plaques_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	if _two_columns():
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.add_theme_constant_override("h_separation", 12)
+		grid.add_theme_constant_override("v_separation", 10)
+		_plaques_box = grid
+	else:
+		var rows := UI.vbox(12)
+		rows.alignment = BoxContainer.ALIGNMENT_CENTER
+		_plaques_box = rows
 	_plaques_box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_plaques_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_col.add_child(_plaques_box)
@@ -134,7 +143,7 @@ func _ready() -> void:
 	_status.visible = false
 	_col.add_child(_status)
 
-	_skip_hint = UI.label("Space / click to skip", UI.FS_SMALL, Color(UI.COLOR_TEXT, 0.6))
+	_skip_hint = UI.label(Device.hint("Space / click to skip", "Tap to skip"), UI.FS_SMALL, Color(UI.COLOR_TEXT, 0.6))
 	_skip_hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	_skip_hint.offset_left = -360
 	_skip_hint.offset_top = -50
@@ -152,6 +161,11 @@ func _ready() -> void:
 	_reveal()
 
 
+## Three or four hands do not fit under each other on a phone.
+func _two_columns() -> bool:
+	return Device.is_phone() and Protocol.result_players(Protocol.result(GameState.game)).size() > 2
+
+
 # --- build --------------------------------------------------------------------------
 
 func _build() -> void:
@@ -164,7 +178,7 @@ func _build() -> void:
 	var winners := Protocol.result_winners(res)
 	var reason := Protocol.result_reason(res)
 
-	if reason == Protocol.REASON_ABANDONED:
+	if reason == Protocol.REASON_ABANDONED and winners.is_empty():
 		title = "Game abandoned"
 		_title_abandoned = true
 	elif winners.has(me):
@@ -178,7 +192,10 @@ func _build() -> void:
 	elif reason == Protocol.REASON_DECK_EMPTY:
 		_reason.text = "No cards left to draw. Lowest score wins."
 	elif reason == Protocol.REASON_ABANDONED:
-		_reason.text = "%s left the game. Nobody wins." % GameState.player_name(Protocol.result_left_player(res))
+		_reason.text = "%s left the game.%s" % [GameState.player_name(Protocol.result_left_player(res)),
+			" Nobody wins." if winners.is_empty() else ""]
+	elif reason == Protocol.REASON_TURN_LIMIT:
+		_reason.text = "The game reached its turn limit. Lowest score wins."
 	else:
 		_reason.text = reason
 
@@ -192,7 +209,13 @@ func _build() -> void:
 		first = false
 		var id := Protocol.result_player_id(pr)
 		var is_winner := winners.has(id)
-		var entry := _make_plaque(GameState.player_name(id), id == me, is_winner, Protocol.result_hand(pr), Protocol.result_score(pr))
+		var shown_name: String = GameState.player_name(id)
+		if Protocol.result_forfeited(res).has(id):
+			shown_name += " (left)"
+		var adjustment := Protocol.result_adjustment(pr)
+		if adjustment != 0:
+			_reason.text += "  %s: %+d for the call." % [GameState.player_name(id), adjustment]
+		var entry := _make_plaque(shown_name, id == me, is_winner, Protocol.result_hand(pr), Protocol.result_score(pr))
 		_plaques.append(entry)
 		_plaques_box.add_child(entry["panel"])
 
@@ -234,13 +257,15 @@ func _make_plaque(display_name: String, is_me: bool, is_winner: bool, hand: Arra
 
 	# Left: name chip + "(you)" + score box (with a flame behind it for winners).
 	var left := UI.vbox(6)
-	left.custom_minimum_size = Vector2(280, 0)
+	left.custom_minimum_size = Vector2(240 if _two_columns() else 280, 0)
 	left.alignment = BoxContainer.ALIGNMENT_CENTER
 	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(left)
 	var name_row := UI.hbox(8)
 	name_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	left.add_child(name_row)
+	if Device.is_phone() and display_name.length() > 14:
+		display_name = display_name.left(13) + "…"
 	var chip := UI.chip(display_name, C_GOLD if is_winner else UI.COLOR_BLUE, UI.FS_SMALL)
 	name_row.add_child(chip)
 	if is_me:
@@ -305,7 +330,8 @@ func _make_plaque(display_name: String, is_me: bool, is_winner: bool, hand: Arra
 func _size_hand(hand_view: Control, n: int) -> void:
 	var cs: Vector2 = hand_view.card_size
 	var sp: float = hand_view.spacing
-	var w: float = cs.x * maxi(n, 4) + sp * maxi(n - 1, 3) + 8.0
+	var slots := 4 if _two_columns() else maxi(n, 4)  # more cards overlap
+	var w: float = cs.x * slots + sp * (slots - 1) + 8.0
 	hand_view.custom_minimum_size = Vector2(w, cs.y + (8.0 if cs == CARD_SIZE_SMALL else 16.0))
 
 
@@ -481,12 +507,12 @@ func _score_card(e: Dictionary, i: int) -> void:
 	var card = e["hand"].cards()[i]
 	var faces: Array = e["cards"]
 	var face: Dictionary = faces[i] if faces[i] is Dictionary else {}
-	var rank := int(face.get("rank", 0))
-	var value := _card_value(rank)
+	var value := Protocol.card_points(face)
 	var centre: Vector2 = card.get_global_rect().get_center()
 	Effects.juice_up(card, 0.3, 0.1, 0.4)
-	Effects.float_text(centre + Vector2(0, -10), "+%d" % value, _value_color(rank), 40)
-	Effects.burst(centre, _value_color(rank), 8)
+	if value >= 0:  # an old server does not say
+		Effects.float_text(centre + Vector2(0, -10), "+%d" % value, _value_color(value), 40)
+		Effects.burst(centre, _value_color(value), 8)
 
 
 func _count_score(e: Dictionary) -> void:
@@ -500,19 +526,10 @@ func _count_score(e: Dictionary) -> void:
 	counter.finished.connect(func(_v: int) -> void: Effects.juice_up(counter, 0.4, 0.06, 0.4), CONNECT_ONE_SHOT)
 
 
-## Printed value of a rank for the "+N" float (Q=0, J/K=10, A=1). Display only.
-func _card_value(rank: int) -> int:
-	if rank == 12:
-		return 0
-	if rank >= 11:
-		return 10
-	return rank
-
-
-func _value_color(rank: int) -> Color:
-	if rank == 12:
+func _value_color(points: int) -> Color:
+	if points == 0:
 		return C_RARE
-	if rank >= 11:
+	if points >= 10:
 		return C_MULT
 	return C_BASE
 
@@ -616,7 +633,7 @@ func skip() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not _revealing:
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE:
+	if event.is_action_pressed("draw") or event.is_action_pressed("ui_accept"):
 		skip()
 		get_viewport().set_input_as_handled()
 
@@ -628,6 +645,11 @@ func _gui_input(event: InputEvent) -> void:
 
 
 # --- server --------------------------------------------------------------------------
+
+## Where keys and pads start on this screen.
+func default_focus() -> Control:
+	return _again_btn
+
 
 func _on_server_error(_code: String, text: String, _request_type: String) -> void:
 	_status.text = text

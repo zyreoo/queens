@@ -15,7 +15,7 @@ on screen must still be renderable from `GameState.game` alone (a rejoin
 replays no events), so treat these signals as triggers for animation, not as
 the source of truth.
 
-Protocol: `queens-server-go/PROTOCOL.md` version 2. All wire names live in
+Protocol: `queens-server-go/PROTOCOL.md` version 3 (version 2 servers still work). All wire names live in
 `scripts/protocol.gd`; read fields through its accessors
 (`Protocol.card_rank(card)`, `Protocol.action_type(a)`, …), not by key.
 
@@ -33,6 +33,11 @@ Protocol: `queens-server-go/PROTOCOL.md` version 2. All wire names live in
 | `phase()` | `selecting`, `playing`, `finished` or `""`. |
 | `step()` | While playing: `draw`, `decide`, `king_peek`, `jack_swap`. |
 | `is_my_turn()`, `my_step_is(step)` | Turn helpers. |
+| `turn_seconds_left()` | Seconds until the server moves for whoever must act; `-1` when no timer runs. |
+| `server_now_msec()` | The server's clock in Unix ms. Use it for every deadline, never the PC clock. |
+| `is_queued()`, `queue_seconds_left()` | Waiting at a Quick Play table / longest remaining wait. `leave_room()` cancels it. |
+| `snap_open()` | A card just landed in the centre and I may throw in one of the same rank. Closes by itself, without a state. |
+| `am_auto()`, `resume()` | The server plays my seat (two missed turns) / take it back. |
 | `seat_order()`, `opponents()` | Player ids in turn order; opponents start after me. |
 | `hand_of(id)` | That player's `hands[]` entry (`cards` in hand order). |
 | `peeked_face(card_id)` | The face I peeked at (initial selection or King) for the next 4 s, else `{}`. |
@@ -50,7 +55,7 @@ Protocol: `queens-server-go/PROTOCOL.md` version 2. All wire names live in
 | `final_round_started(caller_id)` | Someone called QUEENS. | Big "QUEENS!" banner, final-round tint. |
 | `peeked(reason, cards)` | A private `peek`: `initial` (2 cards) or `king` (1 card). | Flip those cards up for a few seconds. |
 | `left_room(reason)` | I am out of the room. | Back to the menu. |
-| `server_error(code, text, request_type)` | The server refused something. `text` is ready to show. | Toast. |
+| `server_error(code, text, request_type)` | The server refused something. `text` is ready to show. Not sent for requests the client makes on its own (`Protocol.BACKGROUND_REQUESTS`). | Toast. Whoever waits for one request compares the `request_id` from `Network.server_error(msg)`. |
 | `room_list_changed` | The public room list changed (pushed by the server). | Refresh the list. |
 
 `action_applied(action)`: read it with `Protocol.action_*`.
@@ -72,6 +77,154 @@ a Jack swap), so you can find "the same card" before and after a move by id.
 `state_changed(state)` (`DISCONNECTED`, `CONNECTING`, `CONNECTED`, `RECONNECTING`)
 and `connection_error(text)` drive the connection overlay.
 `Network.incompatible` is true when the server speaks another protocol version.
+
+| Signal | When |
+|---|---|
+| `session_ready(in_room)` | The connection is usable: hello received and, if we had a seat, the rejoin answered. `in_room` = back in our seat, fresh state applied. |
+| `session_lost` | It stopped being usable. Game input is refused until the next `session_ready`. |
+
+`state_changed(CONNECTED)` only means the socket is open. Ask
+`Network.is_connected_to_server()`, which is true between `session_ready` and
+`session_lost`.
+
+#### For the app lifecycle (mobile, `app_lifecycle.gd`)
+
+| Call | Effect |
+|---|---|
+| `Network.set_paused(true)` | App in the background. No reconnect attempts, no timeouts; the session token is kept. The socket is left alone: the OS may or may not kill it. |
+| `Network.set_paused(false)` | App in front again. If the link looks alive, it must answer a ping within 5 s or it is replaced. If it is down, it reconnects at once with a new `WebSocketPeer`. |
+| `Network.retry_now()` | The same check/reconnect on demand (Retry button, network change). Does nothing while paused. |
+
+All are safe to call repeatedly and in any state. `set_paused` acts only when the
+value changes, so forwarding both the focus and the pause notifications is fine.
+The server keeps a seat for `reconnect_grace_seconds` (120 s by default); after
+that the rejoin fails and `GameState.left_room("session_expired")` fires.
+
+#### Optional server features
+
+`Network.supports(Protocol.FEATURE_*)` says whether this server has a feature.
+Hide the control when it is false.
+
+`Network.authenticated`: the server accepted our Steam ticket. Guests have every
+feature, so no screen needs it to work.
+
+`Network.asleep`: the server closed the connection because we sat in the menu
+for a minute without refreshing the list. It is not an error and there is no
+automatic reconnect; the menu wakes it on any input. The room list is refreshed
+every 30 s while somebody is there (input in the last 5 minutes).
+
+#### Heartbeat
+
+After 10 s without any message the client sends a `ping`. After 25 s without any
+message it drops the socket and reconnects. The server must also say hello, and
+answer a rejoin, within 8 s each. The backoff resets only on `session_ready`.
+
+#### Sending
+
+`Network.send(msg)` returns the `request_id`, or `""` when it was refused.
+Offline, only `list_rooms`, `create_room` and `join_room` are kept (the newest of
+each) and sent after `session_ready`. Game intents are refused and never replayed.
+
+### Keyboard and controller
+
+The actions are in `project.godot`:
+
+| Action | Keyboard | Pad (Xbox names) |
+|---|---|---|
+| `ui_up/down/left/right` | arrows | D-pad, left stick |
+| `ui_accept` | Enter | A |
+| `ui_cancel` (undo a half-made choice, close) | Esc | B |
+| `draw` | Space | X |
+| `discard` | D | LB |
+| `snap` | S | Y |
+| `queens` | Q | RB |
+| `emote` | E | View |
+| `pause` (settings) | Esc | Menu |
+
+- Space is not `ui_accept`: a button keeps the focus after a click, and Space
+  would press it again (QUEENS, Leave).
+- `scripts/input_device.gd` knows what is in use. `InputDevice.prompt("snap")` is
+  the name of the button; nodes in the group `input_prompts` get
+  `refresh_prompts()` when the device changes.
+- `scripts/ui/focus_cursor.gd` frames whatever has the focus. A new control only
+  has to be focusable. A screen says where the cursor starts with
+  `default_focus() -> Control`.
+- Cards and the deck are focusable exactly while a click on them would work.
+- A text field edited with a pad opens the Steam keyboard
+  (`SteamManager.show_keyboard`).
+
+### Settings
+
+`scripts/ui/settings_panel.gd`, one instance in `app.gd`. Open it with
+`get_tree().call_group("app", "open_settings")` or Esc. It is in the group
+`back_handler`. All values live in `Effects.settings` (section `[fx]` of
+`user://settings.cfg`); music players go on the audio bus `Music`.
+
+### Snap, emotes, points
+
+- SNAP (or S) arms, the next hand card clicked is thrown in. A wrong card costs
+  a penalty card, so a single click never snaps.
+- `Network.emotes` lists the emote ids of the server, `Network.emote(msg)` fires
+  for everyone's emotes, mine included.
+- `Protocol.card_points(card)` is the only source of card values; `-1` means the
+  server did not say, then show nothing.
+
+### Turn countdown
+
+`UI.countdown_chip(color)` returns a chip that shows the time left while its
+`active` is true, turns red for the last 5 seconds and hides itself when the
+server has no timer. It sits in the opponent plaques and in my own.
+
+### App lifecycle (`scripts/app_lifecycle.gd`, autoload `AppLifecycle`)
+
+| Member | Meaning |
+|---|---|
+| `entered_background`, `entered_foreground` | The app left the screen / is back. It already calls `Network.set_paused()`; the current scene is frozen in between. |
+| `foreground_fps` | Frame cap while in front (0 = vsync). Set this, never `Engine.max_fps`. |
+| `back_requested` | Android back button, handled by `scripts/ui/back_handler.gd`. |
+
+**Back button for popups:** a panel that should close on back joins the group
+`"back_handler"` and has `handle_back() -> bool` (true = I handled it). In a
+room, back opens a "Leave?" dialog.
+
+### Quality preset (`Effects`, setting `quality`)
+
+For the settings screen: `Effects.set_setting("quality", "auto" | "high" | "mobile")`,
+saved in `user://settings.cfg` `[fx] quality`. `auto` (default) is mobile on phones
+and tablets, high elsewhere. It applies live. Code that draws something costly reads
+`Effects.lite` (true = mobile) and listens to `Effects.settings_changed("quality")`.
+
+Mobile means: CRT off, background drawn at a third of the resolution 12 times a
+second, one shared material per card look (no tilt, foil or sweep), half the
+particles, 60 fps in a room and 30 in the menu. `crt_enabled` follows the preset
+only until the player sets it; `Effects.setting("crt_enabled")` is always the value
+in effect. Never write uniforms on a card's `Face` material in this mode: it is shared.
+
+### Privacy panel (`scripts/ui/privacy_dialog.gd`)
+
+`PrivacyDialog.open(control)` shows the policy link and **Delete my data** (server
+request when supported, with a Steam ticket or the session token; then name, settings
+and session on this device). It is in the settings and in the phone and tablet menu,
+and works from inside a room too. `AppLifecycle.data_deleted` fires afterwards: a
+screen that shows a saved value (name, settings) reloads it then.
+
+### Phones and tablets (`scripts/device.gd`, `scripts/ui/touch_layout.gd`, `scripts/ui/touch_table.gd`)
+
+One logical px is 6/11 pt on a touch screen, so 22 px text is 12 pt and a phone is
+about 1470 x 660 logical px. What a new screen or panel has to know:
+
+- Every button, text field and drop-down gets 44 pt by itself, also when created
+  later. Something else that takes taps (a panel with `gui_input`) sets
+  `custom_minimum_size.y = Device.min_target()`.
+- Font sizes below 22 are too small.
+- The first `MarginContainer` of a screen receives the safe-area margins.
+- Text that says "click" goes through `Device.hint("Click ...", "Tap ...")`.
+- `tooltip_text` of a button is shown on a long press.
+- A panel taller than 640 px needs a `ScrollContainer`.
+
+Check it with `tools/touch_audit.sh [folder for screenshots]`: it opens every screen
+at five sizes and fails on small targets, small text or anything outside the safe
+area. A new screen is added in `tests/touch_audit.gd` with one `_audit("name")` call.
 
 ## Game screen (`scripts/screens/game_screen.gd`)
 

@@ -24,6 +24,7 @@ extends Control
 ## press), light bars sweep the plaques and pixel sparkles drift.
 
 const Protocol = preload("res://scripts/protocol.gd")
+const Device = preload("res://scripts/device.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 const TableBackground = preload("res://scripts/ui/table_background.gd")
 
@@ -42,6 +43,12 @@ const COPIED_SECONDS := 1.2
 @onready var _invite_btn: Button = $Body/Column/Buttons/InviteBtn
 @onready var _status: JuicyLabel = $Body/Column/Status
 
+var _options_box: HFlowContainer
+var _option_controls: Dictionary = {}   # option key -> OptionButton / CheckBox (host only)
+var _options_sig := ""
+var _queue_secs := -1
+var _bot_level: OptionButton
+var _add_bot_btn: Button
 var _code_chip: PanelContainer
 var _code_label: Label
 var _code_text := ""
@@ -63,10 +70,19 @@ func _ready() -> void:
 	var sparkles := Effects.sparkles(self, [UI.COLOR_GOLD, UI.COLOR_CREAM])
 	move_child(sparkles, 1)
 	_build_code_chip()
+	if Device.is_touch():
+		($Body/Column/CodeHint as Label).text = "tap the code to copy it · share it to invite friends"
 	_wire_button(_ready_btn, _toggle_ready)
 	_wire_button(_leave_btn, func() -> void: GameState.leave_room())
 	_wire_button(_invite_btn, _invite_friends)
 	_invite_btn.visible = SteamManager.is_steam_ready
+	_build_bot_controls()
+	_options_box = HFlowContainer.new()
+	_options_box.name = "Options"
+	_options_box.alignment = FlowContainer.ALIGNMENT_CENTER
+	_options_box.add_theme_constant_override("h_separation", 24)
+	_ready_btn.get_parent().add_sibling(_options_box)
+	_options_box.get_parent().move_child(_options_box, _ready_btn.get_parent().get_index())
 	GameState.room_changed.connect(_refresh)
 	GameState.server_error.connect(func(_c: String, text: String, _t: String) -> void: _set_status(text, true))
 	_refresh()
@@ -79,6 +95,11 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
+	if GameState.is_queued():
+		var secs := ceili(GameState.queue_seconds_left())
+		if secs != _queue_secs:
+			_queue_secs = secs
+			_set_status("Finding players… starting in %d s at most, bots take the free seats." % secs, false)
 	for id in _plaques:
 		var p: Dictionary = _plaques[id]
 		var node: Control = p["node"]
@@ -101,11 +122,94 @@ func _wire_button(b: Button, on_pressed: Callable) -> void:
 	Effects.wire_button(b)
 
 
+## Host only: a level picker and "ADD BOT", next to the other buttons.
+func _build_bot_controls() -> void:
+	_bot_level = OptionButton.new()
+	for level in Protocol.BOT_LEVELS:
+		_bot_level.add_item(str(level).capitalize())
+	_bot_level.select(1)
+	_bot_level.tooltip_text = "Bot level"
+	_ready_btn.get_parent().add_child(_bot_level)
+	_add_bot_btn = UI.button("ADD BOT", func() -> void:
+		Network.send(Protocol.add_bot(Protocol.BOT_LEVELS[_bot_level.selected])), UI.FS_BODY, "cyan")
+	Effects.wire_button(_add_bot_btn)
+	_ready_btn.get_parent().add_child(_add_bot_btn)
+
+
+## The host edits the options, everyone else reads them. Rebuilt only when the
+## set of options or the host changes; otherwise the values are updated in place
+## so an open drop-down survives other people's changes.
+func _refresh_options(editable: bool) -> void:
+	var options := Protocol.room_options(GameState.room)
+	var specs := Protocol.ROOM_OPTIONS.filter(func(s: Dictionary) -> bool: return options.has(s.key))
+	var sig := "%s|%s" % [editable, specs.map(func(s: Dictionary) -> String: return s.key)]
+	if sig != _options_sig:
+		_options_sig = sig
+		_option_controls.clear()
+		for c in _options_box.get_children():
+			_options_box.remove_child(c)
+			c.queue_free()
+		for spec in specs:
+			_options_box.add_child(_make_option(spec, editable))
+	for spec in specs:
+		var value: Variant = options[spec.key]
+		var control: Control = _option_controls[spec.key]
+		if control is OptionButton:
+			var list := control as OptionButton
+			var at := _option_index(spec, value)
+			if at < 0:  # a value we do not offer: show it anyway
+				list.add_item(Protocol.option_text(spec, value))
+				at = list.item_count - 1
+			list.select(at)
+		elif control is CheckBox:
+			(control as CheckBox).set_pressed_no_signal(value == true)
+		else:
+			(control as Label).text = "%s: %s" % [spec.label, Protocol.option_text(spec, value)]
+
+
+func _option_index(spec: Dictionary, value: Variant) -> int:
+	for i in spec.values.size():
+		# JSON numbers are floats: compare as numbers, not with find().
+		if str(spec.values[i]) == (str(int(value)) if value is float else str(value)):
+			return i
+	return -1
+
+
+func _make_option(spec: Dictionary, editable: bool) -> Control:
+	var key: String = spec.key
+	if not editable:
+		var text := UI.label("", UI.FS_SMALL, UI.COLOR_TEXT)
+		_option_controls[key] = text
+		return text
+	if not spec.has("values"):
+		var check := CheckBox.new()
+		check.text = spec.label
+		check.toggled.connect(func(on: bool) -> void: Network.send(Protocol.set_options({key: on})))
+		_option_controls[key] = check
+		return check
+	var row := UI.hbox(8)
+	row.add_child(UI.label(spec.label, UI.FS_BODY))
+	var list := OptionButton.new()
+	for v in spec.values:
+		list.add_item(Protocol.option_text(spec, v))
+	list.item_selected.connect(func(i: int) -> void:
+		if i < spec.values.size():
+			Network.send(Protocol.set_options({key: spec.values[i]})))
+	row.add_child(list)
+	_option_controls[key] = list
+	return row
+
+
+## Where keys and pads start on this screen.
+func default_focus() -> Control:
+	return _ready_btn if _ready_btn.is_visible_in_tree() else _leave_btn
+
+
 func _build_code_chip() -> void:
 	_code_chip = UI.chip("······", UI.COLOR_GOLD, UI.FS_HEADING)
 	_code_chip.mouse_filter = Control.MOUSE_FILTER_STOP
 	_code_chip.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_code_chip.tooltip_text = "Click to copy the room code"
+	_code_chip.tooltip_text = Device.hint("Click to copy the room code", "Tap to copy the room code")
 	var sb := _code_chip.get_theme_stylebox("panel") as StyleBoxFlat
 	if sb != null:
 		sb.content_margin_left = 28
@@ -114,9 +218,12 @@ func _build_code_chip() -> void:
 		sb.content_margin_bottom = 10
 		sb.border_width_bottom = 6
 	_code_label = _code_chip.get_node("Text") as Label
+	_code_chip.focus_mode = Control.FOCUS_ALL
 	_code_chip.gui_input.connect(_on_code_input)
 	_code_chip.mouse_entered.connect(func() -> void: _hover_chip(true))
 	_code_chip.mouse_exited.connect(func() -> void: _hover_chip(false))
+	if Device.is_touch():
+		_code_chip.custom_minimum_size.y = Device.min_target()
 	_code_box.add_child(_code_chip)
 
 
@@ -136,6 +243,10 @@ func _hover_chip(on: bool) -> void:
 
 
 func _on_code_input(ev: InputEvent) -> void:
+	if ev.is_action_pressed("ui_accept"):
+		_copy_code()
+		_code_chip.accept_event()
+		return
 	if ev is InputEventMouseButton and ev.pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 		_copy_code()
 
@@ -146,10 +257,6 @@ func _invite_friends() -> void:
 		_set_status("Pick friends in the Steam overlay.", false)
 	else:
 		_copy_code()
-
-
-func _exit_tree() -> void:
-	SteamManager.clear_room_presence()
 
 
 func _copy_code() -> void:
@@ -177,7 +284,6 @@ func _refresh() -> void:
 	_title.set_text_juicy(Protocol.room_name(room))
 	if code != _code_text:
 		_code_text = code
-		SteamManager.set_room_presence(code)   # friends can "Join game" from Steam
 		if _copied_tween == null or not _copied_tween.is_running():
 			_code_label.text = code
 		Effects.juice_up(_code_chip, 0.3, 0.08)
@@ -196,7 +302,7 @@ func _refresh() -> void:
 			continue
 		var id := Protocol.player_id_of(p)
 		var is_ready := Protocol.player_ready(p)
-		all_ready = all_ready and is_ready
+		all_ready = all_ready and (is_ready or Protocol.player_is_bot(p))
 		if id == GameState.player_id:
 			me_ready = is_ready
 		seen[id] = true
@@ -213,18 +319,32 @@ func _refresh() -> void:
 		if not _first_refresh:
 			Effects.juice_up(_ready_btn, 0.3, 0.05)
 	var enough := players.size() >= Protocol.MIN_PLAYERS
-	_ready_btn.disabled = Protocol.room_phase(room) == Protocol.ROOM_IN_GAME
+	var waiting: bool = GameState.is_queued()
+	var in_game := Protocol.room_phase(room) == Protocol.ROOM_IN_GAME
+	_ready_btn.disabled = in_game
+	_ready_btn.visible = not waiting
+	_leave_btn.text = "CANCEL" if waiting else "LEAVE"
+	var can_add_bots: bool = GameState.is_host() and Network.supports(Protocol.FEATURE_BOTS) \
+		and not in_game and not waiting
+	_bot_level.visible = can_add_bots
+	_add_bot_btn.visible = can_add_bots
+	_options_box.visible = not waiting
+	_refresh_options(GameState.is_host() and not in_game)
+	_add_bot_btn.disabled = players.size() >= Protocol.room_max_players(room)
 
 	# The server starts the game by itself once 2+ players are all ready.
-	if Protocol.room_phase(room) == Protocol.ROOM_IN_GAME:
+	if waiting:
+		_queue_secs = -1  # _process writes the countdown
+	elif in_game:
 		_set_status("A game is running in this room…", false)
-	elif not enough:
-		_set_status("Waiting for more players (at least %d). The game starts when everyone is ready." % Protocol.MIN_PLAYERS, false)
+	elif not enough and not (Protocol.room_options(room).get("fill_with_bots", false) == true):
+		_set_status("Waiting for more players (at least %d). %s" % [Protocol.MIN_PLAYERS,
+			"Invite someone or add a bot." if can_add_bots else "The game starts when everyone is ready."], false)
 	elif not all_ready:
 		_set_status("The game starts as soon as everyone is ready.", false)
 	else:
 		_set_status("Everyone is ready. Starting…", false)
-	var everyone_ready := enough and all_ready
+	var everyone_ready := enough and all_ready and not waiting
 	if everyone_ready and not _all_ready_before:
 		AudioManager.play("your_turn")
 		Effects.juice_up(_status, 0.2, 0.02)
@@ -238,7 +358,12 @@ func _upsert_plaque(id: String, p: Dictionary, is_host: bool, index: int) -> voi
 	var is_me := id == GameState.player_id
 	var is_ready := Protocol.player_ready(p)
 	var connected := Protocol.player_connected(p)
-	var sig := "%s|%s|%s|%s|%s" % [Protocol.player_name_of(p), is_host, is_ready, connected, is_me]
+	var is_bot := Protocol.player_is_bot(p)
+	var removable: bool = is_bot and GameState.is_host() and Protocol.room_phase(GameState.room) != Protocol.ROOM_IN_GAME \
+		and not GameState.is_queued()
+	var kickable: bool = not is_bot and not is_me and Network.supports(Protocol.FEATURE_KICK) and GameState.is_host() \
+		and Protocol.room_phase(GameState.room) != Protocol.ROOM_IN_GAME and not GameState.is_queued()
+	var sig := "%s|%s|%s|%s|%s|%s|%s" % [Protocol.player_name_of(p), is_host, is_ready, connected, is_me, removable, kickable]
 	var entry: Dictionary = _plaques.get(id, {})
 	var node: PanelContainer = entry.get("node", null)
 	var is_new := node == null or not is_instance_valid(node)
@@ -301,7 +426,11 @@ func _upsert_plaque(id: String, p: Dictionary, is_host: bool, index: int) -> voi
 	var chips := UI.hbox(8)
 	chips.alignment = BoxContainer.ALIGNMENT_CENTER
 	chips.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if not connected:
+	if is_bot:
+		chips.add_child(UI.chip("BOT · %s" % Protocol.player_bot_level(p).to_upper(), UI.COLOR_CYAN))
+		if removable:
+			chips.add_child(UI.button("Remove", func() -> void: Network.send(Protocol.remove_bot(id)), UI.FS_SMALL, "ghost"))
+	elif not connected:
 		chips.add_child(UI.chip("DISCONNECTED", UI.COLOR_RED))
 	elif is_ready:
 		var ready_chip := UI.chip("READY", UI.COLOR_GREEN)
@@ -314,10 +443,29 @@ func _upsert_plaque(id: String, p: Dictionary, is_host: bool, index: int) -> voi
 		var waiting := UI.label("not ready", UI.FS_SMALL, UI.COLOR_MUTED)
 		waiting.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		chips.add_child(waiting)
+	if kickable:
+		chips.add_child(_kick_button(id))
 	col.add_child(chips)
 	if ready_changed:
 		Effects.juice_up(node, 0.25, 0.04)
 		AudioManager.play("card_drop" if is_ready else "card_slide")
+
+
+## The player cannot come back, so the first press only asks.
+func _kick_button(id: String) -> Button:
+	var btn := UI.button("Kick", Callable(), UI.FS_SMALL, "ghost")
+	btn.tooltip_text = "Remove this player. They cannot join this room again."
+	var armed_until := [0]
+	btn.pressed.connect(func() -> void:
+		if Time.get_ticks_msec() < armed_until[0]:
+			Network.send(Protocol.kick(id))
+			return
+		armed_until[0] = Time.get_ticks_msec() + 3000
+		btn.text = "Sure?"
+		var tw := btn.create_tween()
+		tw.tween_interval(3.0)
+		tw.tween_callback(func() -> void: btn.text = "Kick"))
+	return btn
 
 
 func _remove_plaque(id: String) -> void:

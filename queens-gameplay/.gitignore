@@ -2,6 +2,12 @@
 build/
 
 # steam_appid.txt is intentionally committed with 480 (Valve's "Spacewar" test app) so
-# Steam initializes while developing. It is NOT exported into the game: Steam sets the
-# App ID itself when it launches the game. Before release replace 480 with the real
-# App ID here and in scripts/steam_manager.gd (APP_ID). See ../STEAM.md.
+# Steam initializes while developing. SteamManager reads the App ID from it, so the
+# export presets must include it. Replace 480 with the real App ID before release.
+# See ../STEAM.md.
+
+# Godot's Gradle project (Project > Install Android Build Template); regenerated per machine
+/android/
+# Release signing keys never belong in the repo
+*.keystore
+*.jks

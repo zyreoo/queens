@@ -31,6 +31,7 @@ extends Control
 ## rows are the theme's felt/gold and navy plaques, no colour overrides.
 
 const Protocol = preload("res://scripts/protocol.gd")
+const Device = preload("res://scripts/device.gd")
 const AppConfig = preload("res://scripts/app_config.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 const TableBackground = preload("res://scripts/ui/table_background.gd")
@@ -49,6 +50,12 @@ const LOGO_PHASE_STEP := 0.35
 const ROW_LIFT_PX := 4.0
 const ENTRY_SLIDE_PX := 520.0
 const LETTER_POP_STAGGER := 0.07
+## The server closes connections that sit in the menu for 60 s. Keep the room
+## list alive while somebody is here; after AWAY_MSEC without input let it close.
+const LIST_REFRESH_SECONDS := 30.0
+const AWAY_MSEC := 300000
+const VERSION_CLICKS := 5
+const VERSION_CLICK_GAP_MSEC := 800
 
 @onready var _body: MarginContainer = $Body
 @onready var _logo: HBoxContainer = $Body/Column/LogoBox/Logo
@@ -71,17 +78,21 @@ const LETTER_POP_STAGGER := 0.07
 @onready var _quit_btn: Button = $Body/Column/Footer/QuitBtn
 
 var _busy := false
+var _quick_btn: Button
 var _conn_chip: PanelContainer
 var _chip_tween: Tween
 var _chip_state := ""
 var _logo_letters: Array[TextureRect] = []   # Q U E E N S
 var _logo_pop: Array = []             # Effects.Spring per letter: scale 0 -> 1 pop-in
-var _pending_code := ""               # room code from a Steam invite, joined once connected
 var _logo_mark: TextureRect                  # the crown part of the wordmark
 var _logo_rule: TextureRect                  # gold rule with the heart pip
 var _logo_time := 0.0
 var _rooms_signature := ""
 var _was_connected := false
+var _advanced: Control = null
+var _version_clicks := 0
+var _version_click_msec := 0
+var _last_input_msec := 0
 
 
 func _ready() -> void:
@@ -102,18 +113,34 @@ func _ready() -> void:
 	Network.state_changed.connect(func(_s: int) -> void: _refresh_status())
 	Network.connection_error.connect(func(_m: String) -> void: _refresh_status())
 	GameState.room_list_changed.connect(_fill_rooms)
-	Network.hello.connect(func(_m: Dictionary) -> void:
-		_request_rooms()
-		_join_pending())
+	Network.session_ready.connect(func(in_room: bool) -> void:
+		_refresh_status()
+		if not in_room:
+			_request_rooms())
+	# A request that was on its way when the line dropped gets no answer.
+	Network.session_lost.connect(func() -> void: _set_busy(false))
 	# Steam friend invites: "Join game" while running, or a cold launch via invite.
-	SteamManager.room_join_requested.connect(_on_invite_code)
-	_on_invite_code(SteamManager.take_pending_room_code())
 	GameState.server_error.connect(_on_server_error)
 	_fill_rooms()
 	_refresh_status()
 	# One request subscribes this connection: the server pushes list changes.
 	_request_rooms()
+	_last_input_msec = Time.get_ticks_msec()
+	var refresh := Timer.new()
+	refresh.wait_time = LIST_REFRESH_SECONDS
+	refresh.autostart = true
+	refresh.timeout.connect(func() -> void:
+		if Time.get_ticks_msec() - _last_input_msec < AWAY_MSEC:
+			_request_rooms())
+	add_child(refresh)
 	_play_entry()
+
+
+## Somebody is here: wake the connection if the server closed it for idling.
+func _input(_event: InputEvent) -> void:
+	_last_input_msec = Time.get_ticks_msec()
+	if Network.asleep:
+		Network.connect_to_server()
 
 
 func _process(delta: float) -> void:
@@ -180,17 +207,33 @@ func _build_controls() -> void:
 		saved = SteamManager.player_name   # Steam persona when available, "Player" otherwise
 	_name_edit.text = saved
 	_name_edit.text_changed.connect(func(_t: String) -> void: _store_name())
+	# Not clear(): that emits text_changed, which would save a name again.
+	AppLifecycle.data_deleted.connect(func() -> void: _name_edit.text = "")
 	_room_name_edit.max_length = Protocol.MAX_ROOM_NAME
 	for n in range(Protocol.MIN_PLAYERS, Protocol.MAX_PLAYERS + 1):
 		_max_players.add_item(str(n), n)
 	_max_players.select(_max_players.item_count - 1)
 	_code_edit.max_length = Protocol.ROOM_CODE_LENGTH + 4
+	_rooms_hint.text = Device.hint("Click a room to join.", "Tap a room to join.")
+	_code_edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_URL  # no autocorrect on a code
+	_code_edit.text_changed.connect(_uppercase_code)
 	_code_edit.text_submitted.connect(func(_t: String) -> void: _on_join_code())
+	_quick_btn = UI.button("QUICK PLAY", _on_quick_play, UI.FS_HEADING, "red")
+	_quick_btn.name = "QuickBtn"
+	_quick_btn.tooltip_text = "Play right away: people first, bots in the free seats after a few seconds."
+	Effects.wire_button(_quick_btn)
+	_name_edit.add_sibling(_quick_btn)
 	_wire_button(_create_btn, _on_create)
 	_wire_button(_join_btn, _on_join_code)
 	_wire_button(_refresh_btn, _on_refresh_pressed)
+	var settings_btn := UI.button("SETTINGS", func() -> void: get_tree().call_group("app", "open_settings"), 22, "ghost")
+	settings_btn.name = "SettingsBtn"
+	_quit_btn.add_sibling(settings_btn)
+	_quit_btn.get_parent().move_child(settings_btn, _quit_btn.get_index())
 	_wire_button(_quit_btn, func() -> void: get_tree().quit())
 	_version.text = _version_text()
+	_version.mouse_filter = Control.MOUSE_FILTER_STOP
+	_version.gui_input.connect(_on_version_input)
 
 
 ## The panels sit in plain Control slots (laid out by the HBox) and take the
@@ -282,6 +325,27 @@ func _on_create() -> void:
 	Network.send(Protocol.create_room(n, room_name, _public_check.button_pressed, max_p))
 
 
+## Where keys and pads start on this screen.
+func default_focus() -> Control:
+	return _quick_btn if _quick_btn.is_visible_in_tree() and not _quick_btn.disabled else _name_edit
+
+
+func _on_quick_play() -> void:
+	if _busy:
+		return
+	var n := _store_name()
+	_set_busy(true)
+	Network.send(Protocol.quick_play(n))
+
+
+## Codes are upper case; phones start in lower case.
+func _uppercase_code(text: String) -> void:
+	var caret := _code_edit.caret_column
+	if text != text.to_upper():
+		_code_edit.text = text.to_upper()
+		_code_edit.caret_column = caret
+
+
 func _on_join_code() -> void:
 	var code := _code_edit.text.strip_edges()
 	if code.is_empty():
@@ -294,7 +358,72 @@ func _on_join_code() -> void:
 
 
 func _on_refresh_pressed() -> void:
-	_request_rooms()
+	if Network.is_connected_to_server():
+		_request_rooms()
+	else:
+		Network.retry_now()
+
+
+# --- Advanced -> Server (hidden: 5 clicks on the version) -------------------------------
+
+func _on_version_input(ev: InputEvent) -> void:
+	if not (ev is InputEventMouseButton and ev.pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT):
+		return
+	var now := Time.get_ticks_msec()
+	_version_clicks = _version_clicks + 1 if now - _version_click_msec < VERSION_CLICK_GAP_MSEC else 1
+	_version_click_msec = now
+	if _version_clicks >= VERSION_CLICKS:
+		_version_clicks = 0
+		_open_advanced()
+
+
+func _open_advanced() -> void:
+	if _advanced != null:
+		return
+	_advanced = Control.new()
+	_advanced.name = "Advanced"
+	_advanced.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_advanced.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_advanced)
+	var dim := ColorRect.new()
+	dim.color = Color(UI.COLOR_INK, 0.72)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_advanced.add_child(dim)
+	var col := UI.centered_column(_advanced, 820.0)
+	col.add_child(UI.heading("Advanced"))
+	col.add_child(UI.label("Server", UI.FS_SMALL, UI.COLOR_MUTED))
+	var edit := LineEdit.new()
+	edit.name = "ServerEdit"
+	edit.placeholder_text = AppConfig.default_server_url()
+	edit.text = AppConfig.custom_server_url()
+	col.add_child(edit)
+	var note := UI.label("Leave empty to use the game's own server.", UI.FS_SMALL, UI.COLOR_MUTED)
+	col.add_child(note)
+	var save := func() -> void:
+		var text := edit.text.strip_edges()
+		var problem := AppConfig.url_problem(text) if not text.is_empty() else ""
+		if not problem.is_empty():
+			note.text = problem
+			note.add_theme_color_override("font_color", UI.COLOR_RED)
+			AudioManager.play("error")
+			return
+		AppConfig.save_custom_server_url(text)
+		_close_advanced()
+		Network.set_server_url(AppConfig.server_url())
+	edit.text_submitted.connect(func(_t: String) -> void: save.call())
+	var buttons := UI.hbox(16)
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_child(UI.button("Save", save, UI.FS_BODY, "gold"))
+	buttons.add_child(UI.button("Cancel", _close_advanced, UI.FS_BODY, "ghost"))
+	col.add_child(buttons)
+	edit.grab_focus()
+
+
+func _close_advanced() -> void:
+	if _advanced != null:
+		_advanced.queue_free()
+		_advanced = null
 
 
 func _join(code: String) -> void:
@@ -355,7 +484,7 @@ func _make_room_row(r: Dictionary) -> Control:
 	panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if joinable else Control.CURSOR_ARROW
 	panel.set_meta("code", code)
 	panel.set_meta("joinable", joinable)
-	panel.tooltip_text = "Click to join %s" % code if joinable else ("Full" if full else "A game is running")
+	panel.tooltip_text = Device.hint("Click to join %s", "Tap to join %s") % code if joinable else ("Full" if full else "A game is running")
 	slot.add_child(panel)
 
 	var row := UI.hbox(14)
@@ -382,7 +511,11 @@ func _make_room_row(r: Dictionary) -> Control:
 	else:
 		panel.mouse_entered.connect(func() -> void: _lift_row(panel, true))
 		panel.mouse_exited.connect(func() -> void: _lift_row(panel, false))
+	panel.focus_mode = Control.FOCUS_ALL
 	panel.gui_input.connect(func(ev: InputEvent) -> void: _on_row_input(panel, ev))
+	if Device.is_touch():
+		panel.mouse_filter = Control.MOUSE_FILTER_PASS  # a drag scrolls the list
+		panel.custom_minimum_size.y = Device.min_target()
 	return slot
 
 
@@ -399,11 +532,19 @@ func _lift_row(panel: Control, up: bool) -> void:
 
 
 func _on_row_input(panel: Control, ev: InputEvent) -> void:
-	if not (ev is InputEventMouseButton):
+	var click := ev as InputEventMouseButton
+	if click != null and click.button_index != MOUSE_BUTTON_LEFT:
 		return
-	var mb := ev as InputEventMouseButton
-	if mb.button_index != MOUSE_BUTTON_LEFT or not mb.pressed:
+	var clicked: bool = click != null and click.pressed
+	if click != null and Device.is_touch():
+		# Act when the finger leaves, unless it scrolled the list.
+		if click.pressed:
+			panel.set_meta("press", click.global_position)
+			return
+		clicked = Device.is_tap(panel.get_meta("press", Vector2.INF), click.global_position)
+	if not clicked and not ev.is_action_pressed("ui_accept"):
 		return
+	panel.accept_event()
 	# Single click joins; a double click arrives as press + press(double_click)
 	# and the busy flag swallows the second one.
 	if not panel.get_meta("joinable", false):
@@ -413,25 +554,6 @@ func _on_row_input(panel: Control, ev: InputEvent) -> void:
 	Effects.juice_up(panel, 0.08, 0.01)
 	AudioManager.play("button_press")
 	_on_room_activated(str(panel.get_meta("code")))
-
-
-## A room code from a Steam invite: join now if connected, else once hello arrives.
-func _on_invite_code(code: String) -> void:
-	code = code.strip_edges()
-	if code.is_empty():
-		return
-	_pending_code = code
-	_code_edit.text = code
-	_set_status("Joining %s from your Steam invite…" % code, UI.COLOR_GOLD_LIGHT)
-	_join_pending()
-
-
-func _join_pending() -> void:
-	if _pending_code.is_empty() or not Network.is_connected_to_server():
-		return
-	var code := _pending_code
-	_pending_code = ""
-	_join(code)
 
 
 ## Kept for callers of the old ItemList API: joins the room with that code.
@@ -467,8 +589,10 @@ func _set_status(text: String, color: Color) -> void:
 func _refresh_status() -> void:
 	var connected: bool = Network.is_connected_to_server()
 	_create_btn.disabled = _busy or not connected
+	_quick_btn.disabled = _busy or not connected
+	_quick_btn.visible = not connected or Network.supports(Protocol.FEATURE_QUICK_PLAY)
 	_join_btn.disabled = _busy or not connected
-	_refresh_btn.disabled = not connected
+	_refresh_btn.text = "REFRESH" if connected else "RETRY"
 	var color := UI.COLOR_MUTED
 	var text := ""
 	var chip_state := "offline"
@@ -480,6 +604,8 @@ func _refresh_status() -> void:
 	elif Network.connection_state == Network.State.CONNECTING or Network.connection_state == Network.State.CONNECTED:
 		text = "Connecting to %s…" % Network.url
 		chip_state = "connecting"
+	elif Network.asleep:
+		text = "Paused while you were away"
 	else:
 		color = UI.COLOR_ERROR
 		text = "Not connected to %s. %s" % [Network.url, Network.last_error]

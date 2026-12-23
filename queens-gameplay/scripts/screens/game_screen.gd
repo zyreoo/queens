@@ -44,6 +44,8 @@ const DeckStack = preload("res://scripts/ui/deck_stack.gd")
 const DiscardPile = preload("res://scripts/ui/discard_pile.gd")
 const CardSlot = preload("res://scripts/ui/card_slot.gd")
 const CARD_SCENE := preload("res://scenes/card.tscn")
+const Device = preload("res://scripts/device.gd")
+const TouchTable = preload("res://scripts/ui/touch_table.gd")
 
 const HAND_CARD := Vector2(150, 225)
 const HAND_CARD_COMPACT := Vector2(124, 186)
@@ -52,6 +54,16 @@ const HAND_SPACING := -26.0
 ## Re-render this long after a peek so the face turns back down (GameState.PEEK_SECONDS + margin).
 const PEEK_REFRESH_SECONDS := 4.1
 const QUEENS_CONFIRM_SECONDS := 2.0
+## No answer to a move for this long: unlock the table.
+const PENDING_TIMEOUT_MSEC := 5000
+const InputDevice = preload("res://scripts/input_device.gd")
+## The server takes one emote every 2 s.
+const EMOTE_COOLDOWN_MSEC := 2100
+const EMOTE_BUTTONS := ["hi", "nice", "good_game", "oops", "hurry", "thinking"]
+const EMOTE_TEXT := {
+	"hi": "Hi!", "nice": "Nice!", "good_game": "Good game", "oops": "Oops!", "hurry": "Hurry up!",
+	"thinking": "Hmm…", "laugh": "Ha ha!", "cry": "Oh no…", "angry": "Grrr!", "queens": "QUEENS!",
+}
 const DROP_MARGIN := 40.0
 ## Floating "+N"/"-N" texts use the brief's semantic colours.
 const COLOR_VALUE := UI.COLOR_INFO
@@ -73,6 +85,8 @@ const COLOR_VALUE := UI.COLOR_INFO
 @onready var _leave_btn: Button = $Buttons/LeaveButton
 
 var _bg: Control
+var _touch: Control = null  # TouchTable, on phones and tablets
+var _center_card := CENTER_CARD
 var _deck: Control  # DeckStack
 var _slot: Control  # CardSlot
 var _slot_column: VBoxContainer
@@ -83,6 +97,8 @@ var _banner: Banner
 var _room_chip: PanelContainer
 var _last_round_chip: PanelContainer
 var _me_turn_chip: PanelContainer
+var _me_timer: PanelContainer  # countdown_chip.gd
+var _resume_btn: Button
 var _me_style: StyleBoxFlat
 
 var _seats: Dictionary = {}  # player_id -> OpponentSeat
@@ -103,11 +119,21 @@ var _pending_rid := ""
 var _pending_card := ""
 var _pending_step := ""
 var _pending_turn := ""
+var _pending_since_msec := 0
 var _last_state_rid := ""
 var _jack_pick := ""
 var _swap_pick := ""
 var _queens_armed := false
 var _arm_timer: Timer
+## SNAP pressed: the next hand card I click is thrown in on this centre card.
+var _snap_armed := false
+var _snap_shown := false
+var _snap_btn: Button
+var _emote_btn: Button
+var _emote_popup: PanelContainer
+var _decision := ""                    # what I am asked to do; the cursor moves when it changes
+var _emote_ready_msec := 0
+var _leave_timer: Timer                 # runs while "Leave" waits for the second press
 var _peek_timer: Timer
 var _peek_glow: Dictionary = {}  # card_id -> Color while a peek shows
 var _hover_target := ""
@@ -122,8 +148,13 @@ func _ready() -> void:
 	add_child(_bg)
 	move_child(_bg, 0)
 	_bg.apply_preset("table", 0.0)  # Pixel Classic marble: crimson / navy, near-black veins
+	if Device.is_phone():
+		_center_card = TouchTable.CENTER_CARD
 	_build_center()
 	_build_panels()
+	if Device.is_touch():
+		_touch = TouchTable.create(self)
+		_touch.card_picked.connect(_on_seat_card_clicked)
 
 	_hand.card_size = HAND_CARD
 	_hand.spacing = HAND_SPACING
@@ -135,7 +166,7 @@ func _ready() -> void:
 	Effects.add_button_effects(_queens_btn)
 	Effects.add_button_effects(_leave_btn)
 	_queens_btn.pressed.connect(_on_queens_pressed)
-	_leave_btn.pressed.connect(func() -> void: GameState.leave_room())
+	_leave_btn.pressed.connect(_on_leave_pressed)
 	_queens_btn.tooltip_text = "Call QUEENS instead of drawing: everyone else gets one more turn, then the lowest hand wins. Press twice."
 
 	_arm_timer = Timer.new()
@@ -145,6 +176,13 @@ func _ready() -> void:
 		_queens_armed = false
 		_render())
 	add_child(_arm_timer)
+	_leave_timer = Timer.new()
+	_leave_timer.one_shot = true
+	_leave_timer.wait_time = QUEENS_CONFIRM_SECONDS
+	_leave_timer.timeout.connect(_render)
+	add_child(_leave_timer)
+	_build_snap_and_emotes()
+	add_to_group(InputDevice.GROUP)
 	_peek_timer = Timer.new()
 	_peek_timer.one_shot = true
 	_peek_timer.timeout.connect(func() -> void:
@@ -167,10 +205,11 @@ func _ready() -> void:
 
 	Network.message_received.connect(_on_message)
 	Network.joined.connect(_on_rejoined)
+	Network.session_lost.connect(_on_session_lost)
 	GameState.game_changed.connect(_on_game_changed)
 	GameState.room_changed.connect(_render)
 	GameState.peeked.connect(_on_peeked)
-	GameState.server_error.connect(_on_server_error)
+	Network.server_error.connect(_on_server_error)
 	resized.connect(_apply_layout)
 	_apply_layout()
 	_on_game_changed()
@@ -180,7 +219,7 @@ func _build_center() -> void:
 	_deck = DeckStack.new()
 	_deck.name = "Deck"
 	_center_row.add_child(_deck)
-	_deck.setup(CENTER_CARD)
+	_deck.setup(_center_card)
 	_deck.set_count(0)
 	_deck.pressed.connect(_on_deck_pressed)
 	_deck.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -196,7 +235,7 @@ func _build_center() -> void:
 	_slot_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_slot_column.add_child(_slot_holder)
 	_slot_holder.add_child(_slot)
-	_slot.setup(CENTER_CARD)
+	_slot.setup(_center_card)
 	_slot_holder.custom_minimum_size = _slot.custom_minimum_size
 	_slot.size = _slot.custom_minimum_size
 	_discard_btn = UI.button("Discard", _on_discard_pressed, 22, "ghost")
@@ -208,7 +247,7 @@ func _build_center() -> void:
 	_pile = DiscardPile.new()
 	_pile.name = "Discard"
 	_center_row.add_child(_pile)
-	_pile.setup(CENTER_CARD)
+	_pile.setup(_center_card)
 	_pile.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
 
@@ -226,10 +265,20 @@ func _build_panels() -> void:
 	_me_turn_chip = UI.chip("YOUR TURN", UI.COLOR_GOLD, 22)
 	_me_turn_chip.visible = false
 	_me_row.add_child(_me_turn_chip)
+	_me_timer = UI.countdown_chip(UI.COLOR_GOLD, 22)
+	_me_timer.ticks = true
+	_me_row.add_child(_me_timer)
+	# The server plays for a player who missed two turns: let them take over.
+	_resume_btn = UI.button("I'm back", func() -> void: GameState.resume(), 22, "cyan")
+	_resume_btn.visible = false
+	_me_row.add_child(_resume_btn)
 
 
 ## Compact spacing when the logical viewport is short (QUEENS_VIEW_SIZE=1280x800).
 func _apply_layout() -> void:
+	if Device.is_phone():
+		_touch.apply_phone_layout()
+		return
 	var compact := size.y > 0.0 and size.y < 900.0
 	var card := HAND_CARD_COMPACT if compact else HAND_CARD
 	if _hand.card_size != card:
@@ -248,10 +297,16 @@ func _apply_layout() -> void:
 			continue
 		s.offset_top = -200.0 if compact else -158.0
 		s.offset_bottom = s.offset_top + OpponentSeat.SEAT_SIZE.y
+	if _touch != null:
+		_touch.apply_tablet_insets()
 
 
 func _process(delta: float) -> void:
 	_time += delta
+	if GameState.snap_open() != _snap_shown:
+		_render()  # the window closes by itself, no state comes
+	if not _pending_rid.is_empty() and Time.get_ticks_msec() - _pending_since_msec > PENDING_TIMEOUT_MSEC:
+		_retry_pending()
 	if _me_turn_shown:
 		var p := 0.5 + 0.5 * sin(_time * 4.2)
 		_me_style.border_color = UI.COLOR_GOLD.lerp(UI.COLOR_CREAM, p)
@@ -259,10 +314,80 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE:
-		if _can_draw():
-			_on_deck_pressed()
-			accept_event()
+	if focus_mode_blocked():
+		return
+	var used := true
+	if event.is_action_pressed("draw") and _can_draw():
+		_on_deck_pressed()
+	elif event.is_action_pressed("discard") and _discard_btn.visible:
+		_on_discard_pressed()
+	elif event.is_action_pressed("snap") and GameState.snap_open():
+		_on_snap_pressed()
+	elif event.is_action_pressed("queens") and _can_draw():
+		_on_queens_pressed()
+	elif event.is_action_pressed("emote") and _emote_btn.visible:
+		_open_emotes()
+	elif event.is_action_pressed("ui_cancel"):
+		used = _step_back()
+	else:
+		used = false
+	if used:
+		accept_event()
+
+
+## B or Esc: undo the half-made choice. False when there is none.
+func _step_back() -> bool:
+	if _emote_popup.visible:
+		_close_emotes()
+	elif _snap_armed or not _jack_pick.is_empty() or not _swap_pick.is_empty() or _queens_armed or not _leave_timer.is_stopped():
+		_snap_armed = false
+		_jack_pick = ""
+		_swap_pick = ""
+		_queens_armed = false
+		_arm_timer.stop()
+		_leave_timer.stop()
+		_render()
+		_guide_focus(true)
+	else:
+		return false
+	return true
+
+
+func refresh_prompts() -> void:
+	_render()
+	_guide_focus(false)
+
+
+## What to do now, for keys and pads: the first thing a click would work on.
+func default_focus() -> Control:
+	if _can_draw() and not _snap_armed:
+		return _deck
+	for card in _hand.cards():
+		if card.clickable:
+			return card
+	for id in GameState.opponents():
+		var seat = _seats.get(id)
+		if seat != null:
+			for card in seat.hand_view.cards():
+				if card.clickable:
+					return card
+	return _emote_btn if _emote_btn.visible else _leave_btn
+
+
+## Moves the cursor to the next decision when one comes up (force), or when the
+## focused card is gone. The mouse needs no cursor.
+func _guide_focus(force: bool) -> void:
+	if InputDevice.kind == InputDevice.Kind.MOUSE or not Network.is_connected_to_server():
+		return
+	if _emote_popup.visible or focus_mode_blocked():
+		return
+	if force or get_viewport().gui_get_focus_owner() == null:
+		default_focus().grab_focus()
+
+
+## Another panel (settings, connection) is on top.
+func focus_mode_blocked() -> bool:
+	return _leave_btn.get_focus_mode_with_override() == Control.FOCUS_NONE
 
 
 # --- snapshot + diff -------------------------------------------------------------
@@ -296,9 +421,27 @@ func _snapshot(game: Dictionary) -> Dictionary:
 ## After a rejoin the next snapshot is a fresh start: no diff animation, no pending.
 func _on_rejoined(_msg: Dictionary) -> void:
 	_prev = {}
+	_reset_input()
+
+
+## Forget everything half-done: picks, the armed QUEENS, a drag, the request in
+## flight. After a drop nobody knows whether it arrived; the next state tells.
+func _reset_input() -> void:
 	_clear_pending()
+	_selection.clear()
+	_selection_sent = false
 	_jack_pick = ""
+	_swap_pick = ""
+	_snap_armed = false
 	_queens_armed = false
+	_arm_timer.stop()
+	if _drawn_card != null and is_instance_valid(_drawn_card):
+		_drawn_card.cancel_drag()
+
+
+func _on_session_lost() -> void:
+	_reset_input()
+	_render()
 
 
 func _on_message(type: String, msg: Dictionary) -> void:
@@ -328,6 +471,10 @@ func _on_game_changed() -> void:
 		_banner.cancel("YOUR TURN")  # queued or already playing: the turn has passed
 	if Protocol.step(game) != Protocol.STEP_DECIDE:
 		_swap_pick = ""
+	if Protocol.step(game) != Protocol.STEP_DRAW:
+		_queens_armed = false  # the server may have moved for us
+	if Protocol.step(game) != Protocol.STEP_JACK_SWAP:
+		_jack_pick = ""
 	if next.phase != Protocol.PHASE_SELECTING and not _selection.is_empty():
 		_selection.clear()  # the initial picks must not stay raised all game
 	_render()
@@ -356,6 +503,16 @@ func _reconcile_pending(next: Dictionary) -> void:
 		_clear_pending()
 
 
+## Nobody answered our move (or we cannot tell): unlock the table, picks kept.
+## If the move did arrive after all, the next state shows it.
+func _retry_pending() -> void:
+	_clear_pending()
+	if _selection_sent and not Protocol.hand_selection_done(GameState.hand_of(GameState.player_id)):
+		_selection_sent = false
+		_selection.pop_back()  # picking the last card again sends the selection
+	_render()
+
+
 func _clear_pending() -> void:
 	_pending_rid = ""
 	_pending_card = ""
@@ -378,6 +535,8 @@ func _diff_and_animate(prev: Dictionary, next: Dictionary) -> void:
 	elif not next.drawn_id.is_empty() and next.drawn_id != prev.drawn_id:
 		_sync_drawn(next, false)
 
+	if action_changed and Protocol.action_type(action) == Protocol.ACTION_SNAP:
+		_animate_snap(action)
 	if action_changed and Protocol.action_type(action) == Protocol.ACTION_JACK_SWAP:
 		_animate_jack_swap(action)
 
@@ -432,7 +591,7 @@ func _sync_drawn(next: Dictionary, fly: bool) -> void:
 		var card: Control = CARD_SCENE.instantiate()
 		card.set_card({"id": next.drawn_id})  # face down first; the flip reveals it
 		add_child(card)
-		card.setup(CENTER_CARD)
+		card.setup(_center_card)
 		card.set_interaction(false, false)
 		card.drag_moved.connect(_on_drawn_drag_moved)
 		card.dropped.connect(_on_drawn_dropped)
@@ -569,6 +728,29 @@ func _apply_center(next: Dictionary, animate_push: bool) -> void:
 	_pile.set_cards(_discards)
 
 
+## Right: the card flies to the pile. Wrong: everyone sees it for a moment, and
+## the penalty card comes from the deck.
+func _animate_snap(action: Dictionary) -> void:
+	var actor := Protocol.action_player(action)
+	var card := Protocol.action_card(action)
+	var from := _card_global_position(actor, Protocol.card_id(card))
+	var temp := _temp_card(card, from, _hand_card_size(actor))
+	var centre := from + _hand_card_size(actor) / 2.0
+	if Protocol.action_correct(action):
+		_fly_to_pile(temp, card)
+		AudioManager.play("card_slide")
+		Effects.float_text(centre + Vector2(0, -40), "SNAP!", UI.COLOR_LIME, 52)
+		return
+	temp.set_glow(UI.COLOR_RED)
+	temp.play_shake()
+	Effects.float_text(centre + Vector2(0, -40), "MISS +1", UI.COLOR_RED, 44)
+	if actor == GameState.player_id:
+		AudioManager.play("error")
+	var tw := temp.create_tween()
+	tw.tween_interval(1.4)
+	tw.tween_callback(temp.queue_free)
+
+
 func _animate_jack_swap(action: Dictionary) -> void:
 	var actor := Protocol.action_player(action)
 	var target := Protocol.action_to_player(action)
@@ -669,7 +851,8 @@ func _queue_float(global_pos: Vector2, text: String, color: Color, delay: float,
 func _value_text(card: Dictionary, sign: String) -> String:
 	if not Protocol.card_has_face(card):
 		return ""
-	return "%s%d" % [sign, Protocol.card_rank(card)]
+	var points := Protocol.card_points(card)
+	return "%s%d" % [sign, points] if points >= 0 else ""  # an old server does not say
 
 
 func _pile_center() -> Vector2:
@@ -779,7 +962,7 @@ func _hand_center_of(player: String) -> Vector2:
 	var seat = _seats.get(player)
 	if seat != null:
 		return seat.hand_global_center()
-	return _slot.card_global_position() + CENTER_CARD / 2.0
+	return _slot.card_global_position() + _center_card / 2.0
 
 
 # --- rendering ---------------------------------------------------------------------
@@ -830,10 +1013,27 @@ func _render() -> void:
 		else:
 			_me_style.border_color = UI.COLOR_GOLD
 		_me_plaque.queue_redraw()
+	_me_timer.active = show_turn or (phase == Protocol.PHASE_SELECTING \
+		and not Protocol.hand_selection_done(GameState.hand_of(me)))
+	_resume_btn.visible = GameState.am_auto() and phase == Protocol.PHASE_PLAYING
 	_queens_btn.visible = phase == Protocol.PHASE_PLAYING
+	_snap_shown = GameState.snap_open()
+	if not _snap_shown:
+		_snap_armed = false
+	# Always there when the room has the rule, so the row does not jump.
+	_snap_btn.visible = phase == Protocol.PHASE_PLAYING and Protocol.room_options(room).get("snap") == true
+	_snap_btn.disabled = not _snap_shown or pending
+	_snap_btn.text = "WHICH?" if _snap_armed else InputDevice.labelled("SNAP", "snap")
+	_discard_btn.text = InputDevice.labelled("Discard", "discard")
+	_emote_btn.text = InputDevice.labelled("Emote", "emote")
+	_snap_btn.theme_type_variation = &"ButtonRed" if _snap_armed else &"ButtonCyan"
+	_emote_btn.visible = not Network.emotes.is_empty()
+	_leave_btn.text = "Leave" if _leave_timer.is_stopped() else "Give up?"
+	_leave_btn.tooltip_text = "Leaving now loses the game. Press twice."
 	var called := not queens_by.is_empty()
-	_queens_btn.disabled = not (can_draw and not called)
-	_queens_btn.text = "SURE?" if _queens_armed else ("CALLED" if called else "QUEENS")
+	_queens_btn.disabled = not (can_draw and not called and Protocol.can_call_queens(game))
+	_queens_btn.tooltip_text = "" if called or not can_draw or Protocol.can_call_queens(game) else Protocol.ERROR_TEXT["queens_too_early"]
+	_queens_btn.text = "SURE?" if _queens_armed else ("CALLED" if called else InputDevice.labelled("QUEENS", "queens"))
 	_queens_btn.theme_type_variation = &"ButtonRed" if (_queens_armed or called) else &"ButtonGold"
 
 	# Mood: gold while it is my turn, red once QUEENS is called.
@@ -843,11 +1043,33 @@ func _render() -> void:
 		_bg.set_mood(UI.COLOR_GOLD, 0.22)
 	else:
 		_bg.clear_mood()
+	_follow_decision.call_deferred()
+
+
+## The cursor goes where the next decision is made, once per decision.
+func _follow_decision() -> void:
+	var game: Dictionary = GameState.game
+	var now := "%s|%s|%s" % [_snap_armed, not _jack_pick.is_empty(), not _pending_rid.is_empty()]
+	if GameState.is_my_turn():
+		now += "|%s|%s" % [Protocol.step(game), Protocol.turn_player(game)]
+	elif Protocol.phase(game) == Protocol.PHASE_SELECTING:
+		now += "|selecting"
+	else:
+		now += "|"
+	var changed := now != _decision
+	_decision = now
+	_guide_focus(changed and (_snap_armed or GameState.is_my_turn()) and _pending_rid.is_empty())
+
+
+## Game input is accepted: connected, back in our seat, nothing in flight. Every
+## intent goes through this, so keys and pads cannot act under the overlay.
+func _can_act() -> bool:
+	return Network.is_connected_to_server() and _pending_rid.is_empty()
 
 
 func _can_draw() -> bool:
-	return GameState.is_my_turn() and Protocol.step(GameState.game) == Protocol.STEP_DRAW \
-		and _pending_rid.is_empty() and Protocol.phase(GameState.game) == Protocol.PHASE_PLAYING
+	return _can_act() and GameState.is_my_turn() and Protocol.step(GameState.game) == Protocol.STEP_DRAW \
+		and Protocol.phase(GameState.game) == Protocol.PHASE_PLAYING
 
 
 func _layout_seats(_game: Dictionary, turn: String, phase: String, step: String, my_turn: bool) -> void:
@@ -898,6 +1120,8 @@ func _layout_seats(_game: Dictionary, turn: String, phase: String, step: String,
 		hv.spawn_global = _deck.top_global_position()
 		if seat.is_target() != jack_targeting:
 			seat.set_target(jack_targeting)
+	if _touch != null:
+		_touch.seats_changed(_seats, jack_targeting)
 
 
 func _render_center(game: Dictionary, phase: String, step: String, my_turn: bool, pending: bool) -> void:
@@ -957,13 +1181,15 @@ func _render_hand(game: Dictionary, phase: String, step: String, my_turn: bool, 
 	var jack := my_turn and step == Protocol.STEP_JACK_SWAP and not pending
 	for node in _hand.cards():
 		var id: String = node.card_id
-		node.set_interaction(false, selecting or king or deciding or (jack and _jack_pick.is_empty()))
+		node.set_interaction(false, _snap_armed or selecting or king or deciding or (jack and _jack_pick.is_empty()))
 		node.selected = _selection.has(id) or (jack and id == _jack_pick) or (deciding and id == _swap_pick)
 		node.pending = pending and id == _pending_card
 		node.highlighted = false
 		var glow := Color(0, 0, 0, 0)
 		if _peek_glow.has(id):
 			glow = _peek_glow[id]
+		elif _snap_armed:
+			glow = Color(UI.COLOR_LIME, 0.8)
 		elif deciding:
 			glow = Color(UI.COLOR_GOLD, 1.0 if id == _hover_target else 0.55)
 		elif king:
@@ -989,7 +1215,8 @@ func _render_status(phase: String, step: String, turn: String, my_turn: bool, pe
 			color = UI.COLOR_GOLD
 			match step:
 				Protocol.STEP_DRAW:
-					text = "QUEENS armed: press again to call it" if _queens_armed else "Your turn: draw a card (Space) or call QUEENS"
+					text = "QUEENS armed: press again to call it" if _queens_armed \
+						else "Your turn: draw a card%s or call QUEENS" % Device.hint(" (%s)" % InputDevice.prompt("draw"), "")
 				Protocol.STEP_DECIDE:
 					text = "Swap it into your hand or discard it"
 				Protocol.STEP_KING_PEEK:
@@ -1012,6 +1239,9 @@ func _render_status(phase: String, step: String, turn: String, my_turn: bool, pe
 					color = UI.COLOR_ERROR
 	elif phase == Protocol.PHASE_FINISHED:
 		text = "Game over"
+	if _snap_armed:
+		text = Device.hint("Snap: click your card with the same rank as the centre card", "Snap: tap your card that matches the centre card")
+		color = UI.COLOR_LIME
 	if pending:
 		text = "Sending…"
 	_status.add_theme_color_override("font_color", color)
@@ -1043,6 +1273,10 @@ func _describe_action(a: Dictionary) -> String:
 					text = "%s discarded the %s" % [who, card_text]
 		Protocol.ACTION_SWAP:
 			text = "%s swapped the drawn card for the %s" % [who, Protocol.card_name(Protocol.action_card(a))]
+		Protocol.ACTION_SNAP:
+			var thrown := Protocol.card_name(Protocol.action_card(a))
+			text = "%s snapped the %s" % [who, thrown] if Protocol.action_correct(a) \
+				else "%s tried to snap the %s and got a penalty card" % [who, thrown]
 		Protocol.ACTION_KING_PEEK:
 			text = "%s peeked at one of %s cards" % [who, "your" if actor == GameState.player_id else "their"]
 		Protocol.ACTION_JACK_SWAP:
@@ -1063,7 +1297,13 @@ func _set_chip(chip: PanelContainer, text: String) -> void:
 
 # --- input -> intents ------------------------------------------------------------------
 func _send(msg: Dictionary, card_id: String = "") -> void:
-	_pending_rid = Network.send(msg)
+	var rid := Network.send(msg)
+	if rid.is_empty():
+		_reset_input()  # not sent: the connection just dropped
+		_render()
+		return
+	_pending_rid = rid
+	_pending_since_msec = Time.get_ticks_msec()
 	_pending_card = card_id
 	_pending_step = Protocol.step(GameState.game)
 	_pending_turn = Protocol.turn_player(GameState.game)
@@ -1072,7 +1312,7 @@ func _send(msg: Dictionary, card_id: String = "") -> void:
 
 
 func _on_discard_pressed() -> void:
-	if not (GameState.is_my_turn() and Protocol.step(GameState.game) == Protocol.STEP_DECIDE and _pending_rid.is_empty()):
+	if not (GameState.is_my_turn() and Protocol.step(GameState.game) == Protocol.STEP_DECIDE and _can_act()):
 		return
 	AudioManager.play("card_drop")
 	Effects.juice_up(_discard_btn, 0.3, 0.05)
@@ -1090,8 +1330,106 @@ func _on_deck_pressed() -> void:
 	_send(Protocol.draw_card())
 
 
+func _build_snap_and_emotes() -> void:
+	_snap_btn = UI.button("SNAP", _on_snap_pressed, 33, "cyan")
+	_snap_btn.name = "SnapButton"
+	_snap_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_snap_btn.custom_minimum_size = Vector2(150, 0)
+	_snap_btn.tooltip_text = "Throw in a card with the same rank as the centre card (S). Wrong: a penalty card."
+	_queens_btn.add_sibling(_snap_btn)
+	_queens_btn.get_parent().move_child(_snap_btn, _queens_btn.get_index())
+	_emote_btn = UI.button("Emote", _open_emotes, 22, "ghost")
+	_emote_btn.name = "EmoteButton"
+	_emote_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	# One above the other: next to each other the row reaches a hand of 6 cards.
+	var stack := UI.vbox(8)
+	stack.alignment = BoxContainer.ALIGNMENT_CENTER
+	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_leave_btn.add_sibling(stack)
+	_leave_btn.reparent(stack, false)
+	stack.add_child(_emote_btn)
+	_emote_popup = UI.panel()
+	_emote_popup.visible = false
+	_emote_popup.z_index = 150
+	var row := UI.hbox(8)
+	for id in EMOTE_BUTTONS:
+		row.add_child(UI.button(EMOTE_TEXT[id], _send_emote.bind(id), 22, "ghost"))
+	_emote_popup.add_child(row)
+	add_child(_emote_popup)
+	Network.emote.connect(_on_emote)
+
+
+## First SNAP, then the card: a wrong card costs a penalty, so no single click
+## on the hand may do it.
+func _on_snap_pressed() -> void:
+	if not GameState.snap_open() or not _can_act():
+		return
+	_snap_armed = not _snap_armed
+	AudioManager.play("card_pick")
+	_render()
+
+
+func _open_emotes() -> void:
+	var row := _emote_popup.get_child(0)
+	for i in EMOTE_BUTTONS.size():
+		row.get_child(i).visible = Network.emotes.has(EMOTE_BUTTONS[i])
+	if _emote_popup.visible:
+		_close_emotes()
+		return
+	_emote_popup.visible = true
+	_emote_popup.reset_size()
+	var want := _emote_btn.global_position - Vector2(0, _emote_popup.size.y + 40)
+	if want.y < 0.0:  # touch layouts have the button at the top
+		want.y = _emote_btn.global_position.y + _emote_btn.size.y + 8.0
+	_emote_popup.global_position = want.min(size - _emote_popup.size - Vector2(24, 24)).max(Vector2.ZERO)
+	if InputDevice.kind != InputDevice.Kind.MOUSE:
+		var first := _emote_popup.find_next_valid_focus()
+		if first != null:
+			first.grab_focus()
+
+
+func _close_emotes() -> void:
+	_emote_popup.visible = false
+	_guide_focus(true)
+
+
+## A click anywhere else closes the emotes.
+func _input(event: InputEvent) -> void:
+	if _emote_popup.visible and event is InputEventMouseButton and event.pressed \
+			and not _emote_popup.get_global_rect().has_point(event.global_position) \
+			and not _emote_btn.get_global_rect().has_point(event.global_position):
+		_emote_popup.visible = false
+
+
+func _send_emote(id: String) -> void:
+	_close_emotes()
+	if Time.get_ticks_msec() < _emote_ready_msec or not Network.is_connected_to_server():
+		return
+	_emote_ready_msec = Time.get_ticks_msec() + EMOTE_COOLDOWN_MSEC
+	Network.send(Protocol.emote(id))
+
+
+func _on_emote(msg: Dictionary) -> void:
+	var text: String = EMOTE_TEXT.get(str(msg.get("id", "")), "")
+	if not text.is_empty():
+		Effects.float_text(_plaque_center_of(str(msg.get("player_id", ""))), text, UI.COLOR_GOLD, 40)
+
+
+## Leaving a running game forfeits it, so it takes two presses like QUEENS.
+func _on_leave_pressed() -> void:
+	var running: bool = [Protocol.PHASE_SELECTING, Protocol.PHASE_PLAYING].has(GameState.phase())
+	if running and _leave_timer.is_stopped():
+		_leave_timer.start()
+		Effects.juice_up(_leave_btn, 0.3, 0.06)
+		_render()
+		return
+	_leave_timer.stop()
+	GameState.leave_room()
+
+
 func _on_queens_pressed() -> void:
-	if not _can_draw() or not Protocol.queens_called_by(GameState.game).is_empty():
+	if not _can_draw() or not Protocol.can_call_queens(GameState.game) \
+			or not Protocol.queens_called_by(GameState.game).is_empty():
 		return
 	if not _queens_armed:
 		_queens_armed = true
@@ -1109,8 +1447,15 @@ func _on_hand_card_clicked(card: Control) -> void:
 	Effects.juice_up(card, 0.25, 0.06, 0.35)
 	var game: Dictionary = GameState.game
 	var id: String = card.card_id
+	if _snap_armed:
+		_snap_armed = false
+		if GameState.snap_open() and _can_act():
+			_send(Protocol.snap(id, Protocol.card_id(Protocol.center_card(game))), id)
+		else:
+			_render()
+		return
 	if Protocol.phase(game) == Protocol.PHASE_SELECTING:
-		if _selection_sent or _selection.has(id):
+		if _selection_sent or _selection.has(id) or not _can_act():
 			return
 		_selection.append(id)
 		AudioManager.play("card_pick")
@@ -1120,7 +1465,7 @@ func _on_hand_card_clicked(card: Control) -> void:
 		else:
 			_render()
 		return
-	if not GameState.is_my_turn() or not _pending_rid.is_empty():
+	if not GameState.is_my_turn() or not _can_act():
 		return
 	match Protocol.step(game):
 		Protocol.STEP_DECIDE:
@@ -1144,7 +1489,7 @@ func _on_hand_card_clicked(card: Control) -> void:
 
 func _on_seat_card_clicked(seat: PanelContainer, card: Control) -> void:
 	Effects.juice_up(card, 0.3, 0.08, 0.35)
-	if _jack_pick.is_empty() or not _pending_rid.is_empty():
+	if _jack_pick.is_empty() or not _can_act():
 		return
 	if not (GameState.is_my_turn() and Protocol.step(GameState.game) == Protocol.STEP_JACK_SWAP):
 		return
@@ -1177,7 +1522,7 @@ func _on_drawn_dropped(card: Control, global_pos: Vector2) -> void:
 	if not _hover_kind.is_empty():
 		_hover_kind = ""
 		drop_target_changed.emit("", "")
-	var deciding: bool = GameState.is_my_turn() and Protocol.step(GameState.game) == Protocol.STEP_DECIDE and _pending_rid.is_empty()
+	var deciding: bool = GameState.is_my_turn() and Protocol.step(GameState.game) == Protocol.STEP_DECIDE and _can_act()
 	if not deciding:
 		_render()
 		return
@@ -1218,10 +1563,20 @@ func _on_peeked(reason: String, cards: Array) -> void:
 		_action.text = "You peeked: %s" % Protocol.card_name(cards[0])
 
 
-func _on_server_error(code: String, message: String, _request_type: String) -> void:
+## Only the answer to our own move touches the table. app.gd shows the text.
+func _on_server_error(msg: Dictionary) -> void:
+	if _pending_rid.is_empty():
+		return
+	var rid := Protocol.request_id(msg)
+	if rid.is_empty():
+		# The rate limiter answers without an id, so this may or may not be our
+		# move: let the player act again, but keep what they picked.
+		_retry_pending()
+		return
+	if rid != _pending_rid:
+		return
 	var card_id := _pending_card
-	if not _pending_rid.is_empty():
-		intent_rejected.emit(code, message)
+	intent_rejected.emit(Protocol.error_code(msg), Protocol.error_text(msg))
 	_clear_pending()
 	if _selection_sent:
 		_selection.clear()
@@ -1242,4 +1597,4 @@ func _on_server_error(code: String, message: String, _request_type: String) -> v
 	AudioManager.play("error")
 	_render()
 	_status.add_theme_color_override("font_color", UI.COLOR_ERROR)
-	_status.set_text_juicy(message, UI.COLOR_ERROR)
+	_status.set_text_juicy(Protocol.error_text(msg), UI.COLOR_ERROR)

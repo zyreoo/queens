@@ -45,6 +45,17 @@ var version := -1
 ## True once the player dismissed the result screen of the current game.
 var result_acknowledged := false
 
+# Server clock: Unix ms at our tick 0 (0 = unknown, a version 2 server).
+var _server_epoch_msec := 0
+# Local tick when the current turn times out (0 = no timer).
+var _snap_deadline_tick := 0
+var _turn_deadline_tick := 0
+# Names seen in this room, so players who left can still be named.
+var _names: Dictionary = {}
+
+# I left; ignore what was already on its way until the server confirms.
+var _leaving := false
+
 # card_id -> {"card": Dictionary, "until": msec}
 var _peeked: Dictionary = {}
 
@@ -57,6 +68,7 @@ func _ready() -> void:
 	Network.left.connect(_on_left)
 	Network.peek.connect(_on_peek)
 	Network.server_error.connect(_on_server_error)
+	Network.session_lost.connect(func() -> void: _leaving = false)
 
 
 # --- queries -------------------------------------------------------------------
@@ -68,6 +80,16 @@ func players() -> Array:
 	return Protocol.room_players(room)
 
 
+## Waiting at a Quick Play table.
+func is_queued() -> bool:
+	return Protocol.room_starts_at(room) > 0 and Protocol.room_phase(room) == Protocol.ROOM_LOBBY
+
+
+## Longest remaining Quick Play wait in seconds.
+func queue_seconds_left() -> float:
+	return maxf(0.0, (Protocol.room_starts_at(room) - server_now_msec()) / 1000.0)
+
+
 func is_host() -> bool:
 	return in_room() and Protocol.room_host(room) == player_id
 
@@ -76,7 +98,32 @@ func player_name(id: String) -> String:
 	for p in players():
 		if p is Dictionary and Protocol.player_id_of(p) == id:
 			return Protocol.player_name_of(p)
-	return "Player " + id.right(4)
+	return str(_names.get(id, "Player " + id.right(4)))
+
+
+## Unix ms on the server's clock (the local clock if the server sent none).
+func server_now_msec() -> int:
+	if _server_epoch_msec > 0:
+		return _server_epoch_msec + Time.get_ticks_msec()
+	return int(Time.get_unix_time_from_system() * 1000.0)
+
+
+## Seconds until the server moves for whoever must act (everyone while
+## selecting, else the turn player). -1 when no timer runs.
+func turn_seconds_left() -> float:
+	if _turn_deadline_tick == 0:
+		return -1.0
+	return maxf(0.0, (_turn_deadline_tick - Time.get_ticks_msec()) / 1000.0)
+
+
+## The server is playing my seat because I missed two turns.
+## A card just landed in the centre and I may throw in one of the same rank.
+func snap_open() -> bool:
+	return Time.get_ticks_msec() < _snap_deadline_tick and Protocol.can_snap(game)
+
+
+func am_auto() -> bool:
+	return Protocol.player_auto(player_info(player_id))
 
 
 func player_info(id: String) -> Dictionary:
@@ -144,12 +191,18 @@ func peeked_face(card_id: String) -> Dictionary:
 	return entry["card"]
 
 
+## Give me my seat back from the server's autoplay.
+func resume() -> void:
+	Network.send(Protocol.resume())
+
+
 # --- intents -----------------------------------------------------------------------
 func leave_room() -> void:
 	# Offline, the message would only reach the server after a reconnect
 	# without our token and fail with not_in_room; the seat expires anyway.
 	if Network.is_connected_to_server():
-		Network.send(Protocol.leave_room())
+		Network.send(Protocol.cancel_quick_play() if is_queued() else Protocol.leave_room())
+		_leaving = true
 	# Leaving cannot be refused; drop the room now so the UI does not hang if
 	# the server's `left` never arrives (e.g. the connection is down). The
 	# token is forgotten so we do not rejoin a room we chose to leave.
@@ -166,6 +219,7 @@ func acknowledge_result() -> void:
 
 # --- handlers -------------------------------------------------------------------
 func _on_joined(msg: Dictionary) -> void:
+	_leaving = false
 	player_id = Protocol.joined_player_id(msg)
 	# A (re)join may come with any version; accept the next state as-is.
 	version = -1
@@ -177,6 +231,8 @@ func _on_room_list(msg: Dictionary) -> void:
 
 
 func _on_state(msg: Dictionary) -> void:
+	if _leaving:
+		return
 	var v := Protocol.state_version(msg)
 	if version >= 0 and v >= 0 and v < version:
 		return  # stale snapshot
@@ -185,10 +241,14 @@ func _on_state(msg: Dictionary) -> void:
 	if not pid.is_empty():
 		player_id = pid
 
+	_read_clock(msg)
 	var prev_game := game
 	var prev_phase := Protocol.phase(game)
 	room = Protocol.state_room(msg)
 	game = Protocol.state_game(msg)
+	for p in Protocol.room_former_players(room) + players():
+		if p is Dictionary:
+			_names[Protocol.player_id_of(p)] = Protocol.player_name_of(p)
 	var ph := Protocol.phase(game)
 	if ph != prev_phase and ph != Protocol.PHASE_FINISHED:
 		result_acknowledged = false
@@ -197,6 +257,17 @@ func _on_state(msg: Dictionary) -> void:
 	room_changed.emit()
 	game_changed.emit()
 	_emit_game_events(prev_game)
+
+
+## Deadlines are kept in local ticks, so a wrong PC clock does not matter.
+func _read_clock(msg: Dictionary) -> void:
+	var now := Time.get_ticks_msec()
+	var server := Protocol.state_server_time(msg)
+	var deadline := Protocol.state_turn_deadline(msg)
+	_server_epoch_msec = server - now if server > 0 else 0
+	var snap := Protocol.state_snap_deadline(msg)
+	_snap_deadline_tick = now + snap - server if server > 0 and snap > 0 else 0
+	_turn_deadline_tick = now + deadline - server if server > 0 and deadline > 0 else 0
 
 
 ## Fine-grained events derived from the change between two snapshots. Purely
@@ -224,6 +295,7 @@ func _emit_game_events(prev: Dictionary) -> void:
 
 
 func _on_left(msg: Dictionary) -> void:
+	_leaving = false
 	var was_in_room := in_room()
 	_clear_room()
 	if was_in_room:
@@ -242,6 +314,12 @@ func _on_peek(msg: Dictionary) -> void:
 func _on_server_error(msg: Dictionary) -> void:
 	var code := Protocol.error_code(msg)
 	var request_type := str(msg.get("request_type", ""))
+	if _leaving and code == Protocol.ERR_NOT_QUEUED:
+		# The table started before our cancel arrived: leave the game instead.
+		Network.send(Protocol.leave_room())
+		return
+	if request_type == Protocol.C_LEAVE_ROOM:
+		_leaving = false
 	if code == Protocol.ERR_INVALID_SESSION_TOKEN:
 		# Our seat is gone (left, timed out, room closed): back to the menu.
 		var was_in_room := in_room()
@@ -250,6 +328,8 @@ func _on_server_error(msg: Dictionary) -> void:
 			left_room.emit("session_expired")
 		if request_type == Protocol.C_REJOIN and not was_in_room:
 			return  # a stale token at startup is not worth an error message
+	if Protocol.BACKGROUND_REQUESTS.has(request_type):
+		return  # the player did not ask for it, so an error would only confuse
 	server_error.emit(code, Protocol.error_text(msg), request_type)
 
 
@@ -258,6 +338,9 @@ func _clear_room() -> void:
 	game = {}
 	version = -1
 	result_acknowledged = false
+	_turn_deadline_tick = 0
+	_snap_deadline_tick = 0
+	_names.clear()
 	_peeked.clear()
 	room_changed.emit()
 	game_changed.emit()

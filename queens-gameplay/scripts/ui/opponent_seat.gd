@@ -29,6 +29,8 @@ var _name_label: Label
 var _count_chip: PanelContainer
 var _turn_chip: PanelContainer
 var _dc_chip: PanelContainer
+var _tag_chip: PanelContainer      # BOT / AUTO
+var _timer_chip: PanelContainer    # countdown_chip.gd
 var _status_label: Label
 var _style: StyleBoxFlat
 var _is_turn := false
@@ -36,7 +38,7 @@ var _is_target := false
 var _disconnected_until := 0.0
 var _time := 0.0
 var _dim := 1.0
-var _last_countdown := -1
+var _away_text := "AWAY"
 
 
 func _init() -> void:
@@ -66,6 +68,11 @@ func _init() -> void:
 	_dc_chip = UI.chip("", UI.COLOR_RED, 22)
 	_dc_chip.visible = false
 	row.add_child(_dc_chip)
+	_tag_chip = UI.chip("BOT", UI.COLOR_MUTED, 22)
+	_tag_chip.visible = false
+	row.add_child(_tag_chip)
+	_timer_chip = UI.countdown_chip(UI.COLOR_CYAN, 22)
+	row.add_child(_timer_chip)
 
 	_status_label = UI.label("", 22, UI.COLOR_MUTED)
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -92,9 +99,17 @@ func update_seat(id: String, display_name: String, hand: Dictionary, info: Dicti
 	var cards := Protocol.hand_cards(hand)
 	hand_view.set_cards(cards)
 	_set_chip_text(_count_chip, "%d" % cards.size())
+	var gone := Protocol.player_left(info)
+	var bot := Protocol.player_is_bot(info)
+	_tag_chip.visible = bot or (Protocol.player_auto(info) and not gone)
+	_set_chip_text(_tag_chip, "BOT" if bot else "AUTO", false)
+	_timer_chip.active = is_turn
 	var connected := info.is_empty() or Protocol.player_connected(info)
 	_disconnected_until = 0.0 if connected else float(Protocol.player_disconnected_until(info))
 	_dc_chip.visible = not connected
+	if gone:
+		_disconnected_until = 0.0
+	_away_text = "LEFT" if gone else "AWAY"
 	_status_label.text = status_text
 	_status_label.visible = not status_text.is_empty()
 	if is_turn != _is_turn:
@@ -148,11 +163,11 @@ func _process(delta: float) -> void:
 func _update_countdown() -> void:
 	if not _dc_chip.visible:
 		return
-	var left := int(maxf(0.0, _disconnected_until - Time.get_unix_time_from_system()))
-	if left == _last_countdown:
-		return
-	_last_countdown = left
-	_set_chip_text(_dc_chip, "AWAY %d:%02d" % [left / 60, left % 60] if _disconnected_until > 0.0 else "AWAY", false)
+	var left := int(maxf(0.0, _disconnected_until - GameState.server_now_msec() / 1000.0))
+	if _disconnected_until > 0.0:
+		_set_chip_text(_dc_chip, "%s %d:%02d" % [_away_text, left / 60, left % 60], false)
+	else:
+		_set_chip_text(_dc_chip, _away_text, false)
 
 
 ## Pixel Classic: the frame changes colour, the shadow stays hard (no glow blur).

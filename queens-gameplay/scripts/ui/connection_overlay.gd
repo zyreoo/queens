@@ -1,7 +1,8 @@
 extends Control
-## Full-screen "connection lost, reconnecting…" dialog. Shown whenever the
-## client wants to be connected but is not, after a short grace period so a
-## quick first connect does not flash it.
+## Full-screen "connection lost, reconnecting…" dialog. Shown while we are in a
+## room (or need an update) and the connection is down, after a short grace
+## period. In the menu it stays away: the menu shows its own offline status and
+## the player must still reach Advanced -> Server.
 ##
 ## Staging notes (Balatro's modal overlays and game-over screen, see
 ## https://blakecrosley.com/guides/design/balatro): modal panels pop in with
@@ -15,6 +16,8 @@ extends Control
 ## Network.* only (plus `debug_force_disconnected` for the lab).
 
 const UI = preload("res://scripts/ui/ui.gd")
+const AppConfig = preload("res://scripts/app_config.gd")
+const Device = preload("res://scripts/device.gd")
 
 const SHOW_AFTER_SECONDS := 0.6
 const DOT_PERIOD := 0.4
@@ -31,6 +34,7 @@ var _attempt: Label  # JuicyLabel (scripts/ui/juicy_label.gd)
 var _detail: Label
 var _countdown: Label
 var _retry_btn: Button
+var _store_btn: Button
 var _not_connected_for := 0.0
 var _ever_connected := false
 var _shown := false
@@ -84,7 +88,11 @@ func _ready() -> void:
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	_retry_btn = UI.button("Retry now", func() -> void: Network.retry_now(), UI.FS_BODY, "cyan")
 	buttons.add_child(_retry_btn)
-	buttons.add_child(UI.button("Quit", func() -> void: get_tree().quit(), UI.FS_BODY, "ghost"))
+	_store_btn = UI.button("Get the update", func() -> void: OS.shell_open(AppConfig.release_url("store_url")), UI.FS_BODY, "gold")
+	_store_btn.visible = false
+	buttons.add_child(_store_btn)
+	if not Device.is_touch():  # phones close apps themselves
+		buttons.add_child(UI.button("Quit", func() -> void: get_tree().quit(), UI.FS_BODY, "ghost"))
 	col.add_child(buttons)
 	visible = false
 	_panel.scale = Vector2.ONE * 0.9
@@ -95,8 +103,9 @@ func _process(delta: float) -> void:
 	if debug_force_disconnected:
 		_ever_connected = true  # the lab shows the "lost connection" wording
 	var connected: bool = Network.is_connected_to_server() and not debug_force_disconnected
-	if connected:
-		_ever_connected = true
+	var needed: bool = GameState.in_room() or Network.incompatible or debug_force_disconnected
+	if connected or not needed:
+		_ever_connected = _ever_connected or connected
 		_not_connected_for = 0.0
 		if _shown:
 			_hide()
@@ -124,6 +133,9 @@ func _process(delta: float) -> void:
 		_attempt.visible = false
 		_detail.text = Network.last_error
 		_countdown.text = ""
+		var in_store := not AppConfig.release_url("store_url").is_empty()
+		_store_btn.visible = in_store
+		_retry_btn.visible = not in_store
 		_retry_btn.disabled = true
 		return
 
@@ -135,6 +147,8 @@ func _process(delta: float) -> void:
 	_style.shadow_size = 6 + roundi(8.0 * k)
 	_style.shadow_offset = Vector2(0, 4)
 
+	_store_btn.visible = false
+	_retry_btn.visible = true
 	_retry_btn.disabled = false
 	_title.add_theme_color_override("font_color", UI.COLOR_TEXT)
 	var dots := int(_dots_time / DOT_PERIOD) % 4
@@ -152,6 +166,10 @@ func _process(delta: float) -> void:
 		_countdown.text = "next try in %.0f s · %s" % [ceilf(wait), Network.url]
 	else:
 		_countdown.text = "Trying %s…" % Network.url
+
+
+func default_focus() -> Control:
+	return _retry_btn if visible and not _retry_btn.disabled else null
 
 
 func _show() -> void:

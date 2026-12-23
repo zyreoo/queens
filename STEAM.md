@@ -11,38 +11,41 @@ Cifrele vin din documentația Steamworks citită pe 19.12.2026. Fiecare secțiun
 - [ ] 👤 Creezi contul de partener pe <https://partner.steamgames.com>. Ai nevoie de date bancare, verificare fiscală (formular W-8BEN pentru România) și verificare de identitate. Verificarea fiscală poate dura până la 30 de zile.
 - [ ] 👤 Plătești **Steam Direct fee: 100 USD pe aplicație**. Nu se returnează, dar se recuperează după ce jocul ajunge la **1.000 USD** venit brut ajustat. Sursa: [appfee](https://partner.steamgames.com/doc/gettingstarted/appfee).
 - [ ] 👤 După plată primești App ID-ul real. Între plată și lansare trebuie să treacă minimum **21 de zile**. Sursa: [onboarding](https://partner.steamgames.com/doc/gettingstarted/onboarding).
-- [ ] Înlocuiești `480` cu App ID-ul real în două locuri:
-  - `queens-gameplay/steam_appid.txt`
-  - `APP_ID` din `queens-gameplay/scripts/steam_manager.gd`
+- [ ] Înlocuiești `480` cu App ID-ul real într-un singur loc: `queens-gameplay/steam_appid.txt`. `SteamManager` îl citește de acolo la pornire.
+  - Preset-urile din `export_presets.cfg` trebuie să aibă `include_filter="steam_appid.txt"`. Fără el, fișierul nu intră în build și jocul cade pe 480, cu eroare în log.
+  - Într-un build release cu App ID real, jocul pornit din afara Steam cere repornirea prin Steam (`RELAUNCH_THROUGH_STEAM` în `scripts/steam_manager.gd`). Pune-l pe `false` pentru un build fără DRM. Cu 480 sau în debug nu se întâmplă niciodată.
+  - Nu pune `steam_appid.txt` lângă executabil în depot: Steam ar sări peste repornire.
 - [x] Până atunci, dezvoltarea merge cu App ID **480** (Spacewar, aplicația de test a Valve). Steam arată atunci că joci „Spacewar”, iar asta e normal.
 
 ## 2. Integrare Steam în client (GodotSteam)
 
 - [x] GodotSteam **GDExtension 4.24** (Steamworks SDK 1.65) este în `queens-gameplay/addons/godotsteam/`. Vine din Godot Asset Library #2445 și are licență MIT. Am păstrat doar bibliotecile pentru Windows x86_64, Linux x86_64 și macOS universal (~30 MB). Pentru update, descarci din nou de pe Asset Library și păstrezi aceleași trei foldere plus `godotsteam.gdextension`.
 - [x] Autoload-ul `SteamManager` (`scripts/steam_manager.gd`):
-  - face `steamInitEx(APP_ID, false)` și apelează `run_callbacks()` în `_process`;
+  - citește App ID-ul din `steam_appid.txt`, face `steamInitEx(app_id, false)` și apelează `run_callbacks()` în `_process`;
   - expune `player_name`, `steam_id` și `is_steam_ready`;
-  - dacă Steam nu rulează, ești offline sau extensia nu s-a încărcat, jocul merge mai departe cu numele local (`$USER`, altfel „Player”);
+  - dacă Steam nu rulează, ești offline sau extensia nu s-a încărcat, jocul merge mai departe cu un nume liber („Player” + 4 cifre), pe care jucătorul îl poate schimba. Numele contului de pe calculator nu se mai trimite;
   - scriptul nu folosește identificatorul `Steam` direct, deci nu dă parse error fără extensie.
-- [ ] Codul de UI/rețea (scris de altă sesiune) trebuie să folosească `SteamManager.player_name` ca nume implicit al jucătorului.
+- [x] Meniul folosește `SteamManager.player_name` ca nume implicit al jucătorului.
 
-### Invitații prieteni (Rich Presence) – hook pregătit, trebuie legat în UI
+### Invitații prieteni (Rich Presence) 
 
 Fluxul de invitație:
 
-1. Când jucătorul intră într-o cameră, apelezi `SteamManager.set_room_presence(code)`. Steam setează `connect = "+connect_room <COD>"`, iar prietenii văd **„Join game”** în lista de prieteni.
+1. Când jucătorul intră într-o cameră, `app.gd` apelează `SteamManager.set_room_presence(code, status)`, în lobby și în timpul partidei („In game”). Steam setează `connect = "+connect_room <COD>"`, iar prietenii văd **„Join game”** în lista de prieteni.
 2. Când jucătorul iese din cameră, apelezi `SteamManager.clear_room_presence()`.
 3. Butonul „Invită prieteni” apelează `SteamManager.open_invite_dialog(code)`. Dacă funcția întoarce `false` (fără Steam), arăți doar codul camerei.
 4. Prietenul acceptă invitația:
-   - dacă jocul rulează deja la el, se emite `SteamManager.room_join_requested(code)` și ecranul de lobby intră în camera `code`;
-   - dacă jocul era închis, Steam îl pornește cu `+connect_room <COD>` în linia de comandă. Lobby-ul apelează o singură dată, la pornire, `SteamManager.take_pending_room_code()` și intră automat în cameră dacă primește un cod nevid.
-- [ ] Legi pașii 1–4 în scenele de lobby/cameră, după ce intră clientul WebSocket nou.
+   - dacă jocul rulează deja la el, se emite `SteamManager.room_join_requested(code)` iar `app.gd` intră în camera `code`; dacă jucătorul e deja în altă cameră sau partidă, întâi îl întreabă;
+   - dacă jocul era închis, Steam îl pornește cu `+connect_room <COD>` în linia de comandă. `app.gd` apelează o singură dată, la pornire, `SteamManager.take_pending_room_code()` și intră automat în cameră dacă primește un cod nevid.
+- [x] Pașii 1–4 sunt legați în `app.gd` și în lobby. Netestați încă cu două conturi Steam reale.
 - [ ] Opțional: un fișier de localizare Rich Presence în Steamworks pentru `steam_display`. Fără el, Steam arată doar „Playing Queens”, ceea ce e OK.
-- [ ] Opțional mai târziu: achievements și autentificarea jucătorului la server cu `getAuthTicketForWebApi`, ca serverul Go să verifice SteamID-ul (anti-impersonare).
+- [ ] Opțional mai târziu: achievements.
+- [x] Autentificarea la server: clientul cere un tichet cu `getAuthTicketForWebApi("queens-server")` la fiecare conexiune și îl trimite în `hello`. Dacă Steam nu răspunde în 3 secunde, jucătorul intră ca invitat. Netestat cu Steam real.
+- [ ] 👤 Pe server setezi `STEAM_WEB_API_KEY` și `STEAM_APP_ID`. `STEAM_IDENTITY` trebuie să fie egal cu `WEB_IDENTITY` din `steam_manager.gd` (acum `queens-server`).
 
 ## 3. Export și build-uri
 
-- [x] `queens-gameplay/export_presets.cfg` are 3 preset-uri curate:
+- [x] `queens-gameplay/export_presets.cfg` are 3 preset-uri curate pentru Steam (cele de mobil sunt descrise în `queens-gameplay/docs/MOBILE-BUILD.md`):
 
   | Preset | Ieșire | Note |
   |---|---|---|
@@ -52,10 +55,10 @@ Fluxul de invitație:
 
   - Bibliotecile GodotSteam sunt copiate automat pentru fiecare platformă, prin `[dependencies]` din `godotsteam.gdextension`.
   - Am scos preset-urile Web și căile personale `../../Desktop/...` (problema C13 din audit).
-- [x] Icon-urile sunt în `queens-gameplay/export_icons/` (`icon.ico`, `icon.icns`, `icon_1024.png`). Le-am generat din `icon.svg`, care **e încă logo-ul implicit Godot**.
+- [x] Icon-urile sunt în `queens-gameplay/export_icons/` (`icon.ico`, `icon.icns`, `icon_1024.png`). Sunt generate din `icon.svg`: coroana din `assets/logo_mark.png`, provizorie.
   - [ ] 👤 Faci un icon propriu.
   - [ ] Regenerezi icon-urile cu `queens-gameplay/tools/make_icons.sh`.
-- [ ] 👤 `company_name` e pus provizoriu „Queens”, iar `bundle_identifier` e `com.games.simone`. Le schimbi după numele studioului sau al dezvoltatorului din Steamworks.
+- [ ] 👤 `company_name` e pus provizoriu „Queens”, iar `bundle_identifier` e `com.CHANGEME.queens` (vezi [CONFIG.md](queens-gameplay/CONFIG.md)). Le schimbi după numele studioului sau al dezvoltatorului din Steamworks.
 - [x] `queens-gameplay/tools/export_all.sh` face întâi `--import` și apoi `--export-release` pentru fiecare preset. Merge și cu bash 3.2 de pe macOS.
 - [x] Godot **4.8.stable** e instalat (`~/Downloads/Godot.app`; mută-l în `/Applications` sau setezi `GODOT=`). Templates: e instalat doar `macos.zip` pentru 4.8.
 - [ ] 👤 Instalezi toate export templates 4.8 (Editor → Manage Export Templates → Download) ca să poți exporta și Windows și Linux. Templates trebuie să aibă exact versiunea editorului. GodotSteam 4.24 cere Godot ≥ 4.4, deci merge și pe 4.8. Prima deschidere în 4.8 actualizează `config/features` din `project.godot`, ceea ce e OK.
@@ -133,10 +136,8 @@ Sursele sunt [compat](https://partner.steamgames.com/doc/steamhardware/compat) �
   ```
   Apoi verifici layout-ul la 1280×800, inclusiv benzile de 16:10.
 - [ ] **Text lizibil.** Textul nu are voie să scadă **sub 9 px** înălțime la 1280×800, iar Valve recomandă **≥ 12 px**. Viewport-ul de 1920×1080 se micșorează de 1,5 ori pe Deck, deci în editor fonturile trebuie să aibă minimum **14 px**, recomandat **≥ 18 px**.
-- [ ] **Controller.** Toată funcționalitatea trebuie să fie accesibilă cu gamepad-ul, din configurația implicită. Acum `project.godot` nu are niciun `[input]` pentru controller și jocul e doar cu mouse. Ai două variante:
-  - navigare cu focus pe toate butoanele și cărțile (`ui_accept`, `ui_cancel`, `ui_left`/`ui_right`…, deja mapate implicit la D-pad și A/B), plus acțiuni proprii pentru „joacă carte” și „trage carte”;
-  - varianta minimă acceptată pentru „Playable”: un template Steam Input de tip „mouse + trackpad”, configurat în Steamworks. Pentru „Verified” e nevoie de suport nativ pentru controller.
-- [ ] **Tastatură pe ecran.** Când jocul cere text (numele jucătorului, codul camerei), trebuie să deschidă automat tastatura Steam: `Steam.showFloatingGamepadTextInput(...)` când rulezi pe Deck (`OS.get_environment("SteamDeck") == "1"`) sau `Steam.isSteamInBigPictureMode()`. Se poate adăuga în `SteamManager` când apare UI-ul de input.
+- [x] **Controller.** Tot jocul merge doar cu gamepad-ul, din configurația implicită (tabelul cu butoane e în `queens-gameplay/UI-HOOKS.md`). Testat cu evenimente simulate (`tests/pad_test.gd`), nu cu un controller real sau pe un Deck.
+- [x] **Tastatură pe ecran.** Când editezi un câmp de text cu controllerul, `app.gd` deschide tastatura Steam (`SteamManager.show_keyboard`). Netestat pe un Deck real.
 - [ ] Fără launcher separat, cu performanță stabilă de 30 fps la 800p (ușor pentru un joc de cărți), și build-ul de Linux testat pe Deck sau în Proton.
 - [x] Calea case-sensitive `card.tscn` (C7) e reparată pe `main`. Rămâne de testat build-ul de Linux pe Deck sau în Proton.
 
@@ -144,14 +145,14 @@ Sursele sunt [compat](https://partner.steamgames.com/doc/steamhardware/compat) �
 
 | Setare | Acum | Ce trebuie |
 |---|---|---|
-| `application/config/name` | `queens-gameplay` | `Queens`. Apare în titlul ferestrei, în folderul `user://` și ca `CFBundleName` / numele executabilului din `Queens.app`. |
-| `application/config/version` | lipsă | `0.1.0`, ca să se potrivească cu preset-urile |
-| `application/config/icon` | `res://icon.svg` (logo Godot) | iconul propriu |
+| `application/config/name` | `Queens` | OK. `user://` e fixat separat, prin `custom_user_dir_name` (vezi [CONFIG.md](queens-gameplay/CONFIG.md)). |
+| `application/config/version` | `0.1.0` | OK; se crește împreună cu preset-urile |
+| `application/config/icon` | `res://icon.svg` (coroană, provizoriu) | iconul propriu |
 | `display/window/size/mode` | `3` (fullscreen) | OK. Mai bine `4` (exclusive fullscreen) sau `3`, plus o opțiune în Settings pentru windowed. |
 | `display/window/size/viewport_*` | 1920×1080 | OK, dar e nevoie de **stretch mode** (vezi secțiunea 8). |
 | `display/window/stretch/*` | lipsă | `canvas_items` + `expand` |
 | `[input]` | lipsă | acțiuni pentru gamepad (vezi secțiunea 8) |
-| `application/config/server_url` | `ws://localhost:8080/ws` | URL-ul `wss://` al serverului de producție, înainte de build-ul pentru Steam |
+| `application/config/server_url.release` | `wss://REPLACE-ME.example/ws` | URL-ul `wss://` al serverului de producție (vezi `queens-gameplay/CONFIG.md`). `server_url` simplu rămâne pe localhost, doar pentru debug. |
 | `[editor_plugins]` Wakatime | scos | – |
 | `rendering/renderer` | `gl_compatibility` | OK. Merge peste tot, inclusiv pe Deck. |
 | `[autoload] SteamManager` | **adăugat** | – |
@@ -167,7 +168,7 @@ Nu le-am schimbat aici, cu excepția autoload-ului, ca să nu intru în conflict
 5. Aștepți linia `[SteamManager] Steam ready: <numele tău> (<SteamID>), app 480`, iar Steam trebuie să arate că joci „Spacewar”.
 6. Repeți cu Steam închis. Trebuie să apară `Steam init failed ... running without Steam`, iar jocul trebuie să meargă normal.
 
-`steam_appid.txt` nu e necesar pentru acest test, pentru că `SteamManager` transmite App ID-ul direct la `steamInitEx`. Fișierul rămâne pentru rularea din editor și ca referință.
+`SteamManager` citește App ID-ul din `steam_appid.txt` inclus în build și îl transmite direct la `steamInitEx`.
 
 ### Rezultatul verificării (19.12.2026, Godot 4.8.stable, macOS)
 
