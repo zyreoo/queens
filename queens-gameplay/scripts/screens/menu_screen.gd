@@ -306,6 +306,11 @@ func _on_create() -> void:
 	Network.send(Protocol.create_room(n, room_name, _public_check.button_pressed, max_p))
 
 
+## Where keys and pads start on this screen.
+func default_focus() -> Control:
+	return _quick_btn if _quick_btn.is_visible_in_tree() and not _quick_btn.disabled else _name_edit
+
+
 func _on_quick_play() -> void:
 	if _busy:
 		return
@@ -486,6 +491,7 @@ func _make_room_row(r: Dictionary) -> Control:
 	else:
 		panel.mouse_entered.connect(func() -> void: _lift_row(panel, true))
 		panel.mouse_exited.connect(func() -> void: _lift_row(panel, false))
+	panel.focus_mode = Control.FOCUS_ALL
 	panel.gui_input.connect(func(ev: InputEvent) -> void: _on_row_input(panel, ev))
 	return slot
 
@@ -503,11 +509,11 @@ func _lift_row(panel: Control, up: bool) -> void:
 
 
 func _on_row_input(panel: Control, ev: InputEvent) -> void:
-	if not (ev is InputEventMouseButton):
+	var click := ev as InputEventMouseButton
+	var clicked: bool = click != null and click.button_index == MOUSE_BUTTON_LEFT and click.pressed
+	if not clicked and not ev.is_action_pressed("ui_accept"):
 		return
-	var mb := ev as InputEventMouseButton
-	if mb.button_index != MOUSE_BUTTON_LEFT or not mb.pressed:
-		return
+	panel.accept_event()
 	# Single click joins; a double click arrives as press + press(double_click)
 	# and the busy flag swallows the second one.
 	if not panel.get_meta("joinable", false):

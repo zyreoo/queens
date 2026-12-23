@@ -199,6 +199,11 @@ func _make_option(spec: Dictionary, editable: bool) -> Control:
 	return row
 
 
+## Where keys and pads start on this screen.
+func default_focus() -> Control:
+	return _ready_btn if _ready_btn.is_visible_in_tree() else _leave_btn
+
+
 func _build_code_chip() -> void:
 	_code_chip = UI.chip("······", UI.COLOR_GOLD, UI.FS_HEADING)
 	_code_chip.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -212,6 +217,7 @@ func _build_code_chip() -> void:
 		sb.content_margin_bottom = 10
 		sb.border_width_bottom = 6
 	_code_label = _code_chip.get_node("Text") as Label
+	_code_chip.focus_mode = Control.FOCUS_ALL
 	_code_chip.gui_input.connect(_on_code_input)
 	_code_chip.mouse_entered.connect(func() -> void: _hover_chip(true))
 	_code_chip.mouse_exited.connect(func() -> void: _hover_chip(false))
@@ -249,6 +255,10 @@ func _hover_chip(on: bool) -> void:
 
 
 func _on_code_input(ev: InputEvent) -> void:
+	if ev.is_action_pressed("ui_accept"):
+		_copy_code()
+		_code_chip.accept_event()
+		return
 	if ev is InputEventMouseButton and ev.pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 		_copy_code()
 

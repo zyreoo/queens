@@ -139,7 +139,7 @@ Sursele sunt [compat](https://partner.steamgames.com/doc/steamhardware/compat) �
 - [ ] **Controller.** Toată funcționalitatea trebuie să fie accesibilă cu gamepad-ul, din configurația implicită. Acum `project.godot` nu are niciun `[input]` pentru controller și jocul e doar cu mouse. Ai două variante:
   - navigare cu focus pe toate butoanele și cărțile (`ui_accept`, `ui_cancel`, `ui_left`/`ui_right`…, deja mapate implicit la D-pad și A/B), plus acțiuni proprii pentru „joacă carte” și „trage carte”;
   - varianta minimă acceptată pentru „Playable”: un template Steam Input de tip „mouse + trackpad”, configurat în Steamworks. Pentru „Verified” e nevoie de suport nativ pentru controller.
-- [ ] **Tastatură pe ecran.** Când jocul cere text (numele jucătorului, codul camerei), trebuie să deschidă automat tastatura Steam: `Steam.showFloatingGamepadTextInput(...)` când rulezi pe Deck (`OS.get_environment("SteamDeck") == "1"`) sau `Steam.isSteamInBigPictureMode()`. Se poate adăuga în `SteamManager` când apare UI-ul de input.
+- [x] **Tastatură pe ecran.** Când editezi un câmp de text cu controllerul, `app.gd` deschide tastatura Steam (`SteamManager.show_keyboard`). Netestat pe un Deck real.
 - [ ] Fără launcher separat, cu performanță stabilă de 30 fps la 800p (ușor pentru un joc de cărți), și build-ul de Linux testat pe Deck sau în Proton.
 - [x] Calea case-sensitive `card.tscn` (C7) e reparată pe `main`. Rămâne de testat build-ul de Linux pe Deck sau în Proton.
 

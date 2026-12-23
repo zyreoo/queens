@@ -125,6 +125,34 @@ answer a rejoin, within 8 s each. The backoff resets only on `session_ready`.
 Offline, only `list_rooms`, `create_room` and `join_room` are kept (the newest of
 each) and sent after `session_ready`. Game intents are refused and never replayed.
 
+### Keyboard and controller
+
+The actions are in `project.godot`:
+
+| Action | Keyboard | Pad (Xbox names) |
+|---|---|---|
+| `ui_up/down/left/right` | arrows | D-pad, left stick |
+| `ui_accept` | Enter | A |
+| `ui_cancel` (undo a half-made choice, close) | Esc | B |
+| `draw` | Space | X |
+| `discard` | D | LB |
+| `snap` | S | Y |
+| `queens` | Q | RB |
+| `emote` | E | View |
+| `pause` (settings) | Esc | Menu |
+
+- Space is not `ui_accept`: a button keeps the focus after a click, and Space
+  would press it again (QUEENS, Leave).
+- `scripts/input_device.gd` knows what is in use. `InputDevice.prompt("snap")` is
+  the name of the button; nodes in the group `input_prompts` get
+  `refresh_prompts()` when the device changes.
+- `scripts/ui/focus_cursor.gd` frames whatever has the focus. A new control only
+  has to be focusable. A screen says where the cursor starts with
+  `default_focus() -> Control`.
+- Cards and the deck are focusable exactly while a click on them would work.
+- A text field edited with a pad opens the Steam keyboard
+  (`SteamManager.show_keyboard`).
+
 ### Settings
 
 `scripts/ui/settings_panel.gd`, one instance in `app.gd`. Open it with

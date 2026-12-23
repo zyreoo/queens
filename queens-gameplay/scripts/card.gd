@@ -229,6 +229,8 @@ func set_interaction(can_drag: bool, can_click: bool) -> void:
 	draggable = can_drag
 	clickable = can_click
 	_refresh_interaction()
+	# Keys and pads reach exactly the cards a click would work on.
+	focus_mode = Control.FOCUS_ALL if can_click else Control.FOCUS_NONE
 
 
 ## Jump to home_position without gliding (for freshly created cards).
@@ -415,6 +417,10 @@ func _process(delta: float) -> void:
 # --- input -------------------------------------------------------------------
 
 func _gui_input(event: InputEvent) -> void:
+	if clickable and event.is_action_pressed("ui_accept"):
+		clicked.emit(self)
+		accept_event()
+		return
 	if event is InputEventMouseMotion:
 		_mouse_local = (event as InputEventMouseMotion).position
 	if not (draggable or clickable):

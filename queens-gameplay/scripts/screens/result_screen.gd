@@ -613,7 +613,7 @@ func skip() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not _revealing:
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE:
+	if event.is_action_pressed("draw") or event.is_action_pressed("ui_accept"):
 		skip()
 		get_viewport().set_input_as_handled()
 
@@ -625,6 +625,11 @@ func _gui_input(event: InputEvent) -> void:
 
 
 # --- server --------------------------------------------------------------------------
+
+## Where keys and pads start on this screen.
+func default_focus() -> Control:
+	return _again_btn
+
 
 func _on_server_error(_code: String, text: String, _request_type: String) -> void:
 	_status.text = text

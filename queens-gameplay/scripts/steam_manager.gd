@@ -121,6 +121,16 @@ func _cancel_ticket() -> void:
 		_ticket_handle = 0
 
 
+## The Steam keyboard over the game (Steam Deck, Big Picture). `rect` is the text
+## field in window pixels; it stays visible. The keys arrive as normal key events.
+## Returns false when there is none, e.g. without Steam.
+func show_keyboard(rect: Rect2i) -> bool:
+	if not is_steam_ready:
+		return false
+	const SINGLE_LINE := 0
+	return bool(_steam.showFloatingGamepadTextInput(SINGLE_LINE, rect.position.x, rect.position.y, rect.size.x, rect.size.y))
+
+
 # --- Rich Presence / friend invites --------------------------------------------------
 
 ## Publish the current room so friends can "Join game" from the Steam friends list.
