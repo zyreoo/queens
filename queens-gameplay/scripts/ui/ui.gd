@@ -190,6 +190,10 @@ static func countdown_chip(color: Color = COLOR_GOLD, font_size: int = FS_SMALL)
 	var c := p as CountdownChipScript
 	c.calm_color = color
 	c.urgent_color = COLOR_RED
+	c.calm_variation = chip_variation(color)
+	c.urgent_variation = chip_variation(COLOR_RED)
+	c.calm_text = chip_text_color(chip_variation_color(color))
+	c.urgent_text = chip_text_color(chip_variation_color(COLOR_RED))
 	return c
 
 
