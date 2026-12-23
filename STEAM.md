@@ -31,12 +31,12 @@ Cifrele vin din documentația Steamworks citită pe 19.12.2026. Fiecare secțiun
 
 Fluxul de invitație:
 
-1. Când jucătorul intră într-o cameră, apelezi `SteamManager.set_room_presence(code)`. Steam setează `connect = "+connect_room <COD>"`, iar prietenii văd **„Join game”** în lista de prieteni.
+1. Când jucătorul intră într-o cameră, `app.gd` apelează `SteamManager.set_room_presence(code, status)`, în lobby și în timpul partidei („In game”). Steam setează `connect = "+connect_room <COD>"`, iar prietenii văd **„Join game”** în lista de prieteni.
 2. Când jucătorul iese din cameră, apelezi `SteamManager.clear_room_presence()`.
 3. Butonul „Invită prieteni” apelează `SteamManager.open_invite_dialog(code)`. Dacă funcția întoarce `false` (fără Steam), arăți doar codul camerei.
 4. Prietenul acceptă invitația:
-   - dacă jocul rulează deja la el, se emite `SteamManager.room_join_requested(code)` și ecranul de lobby intră în camera `code`;
-   - dacă jocul era închis, Steam îl pornește cu `+connect_room <COD>` în linia de comandă. Lobby-ul apelează o singură dată, la pornire, `SteamManager.take_pending_room_code()` și intră automat în cameră dacă primește un cod nevid.
+   - dacă jocul rulează deja la el, se emite `SteamManager.room_join_requested(code)` iar `app.gd` intră în camera `code`; dacă jucătorul e deja în altă cameră sau partidă, întâi îl întreabă;
+   - dacă jocul era închis, Steam îl pornește cu `+connect_room <COD>` în linia de comandă. `app.gd` apelează o singură dată, la pornire, `SteamManager.take_pending_room_code()` și intră automat în cameră dacă primește un cod nevid.
 - [ ] Legi pașii 1–4 în scenele de lobby/cameră, după ce intră clientul WebSocket nou.
 - [ ] Opțional: un fișier de localizare Rich Presence în Steamworks pentru `steam_display`. Fără el, Steam arată doar „Playing Queens”, ceea ce e OK.
 - [ ] Opțional mai târziu: achievements și autentificarea jucătorului la server cu `getAuthTicketForWebApi`, ca serverul Go să verifice SteamID-ul (anti-impersonare).

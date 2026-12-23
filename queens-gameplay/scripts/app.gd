@@ -23,6 +23,9 @@ var _current_name := ""
 var _current: Node = null
 var _toast: Label
 var _toast_tween: Tween
+var _presence := ""
+var _invite_code := ""                  # accepted Steam invite, not joined yet
+var _invite_dialog: ConfirmationDialog
 
 
 func _ready() -> void:
@@ -59,7 +62,19 @@ func _ready() -> void:
 	Network.session_ready.connect(func(_in_room: bool) -> void: _update_input_block())
 	GameState.room_changed.connect(_update_input_block)
 
+	GameState.room_changed.connect(_update_presence)
+	GameState.game_changed.connect(_update_presence)
+	_invite_dialog = ConfirmationDialog.new()
+	_invite_dialog.title = "Steam invite"
+	_invite_dialog.ok_button_text = "Leave and join"
+	_invite_dialog.confirmed.connect(func() -> void: GameState.leave_room())
+	_invite_dialog.canceled.connect(func() -> void: _invite_code = "")
+	add_child(_invite_dialog)
+	SteamManager.room_join_requested.connect(_on_invite)
+	Network.session_ready.connect(func(_in_room: bool) -> void: _follow_invite.call_deferred())
+
 	_route()
+	_on_invite(SteamManager.take_pending_room_code())
 	Network.connect_to_server()
 	# CRT post-process over everything (settings are loaded by the Effects autoload).
 	Effects.install_crt(self)
@@ -100,7 +115,50 @@ func _update_input_block() -> void:
 		else Control.FOCUS_BEHAVIOR_INHERITED
 
 
+## Friends see where we are and can join from the Steam friends list.
+func _update_presence() -> void:
+	var text := ""
+	if GameState.in_room():
+		var playing: bool = Protocol.room_phase(GameState.room) == Protocol.ROOM_IN_GAME
+		text = "In game" if playing else "In room %s" % Protocol.room_code(GameState.room)
+	if text == _presence:
+		return
+	_presence = text
+	if text.is_empty():
+		SteamManager.clear_room_presence()
+	else:
+		SteamManager.set_room_presence(Protocol.room_code(GameState.room), text)
+
+
+## A friend's invite, accepted in Steam: at startup, in the menu or mid-game.
+func _on_invite(code: String) -> void:
+	_invite_code = code.strip_edges().to_upper()
+	_follow_invite()
+
+
+## Joins the invited room once we are online and in no other room. Leaving a
+## room for it is the player's decision.
+func _follow_invite() -> void:
+	if _invite_code.is_empty() or not Network.is_connected_to_server():
+		return
+	if not GameState.in_room():
+		var player := Network.player_name.strip_edges()
+		var code := _invite_code
+		_invite_code = ""
+		_invite_dialog.hide()
+		show_toast("Joining %s from your Steam invite…" % code)
+		Network.send(Protocol.join_room(player if not player.is_empty() else SteamManager.player_name, code))
+	elif Protocol.room_code(GameState.room) == _invite_code:
+		_invite_code = ""
+	elif not _invite_dialog.visible:
+		var playing: bool = Protocol.room_phase(GameState.room) == Protocol.ROOM_IN_GAME
+		_invite_dialog.dialog_text = "Leave this %s to join room %s?%s" % ["game" if playing else "room", _invite_code,
+			"\nYou lose the game you are playing." if playing else ""]
+		_invite_dialog.popup_centered()
+
+
 func _on_left_room(reason: String) -> void:
+	_follow_invite.call_deferred()
 	match reason:
 		"", Protocol.LEFT_LEFT, Protocol.LEFT_CANCELLED:
 			pass

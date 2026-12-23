@@ -320,6 +320,8 @@ func _on_server_error(msg: Dictionary) -> void:
 			left_room.emit("session_expired")
 		if request_type == Protocol.C_REJOIN and not was_in_room:
 			return  # a stale token at startup is not worth an error message
+	if Protocol.BACKGROUND_REQUESTS.has(request_type):
+		return  # the player did not ask for it, so an error would only confuse
 	server_error.emit(code, Protocol.error_text(msg), request_type)
 
 

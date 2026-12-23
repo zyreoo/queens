@@ -74,7 +74,6 @@ var _chip_tween: Tween
 var _chip_state := ""
 var _logo_letters: Array[JuicyLabel] = []
 var _logo_pop: Array = []             # Effects.Spring per letter: scale 0 -> 1 pop-in
-var _pending_code := ""               # room code from a Steam invite, joined once connected
 var _logo_mark: TextureRect
 var _logo_time := 0.0
 var _rooms_signature := ""
@@ -106,13 +105,10 @@ func _ready() -> void:
 	Network.session_ready.connect(func(in_room: bool) -> void:
 		_refresh_status()
 		if not in_room:
-			_request_rooms()
-			_join_pending())
+			_request_rooms())
 	# A request that was on its way when the line dropped gets no answer.
 	Network.session_lost.connect(func() -> void: _set_busy(false))
 	# Steam friend invites: "Join game" while running, or a cold launch via invite.
-	SteamManager.room_join_requested.connect(_on_invite_code)
-	_on_invite_code(SteamManager.take_pending_room_code())
 	GameState.server_error.connect(_on_server_error)
 	_fill_rooms()
 	_refresh_status()
@@ -517,25 +513,6 @@ func _on_row_input(panel: Control, ev: InputEvent) -> void:
 	Effects.juice_up(panel, 0.08, 0.01)
 	AudioManager.play("button_press")
 	_on_room_activated(str(panel.get_meta("code")))
-
-
-## A room code from a Steam invite: join now if connected, else once hello arrives.
-func _on_invite_code(code: String) -> void:
-	code = code.strip_edges()
-	if code.is_empty():
-		return
-	_pending_code = code
-	_code_edit.text = code
-	_set_status("Joining %s from your Steam invite…" % code, UI.COLOR_CYAN)
-	_join_pending()
-
-
-func _join_pending() -> void:
-	if _pending_code.is_empty() or not Network.is_connected_to_server():
-		return
-	var code := _pending_code
-	_pending_code = ""
-	_join(code)
 
 
 ## Kept for callers of the old ItemList API: joins the room with that code.

@@ -261,10 +261,6 @@ func _invite_friends() -> void:
 		_copy_code()
 
 
-func _exit_tree() -> void:
-	SteamManager.clear_room_presence()
-
-
 func _copy_code() -> void:
 	DisplayServer.clipboard_set(Protocol.room_code(GameState.room))
 	_set_status("Room code copied.", false)
@@ -290,7 +286,6 @@ func _refresh() -> void:
 	_title.set_text_juicy(Protocol.room_name(room))
 	if code != _code_text:
 		_code_text = code
-		SteamManager.set_room_presence(code)   # friends can "Join game" from Steam
 		if _copied_tween == null or not _copied_tween.is_running():
 			_code_label.text = code
 		Effects.juice_up(_code_chip, 0.3, 0.08)

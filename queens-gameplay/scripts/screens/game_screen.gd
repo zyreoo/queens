@@ -52,6 +52,8 @@ const HAND_SPACING := -26.0
 ## Re-render this long after a peek so the face turns back down (GameState.PEEK_SECONDS + margin).
 const PEEK_REFRESH_SECONDS := 4.1
 const QUEENS_CONFIRM_SECONDS := 2.0
+## No answer to a move for this long: unlock the table.
+const PENDING_TIMEOUT_MSEC := 5000
 const DROP_MARGIN := 40.0
 ## Floating "+N"/"-N" texts use the brief's semantic colours.
 const COLOR_VALUE := Color("#009DFF")
@@ -105,11 +107,13 @@ var _pending_rid := ""
 var _pending_card := ""
 var _pending_step := ""
 var _pending_turn := ""
+var _pending_since_msec := 0
 var _last_state_rid := ""
 var _jack_pick := ""
 var _swap_pick := ""
 var _queens_armed := false
 var _arm_timer: Timer
+var _leave_timer: Timer                 # runs while "Leave" waits for the second press
 var _peek_timer: Timer
 var _peek_glow: Dictionary = {}  # card_id -> Color while a peek shows
 var _hover_target := ""
@@ -137,7 +141,7 @@ func _ready() -> void:
 	Effects.add_button_effects(_queens_btn)
 	Effects.add_button_effects(_leave_btn)
 	_queens_btn.pressed.connect(_on_queens_pressed)
-	_leave_btn.pressed.connect(func() -> void: GameState.leave_room())
+	_leave_btn.pressed.connect(_on_leave_pressed)
 	_queens_btn.tooltip_text = "Call QUEENS instead of drawing: everyone else gets one more turn, then the lowest hand wins. Press twice."
 
 	_arm_timer = Timer.new()
@@ -147,6 +151,11 @@ func _ready() -> void:
 		_queens_armed = false
 		_render())
 	add_child(_arm_timer)
+	_leave_timer = Timer.new()
+	_leave_timer.one_shot = true
+	_leave_timer.wait_time = QUEENS_CONFIRM_SECONDS
+	_leave_timer.timeout.connect(_render)
+	add_child(_leave_timer)
 	_peek_timer = Timer.new()
 	_peek_timer.one_shot = true
 	_peek_timer.timeout.connect(func() -> void:
@@ -173,7 +182,7 @@ func _ready() -> void:
 	GameState.game_changed.connect(_on_game_changed)
 	GameState.room_changed.connect(_render)
 	GameState.peeked.connect(_on_peeked)
-	GameState.server_error.connect(_on_server_error)
+	Network.server_error.connect(_on_server_error)
 	resized.connect(_apply_layout)
 	_apply_layout()
 	_on_game_changed()
@@ -264,6 +273,8 @@ func _apply_layout() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
+	if not _pending_rid.is_empty() and Time.get_ticks_msec() - _pending_since_msec > PENDING_TIMEOUT_MSEC:
+		_retry_pending()
 	if _me_turn_shown:
 		var p := 0.5 + 0.5 * sin(_time * 4.2)
 		_me_style.border_color = Color(UI.COLOR_GOLD, 0.6 + 0.4 * p)
@@ -387,6 +398,16 @@ func _reconcile_pending(next: Dictionary) -> void:
 	var moved_on: bool = next.step != _pending_step or next.turn != _pending_turn
 	if answered or moved_on:
 		_clear_pending()
+
+
+## Nobody answered our move (or we cannot tell): unlock the table, picks kept.
+## If the move did arrive after all, the next state shows it.
+func _retry_pending() -> void:
+	_clear_pending()
+	if _selection_sent and not Protocol.hand_selection_done(GameState.hand_of(GameState.player_id)):
+		_selection_sent = false
+		_selection.pop_back()  # picking the last card again sends the selection
+	_render()
 
 
 func _clear_pending() -> void:
@@ -868,6 +889,8 @@ func _render() -> void:
 		and not Protocol.hand_selection_done(GameState.hand_of(me)))
 	_resume_btn.visible = GameState.am_auto() and phase == Protocol.PHASE_PLAYING
 	_queens_btn.visible = phase == Protocol.PHASE_PLAYING
+	_leave_btn.text = "Leave" if _leave_timer.is_stopped() else "Give up?"
+	_leave_btn.tooltip_text = "Leaving now loses the game. Press twice."
 	var called := not queens_by.is_empty()
 	_queens_btn.disabled = not (can_draw and not called)
 	_queens_btn.text = "SURE?" if _queens_armed else ("CALLED" if called else "QUEENS")
@@ -1112,6 +1135,7 @@ func _send(msg: Dictionary, card_id: String = "") -> void:
 		_render()
 		return
 	_pending_rid = rid
+	_pending_since_msec = Time.get_ticks_msec()
 	_pending_card = card_id
 	_pending_step = Protocol.step(GameState.game)
 	_pending_turn = Protocol.turn_player(GameState.game)
@@ -1136,6 +1160,18 @@ func _on_deck_pressed() -> void:
 	Effects.juice_up(_deck, 0.3, 0.08)
 	Effects.slab_press(_deck, 4.0)
 	_send(Protocol.draw_card())
+
+
+## Leaving a running game forfeits it, so it takes two presses like QUEENS.
+func _on_leave_pressed() -> void:
+	var running: bool = [Protocol.PHASE_SELECTING, Protocol.PHASE_PLAYING].has(GameState.phase())
+	if running and _leave_timer.is_stopped():
+		_leave_timer.start()
+		Effects.juice_up(_leave_btn, 0.3, 0.06)
+		_render()
+		return
+	_leave_timer.stop()
+	GameState.leave_room()
 
 
 func _on_queens_pressed() -> void:
@@ -1266,10 +1302,20 @@ func _on_peeked(reason: String, cards: Array) -> void:
 		_action.text = "You peeked: %s" % Protocol.card_name(cards[0])
 
 
-func _on_server_error(code: String, message: String, _request_type: String) -> void:
+## Only the answer to our own move touches the table. app.gd shows the text.
+func _on_server_error(msg: Dictionary) -> void:
+	if _pending_rid.is_empty():
+		return
+	var rid := Protocol.request_id(msg)
+	if rid.is_empty():
+		# The rate limiter answers without an id, so this may or may not be our
+		# move: let the player act again, but keep what they picked.
+		_retry_pending()
+		return
+	if rid != _pending_rid:
+		return
 	var card_id := _pending_card
-	if not _pending_rid.is_empty():
-		intent_rejected.emit(code, message)
+	intent_rejected.emit(Protocol.error_code(msg), Protocol.error_text(msg))
 	_clear_pending()
 	if _selection_sent:
 		_selection.clear()
@@ -1290,4 +1336,4 @@ func _on_server_error(code: String, message: String, _request_type: String) -> v
 	AudioManager.play("error")
 	_render()
 	_status.add_theme_color_override("font_color", UI.COLOR_RED)
-	_status.set_text_juicy(message, UI.COLOR_RED)
+	_status.set_text_juicy(Protocol.error_text(msg), UI.COLOR_RED)
