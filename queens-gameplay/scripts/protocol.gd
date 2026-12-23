@@ -133,6 +133,7 @@ const CLOSE_IDLE := 4001
 const CLOSE_UPDATE_REQUIRED := 4002
 
 const BOT_LEVELS := ["easy", "medium", "hard"]
+const DEFAULT_BOT_LEVEL := "medium"
 
 ## Room options the lobby can edit, in display order. An option is shown only
 ## when the server lists it in room.options, so an entry may be added before the
@@ -140,7 +141,7 @@ const BOT_LEVELS := ["easy", "medium", "hard"]
 const ROOM_OPTIONS := [
 	{"key": "turn_seconds", "label": "Turn", "values": [10, 15, 20, 30, 45, 60, 90, 120], "format": "%d s"},
 	{"key": "fill_with_bots", "label": "Fill with bots"},
-	{"key": "bot_level", "label": "Bots", "values": BOT_LEVELS},
+	{"key": "bot_level", "label": "Bot level", "values": BOT_LEVELS},
 	{"key": "snap", "label": "Snap"},
 	{"key": "hand_size", "label": "Cards", "values": [4, 6]},
 	{"key": "failed_call_penalty", "label": "Failed QUEENS", "values": [0, 5, 10, 20], "format": "+%d"},

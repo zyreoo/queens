@@ -20,6 +20,7 @@ func _run() -> void:
 	_test_prompts()
 	await _test_advanced_menu()
 	await _test_settings()
+	await _test_float_text()
 	print("[logic] %d checks, %d failed" % [checks, failures])
 	quit(1 if failures > 0 else 0)
 
@@ -142,3 +143,18 @@ func _test_prompts() -> void:
 	space.keycode = KEY_SPACE
 	space.pressed = true
 	check(not space.is_action_pressed("ui_accept") and space.is_action_pressed("draw"), "Space draws and presses no button")
+
+
+## A label over a seat at the edge of the screen stays readable while it rises.
+func _test_float_text() -> void:
+	var fx := root.get_node("Effects")
+	var view := root.get_visible_rect().size
+	for at in [Vector2(view.x / 2.0, 20.0), Vector2(5.0, view.y / 2.0), Vector2(view.x - 5.0, view.y - 5.0)]:
+		fx.float_text(at, "SNAP!", Color.WHITE, 52)
+		var label: Label = fx.call("_fx_layer").get_child(-1)
+		var seen := Rect2(label.position, label.size)
+		while is_instance_valid(label) and not label.is_queued_for_deletion():
+			seen = seen.merge(Rect2(label.position, label.size))
+			await process_frame
+		check(Rect2(Vector2.ZERO, view).encloses(seen), "float text at %s stays on screen: %s" % [at, seen])
+	eq(fx.float_start(Vector2(960, 540), Vector2(100, 40), Vector2(1920, 1080)), Vector2(910, 520), "no shift in the middle")

@@ -47,7 +47,6 @@ var _options_box: HFlowContainer
 var _option_controls: Dictionary = {}   # option key -> OptionButton / CheckBox (host only)
 var _options_sig := ""
 var _queue_secs := -1
-var _bot_level: OptionButton
 var _add_bot_btn: Button
 var _code_chip: PanelContainer
 var _code_label: Label
@@ -122,18 +121,21 @@ func _wire_button(b: Button, on_pressed: Callable) -> void:
 	Effects.wire_button(b)
 
 
-## Host only: a level picker and "ADD BOT", next to the other buttons.
+## Host only: "ADD BOT", next to the other buttons.
 func _build_bot_controls() -> void:
-	_bot_level = OptionButton.new()
-	for level in Protocol.BOT_LEVELS:
-		_bot_level.add_item(str(level).capitalize())
-	_bot_level.select(1)
-	_bot_level.tooltip_text = "Bot level"
-	_ready_btn.get_parent().add_child(_bot_level)
 	_add_bot_btn = UI.button("ADD BOT", func() -> void:
-		Network.send(Protocol.add_bot(Protocol.BOT_LEVELS[_bot_level.selected])), UI.FS_BODY, "cyan")
+		Network.send(Protocol.add_bot(_chosen_bot_level())), UI.FS_BODY, "cyan")
 	Effects.wire_button(_add_bot_btn)
 	_ready_btn.get_parent().add_child(_add_bot_btn)
+
+
+## The room's "Bot level" option, as the host sees it. Read from the control, so
+## a level picked a moment ago counts before the server confirms it.
+func _chosen_bot_level() -> String:
+	var list := _option_controls.get("bot_level") as OptionButton
+	if list != null and list.selected >= 0 and list.selected < Protocol.BOT_LEVELS.size():
+		return Protocol.BOT_LEVELS[list.selected]
+	return Protocol.DEFAULT_BOT_LEVEL
 
 
 ## The host edits the options, everyone else reads them. Rebuilt only when the
@@ -326,7 +328,6 @@ func _refresh() -> void:
 	_leave_btn.text = "CANCEL" if waiting else "LEAVE"
 	var can_add_bots: bool = GameState.is_host() and Network.supports(Protocol.FEATURE_BOTS) \
 		and not in_game and not waiting
-	_bot_level.visible = can_add_bots
 	_add_bot_btn.visible = can_add_bots
 	_options_box.visible = not waiting
 	_refresh_options(GameState.is_host() and not in_game)
