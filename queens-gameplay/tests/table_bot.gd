@@ -14,6 +14,7 @@ extends SceneTree
 ## the first hand card. King: peek at the first card. Jack: swap the first
 ## own card with the first card of the next opponent. --queens-after=N makes
 ## this bot call QUEENS on its N-th draw step (0 = never).
+## --ai=N makes the host add N server bots in the lobby (--players counts them).
 ## --shots=1 saves a screenshot (Effects.save_screenshot) ~0.7 s after every
 ## state change and after the final animations, named by phase/step.
 ## --act-delay=S waits S seconds before acting (lets animations play).
@@ -27,6 +28,8 @@ const TIMEOUT_MSEC := 420000
 var role := ""
 var room_name := "TableBot"
 var players := 2
+var ai := 0
+var ai_sent := 0
 var queens_after := 0
 var shots := false
 var act_delay := 1.2
@@ -57,6 +60,7 @@ func _initialize() -> void:
 	var q := AppConfig.cmdline_value("queens-after")
 	if not q.is_empty():
 		queens_after = int(q)
+	ai = int(AppConfig.cmdline_value("ai"))
 	shots = AppConfig.cmdline_value("shots") == "1"
 	var d := AppConfig.cmdline_value("act-delay")
 	if not d.is_empty():
@@ -153,6 +157,13 @@ func _lobby(screen: Node, gs: Node) -> void:
 		return
 	var me: Dictionary = gs.player_info(gs.player_id)
 	if me.is_empty() or Protocol.player_ready(me):
+		return
+	# Adding a bot clears the ready flags: add them all before getting ready.
+	if role == "host" and ai_sent < ai:
+		if gs.players().size() >= players - ai + ai_sent:
+			ai_sent += 1
+			_log("add bot %d" % ai_sent)
+			screen.get("_add_bot_btn").pressed.emit()
 		return
 	if role == "host" and gs.players().size() < players:
 		return

@@ -107,5 +107,6 @@ func _finish() -> void:
 
 
 func _call(fn: Variant) -> void:
-	if fn is Callable and (fn as Callable).is_valid():
+	# is_valid() stays true for a lambda whose screen was freed: check it too.
+	if fn is Callable and (fn as Callable).is_valid() and is_instance_valid((fn as Callable).get_object()):
 		(fn as Callable).call()
