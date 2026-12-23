@@ -142,6 +142,11 @@ static func load_section(section: String, defaults: Dictionary) -> Dictionary:
 	return out
 
 
+## True when the player saved this key (load_section cannot tell it from a default).
+static func has_value(section: String, key: String) -> bool:
+	return _settings().has_section_key(section, key)
+
+
 ## Writes every key of `values` into `section`, keeping the other sections.
 static func save_section(section: String, values: Dictionary) -> void:
 	var cfg := _settings()

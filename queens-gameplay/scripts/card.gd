@@ -62,6 +62,9 @@ const U_INTENSITY := &"intensity"
 
 static var _texture_cache: Dictionary = {}
 static var _rect_cache: Dictionary = {}  # Texture2D -> Vector4 (opaque bbox in UV)
+## Mobile quality (Effects.lite): cards that look the same share one material, so
+## they can be drawn together. Key: every uniform that is not per-frame.
+static var _shared_mats: Dictionary = {}
 
 var card_id := ""
 var suit := ""
@@ -182,6 +185,7 @@ func _ready() -> void:
 	mouse_exited.connect(func() -> void:
 		_hovered = false
 		_retarget_scale())
+	Effects.settings_changed.connect(_on_setting_changed)
 	resized.connect(_layout_layers)
 	_layout_layers()
 	_apply_texture()
@@ -394,7 +398,7 @@ func _process(delta: float) -> void:
 	elif idle > 0.0:
 		tilt_target = Vector2(sin(_time * 1.1 + bob_phase), cos(_time * 0.83 + bob_phase * 0.7)) * 0.12 * idle
 	_tilt = _tilt.lerp(tilt_target, 1.0 - exp(-14.0 * delta))
-	if _tilt.distance_squared_to(_tilt_sent) > 0.00008:
+	if _tilt.distance_squared_to(_tilt_sent) > 0.00008 and not Effects.lite:
 		_tilt_sent = _tilt
 		_face_mat.set_shader_parameter(U_TILT, _tilt)
 		if _is_foil:
@@ -549,6 +553,37 @@ func _refresh_state() -> void:
 		_face_mat.set_shader_parameter(U_GLOW_W, width)
 		_face_mat.set_shader_parameter(U_PULSE, pulse)
 	_face_mat.set_shader_parameter(U_DESAT, 0.6 if pending else 0.0)
+	_face.material = _shared_material(glow, width, pulse) if Effects.lite else _face_mat
+	_foil.visible = _is_foil and not Effects.lite
+
+
+func _on_setting_changed(setting_name: String, _value: Variant) -> void:
+	if setting_name == "quality":
+		_set_flash(0.0)
+		_face.self_modulate = Color.WHITE
+		_refresh_state()
+
+
+## The shared material for this look, created the first time it is needed. Never
+## write per-card values (tilt, sweep, flash) to it.
+func _shared_material(glow: Color, width: float, pulse: float) -> ShaderMaterial:
+	var rect: Variant = _face_mat.get_shader_parameter(U_RECT)
+	var aspect: Variant = _face_mat.get_shader_parameter(U_ASPECT)
+	var key := [glow, width, pulse, pending, rect, aspect]
+	var mat: ShaderMaterial = _shared_mats.get(key)
+	if mat == null:
+		mat = ShaderMaterial.new()
+		mat.shader = TILT_SHADER
+		mat.set_shader_parameter(U_GLOW, glow)
+		mat.set_shader_parameter(U_GLOW_W, width)
+		mat.set_shader_parameter(U_PULSE, pulse)
+		mat.set_shader_parameter(U_DESAT, 0.6 if pending else 0.0)
+		mat.set_shader_parameter(U_SPEC, 0.0)
+		if rect != null:
+			mat.set_shader_parameter(U_RECT, rect)
+			mat.set_shader_parameter(U_ASPECT, aspect)
+		_shared_mats[key] = mat
+	return mat
 
 
 func _apply_texture() -> void:
@@ -567,13 +602,15 @@ func _apply_texture() -> void:
 		_face_mat.set_shader_parameter(U_ASPECT, aspect)
 		_foil_mat.set_shader_parameter(U_ASPECT, aspect)
 	_is_foil = face_up and rank >= 11 and rank <= 13
-	_foil.visible = _is_foil
 	if _is_foil:
 		_foil_mat.set_shader_parameter(U_TILT, _tilt)
 	_refresh_state()
 
 
 func _set_flash(v: float) -> void:
+	if Effects.lite:
+		_face.self_modulate = Color.WHITE.lerp(COLOR_RED, v * 0.65)
+		return
 	_face_mat.set_shader_parameter(U_FLASH, Color(COLOR_RED, v))
 
 

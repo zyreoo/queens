@@ -15,6 +15,9 @@ extends Node
 ## coming back. Every transition is safe to receive twice.
 ##
 ## This node owns Engine.max_fps: set `foreground_fps` instead of the engine value.
+## app.gd reports each screen with set_screen(): with the mobile quality preset
+## (Effects.lite) the menu runs at 30 fps and rooms at 60, and the screen is kept
+## on only while we sit in a room.
 
 signal entered_background
 signal entered_foreground
@@ -23,6 +26,8 @@ signal back_requested
 const BACKGROUND_FPS := 5
 const UNFOCUSED_FPS_MOBILE := 10
 const UNFOCUSED_FPS_DESKTOP := 30
+const LITE_FPS_MENU := 30
+const LITE_FPS_ROOM := 60
 
 ## Frame cap while the app is in front (0 = only vsync).
 var foreground_fps := 0:
@@ -32,6 +37,7 @@ var foreground_fps := 0:
 
 var in_background := false
 var focused := true
+var _screen := "menu"
 
 var _was_muted := false
 var _frozen: Node = null
@@ -40,6 +46,17 @@ var _frozen_mode := Node.PROCESS_MODE_INHERIT
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	Effects.settings_changed.connect(func(key: String, _v: Variant) -> void:
+		if key == "quality":
+			set_screen(_screen))
+
+
+## "menu", "lobby", "game" or "result": picks the frame cap and screen lock.
+func set_screen(screen: String) -> void:
+	_screen = screen
+	var in_menu := screen == "menu"
+	foreground_fps = (LITE_FPS_MENU if in_menu else LITE_FPS_ROOM) if Effects.lite else 0
+	DisplayServer.screen_set_keep_on(not in_menu)
 
 
 func _notification(what: int) -> void:

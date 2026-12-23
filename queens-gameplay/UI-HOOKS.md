@@ -183,6 +183,19 @@ server has no timer. It sits in the opponent plaques and in my own.
 | `foreground_fps` | Frame cap while in front (0 = vsync). Set this, never `Engine.max_fps`. |
 | `back_requested` | Android back button, handled by `scripts/ui/back_handler.gd`. |
 
+### Quality preset (`Effects`, setting `quality`)
+
+For the settings screen: `Effects.set_setting("quality", "auto" | "high" | "mobile")`,
+saved in `user://settings.cfg` `[fx] quality`. `auto` (default) is mobile on phones
+and tablets, high elsewhere. It applies live. Code that draws something costly reads
+`Effects.lite` (true = mobile) and listens to `Effects.settings_changed("quality")`.
+
+Mobile means: CRT off, background drawn at a third of the resolution 12 times a
+second, one shared material per card look (no tilt, foil or sweep), half the
+particles, 60 fps in a room and 30 in the menu. `crt_enabled` follows the preset
+only until the player sets it; `Effects.setting("crt_enabled")` is always the value
+in effect. Never write uniforms on a card's `Face` material in this mode: it is shared.
+
 **Back button for popups:** a panel that should close on back joins the group
 `"back_handler"` and has `handle_back() -> bool` (true = I handled it). In a
 room, back opens a "Leave?" dialog.

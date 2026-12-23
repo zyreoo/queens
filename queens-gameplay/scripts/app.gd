@@ -112,6 +112,7 @@ func _route() -> void:
 	if _current != null:
 		_current.queue_free()
 	_current_name = target
+	AppLifecycle.set_screen(target)
 	_current = SCREENS[target].instantiate()
 	_screen_host.add_child(_current)
 	if InputDevice.kind == InputDevice.Kind.PAD:

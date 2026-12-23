@@ -82,12 +82,12 @@ func _run() -> void:
 	check(await wait_until(up), "connects")
 
 	# Losing focus alone slows down but stays connected and awake.
-	life.foreground_fps = 60
+	root.get_node("Effects").set_setting("quality", "mobile", false)  # 60 fps in a room
 	root.propagate_notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	check(Engine.max_fps == life.UNFOCUSED_FPS_DESKTOP, "focus out lowers the frame cap")
 	check(not net.is_paused() and not life.in_background, "focus out does not pause the network")
 	root.propagate_notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
-	check(Engine.max_fps == 60, "focus in restores the frame cap")
+	check(Engine.max_fps == life.foreground_fps and Engine.max_fps > 0, "focus in restores the frame cap")
 
 	net.send(Protocol.create_room("A", "R", true, 2))
 	check(await wait_until(func() -> bool: return gs.in_room()), "in a room")
