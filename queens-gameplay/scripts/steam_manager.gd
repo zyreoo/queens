@@ -56,13 +56,22 @@ var player_name: String = FALLBACK_NAME
 ## Human-readable reason when Steam is not available (for logs / a debug label).
 var init_error: String = ""
 
+## What the server expects in GetAuthTicketForWebApi (its STEAM_IDENTITY).
+const WEB_IDENTITY := "queens-server"
+const TICKET_TIMEOUT_SECONDS := 3.0
+
+signal _ticket_ready(hex: String)
+
+var _ticket_handle := 0
 var _steam: Object = null
 var _pending_room_code: String = ""
 
 
 func _ready() -> void:
 	app_id = _read_app_id()
-	player_name = _local_player_name()
+	# Not the name of the computer's user: other players see it. A number, because
+	# two players in a room cannot have the same name.
+	player_name = "%s%d" % [FALLBACK_NAME, randi_range(1000, 9999)]
 	_pending_room_code = _room_code_from_args(OS.get_cmdline_args())
 	_init_steam()
 	steam_initialized.emit(is_steam_ready)
@@ -75,8 +84,41 @@ func _process(_delta: float) -> void:
 
 func _exit_tree() -> void:
 	if is_steam_ready:
+		_cancel_ticket()
 		_steam.clearRichPresence()
 		_steam.steamShutdown()
+
+
+# --- identity --------------------------------------------------------------------------
+
+## A fresh ticket that proves our Steam account to the server, as hex; "" when
+## Steam is missing, refuses, or takes longer than TICKET_TIMEOUT_SECONDS.
+func web_ticket() -> String:
+	if not is_steam_ready:
+		return ""
+	_cancel_ticket()
+	_ticket_handle = int(_steam.getAuthTicketForWebApi(WEB_IDENTITY))
+	if _ticket_handle == 0:
+		return ""
+	var handle := _ticket_handle
+	get_tree().create_timer(TICKET_TIMEOUT_SECONDS).timeout.connect(func() -> void:
+		if _ticket_handle == handle:
+			_ticket_ready.emit(""))
+	return await _ticket_ready
+
+
+func _on_web_ticket(handle: int, result: int, size: int, buffer: PackedByteArray) -> void:
+	if handle != _ticket_handle:
+		return  # an older request
+	const RESULT_OK := 1
+	_ticket_ready.emit(buffer.slice(0, size).hex_encode() if result == RESULT_OK else "")
+
+
+## The server has checked the previous ticket long ago.
+func _cancel_ticket() -> void:
+	if _ticket_handle != 0:
+		_steam.cancelAuthTicket(_ticket_handle)
+		_ticket_handle = 0
 
 
 # --- Rich Presence / friend invites --------------------------------------------------
@@ -140,8 +182,9 @@ func _init_steam() -> void:
 	steam_id = _steam.getSteamID()
 	var persona: String = _steam.getPersonaName()
 	if not persona.strip_edges().is_empty():
-		player_name = persona
+		player_name = persona.strip_edges().left(20)
 	_steam.connect("join_game_requested", _on_join_game_requested)
+	_steam.connect("get_ticket_for_web_api", _on_web_ticket)
 	print("[SteamManager] Steam ready: %s (%d), app %d" % [player_name, steam_id, app_id])
 
 
@@ -167,11 +210,3 @@ func _room_code_from_args(args: PackedStringArray) -> String:
 	if i >= 0 and i + 1 < args.size():
 		return args[i + 1].strip_edges()
 	return ""
-
-
-func _local_player_name() -> String:
-	for key in ["USER", "USERNAME"]:
-		var value := OS.get_environment(key).strip_edges()
-		if not value.is_empty():
-			return value
-	return FALLBACK_NAME

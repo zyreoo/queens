@@ -104,6 +104,9 @@ that the rejoin fails and `GameState.left_room("session_expired")` fires.
 `Network.supports(Protocol.FEATURE_*)` says whether this server has a feature.
 Hide the control when it is false.
 
+`Network.authenticated`: the server accepted our Steam ticket. Guests have every
+feature, so no screen needs it to work.
+
 `Network.asleep`: the server closed the connection because we sat in the menu
 for a minute without refreshing the list. It is not an error and there is no
 automatic reconnect; the menu wakes it on any input. The room list is refreshed

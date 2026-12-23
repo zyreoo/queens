@@ -14,6 +14,33 @@ var checks := 0
 var net: Node
 var tcp := TCPServer.new()
 var peers: Array[WebSocketPeer] = []
+## Stands in for the Steam singleton.
+class FakeSteam extends Object:
+	signal get_ticket_for_web_api(auth_ticket: int, result: int, ticket_size: int, ticket_buffer: PackedByteArray)
+	var replies := true
+	var asked: Array = []
+	var cancelled: Array = []
+
+	func getAuthTicketForWebApi(identity: String) -> int:
+		asked.append(identity)
+		if replies:
+			(func() -> void: get_ticket_for_web_api.emit(asked.size(), 1, 3, PackedByteArray([1, 171, 255, 0, 0]))).call_deferred()
+		return asked.size()
+
+	func cancelAuthTicket(handle: int) -> void:
+		cancelled.append(handle)
+
+	func run_callbacks() -> void:
+		pass
+
+	func clearRichPresence() -> void:
+		pass
+
+	func steamShutdown() -> void:
+		pass
+
+
+var steam_auth := false
 var opened: Array[WebSocketPeer] = []   # peers that already got their hello
 var received: Array = []                # every client message, in order
 # What the fake server does.
@@ -43,7 +70,7 @@ func _process(_delta: float) -> bool:
 			opened.append(ws)
 			var hi := {"type": "hello", "protocol": Protocol.VERSION, "server": "fake"}
 			if takes_hello:
-				hi["features"] = ["client_hello"]
+				hi["features"] = ["client_hello", "steam_auth"] if steam_auth else ["client_hello"]
 			_reply(ws, hi)
 		while ws.get_available_packet_count() > 0:
 			var msg: Dictionary = JSON.parse_string(ws.get_packet().get_string_from_utf8())
@@ -202,6 +229,37 @@ func _run() -> void:
 		"hello has protocol, build, platform: %s" % [received[0]])
 	check(net.has_session() and ready_events.back() == true, "a refused hello does not cost the seat")
 	check(net.supports(Protocol.FEATURE_BOTS) and not net.supports(Protocol.FEATURE_KICK), "features: by version or by list")
+
+	# With Steam the hello carries a ticket, then the seat is taken back as usual.
+	check(not received[0].has("steam_ticket") and received[0].platform != "steam", "no ticket without Steam")
+	var steam := root.get_node("SteamManager")
+	var fake := FakeSteam.new()
+	fake.get_ticket_for_web_api.connect(steam._on_web_ticket)
+	steam._steam = fake
+	steam.is_steam_ready = true
+	steam_auth = true
+	hello_answer = {"type": "hello_ok", "authenticated": true}
+	received.clear()
+	net._lose("test")
+	check(await wait_until(up, 4.0), "connects with a ticket")
+	check(types().slice(0, 2) == ["hello", "rejoin"] and received[0].get("steam_ticket") == "01abff" and received[0].platform == "steam",
+		"ticket as hex, then rejoin: %s" % [received[0]])
+	check(fake.asked == ["queens-server"] and net.authenticated, "authenticated")
+	# Without a seat the session is ready right after the hello.
+	net.clear_session()
+	ready_events.clear()
+	net._lose("test")
+	check(await wait_until(up, 4.0) and ready_events == [false], "ready once, without a seat: %s" % [ready_events])
+	check(fake.cancelled == [1], "the old ticket is cancelled")
+	# Steam says nothing: a guest, a little later.
+	fake.replies = false
+	net.handshake_timeout_msec = 8000
+	received.clear()
+	net._lose("test")
+	check(await wait_until(up, 6.0) and not received[0].has("steam_ticket"), "no answer from Steam: connects as a guest")
+	steam.is_steam_ready = false
+	steam._steam = null
+	fake.free()
 
 	hello_answer = {"type": "update_required", "min_build": 999, "min_protocol": 3}
 	net._lose("test")

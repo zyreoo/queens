@@ -20,6 +20,7 @@ const FEATURE_RESUME := "resume"
 const FEATURE_QUICK_PLAY := "quick_play"
 const FEATURE_CLIENT_HELLO := "client_hello"
 const FEATURE_KICK := "kick"
+const FEATURE_STEAM_AUTH := "steam_auth"
 ## Protocol version that brought each feature. Features not in this table must be
 ## in the `features` list of the server's hello.
 const FEATURE_SINCE := {FEATURE_BOTS: 3, FEATURE_RESUME: 3, FEATURE_QUICK_PLAY: 3}
@@ -112,6 +113,7 @@ const LEFT_ROOM_CLOSED := "room_closed"
 const LEFT_REPLACED := "replaced"
 const LEFT_CANCELLED := "cancelled"
 const LEFT_KICKED := "kicked"
+const LEFT_DELETED := "deleted"
 
 const ERR_INVALID_SESSION_TOKEN := "invalid_session_token"
 const ERR_ALREADY_IN_ROOM := "already_in_room"
@@ -137,6 +139,7 @@ const MAX_PLAYERS := 4
 const INITIAL_PEEKS := 2
 const MAX_PLAYER_NAME := 20
 const MAX_ROOM_NAME := 32
+const MAX_STEAM_TICKET := 5120   # hex characters
 const ROOM_CODE_LENGTH := 6
 
 ## Player-facing text for stable error codes (PROTOCOL.md "Error codes").
@@ -251,8 +254,22 @@ static func remove_bot(player_id: String) -> Dictionary:
 
 
 ## First message on a connection, only when the server lists client_hello.
-static func hello(build: int, platform: String) -> Dictionary:
-	return {"type": C_HELLO, "protocol": VERSION, "build": build, "platform": platform.left(32)}
+## steam_ticket: hex, only when the server lists steam_auth; "" = guest.
+static func hello(build: int, platform: String, steam_ticket: String = "") -> Dictionary:
+	var msg := {"type": C_HELLO, "protocol": VERSION, "build": build, "platform": platform.left(32)}
+	if not steam_ticket.is_empty() and steam_ticket.length() <= MAX_STEAM_TICKET:
+		msg["steam_ticket"] = steam_ticket
+	return msg
+
+
+## Whether the server accepted our Steam ticket.
+static func hello_ok_authenticated(msg: Dictionary) -> bool:
+	return msg.get("authenticated", false) == true
+
+
+## Why it did not: "" when there was no ticket.
+static func hello_ok_auth_error(msg: Dictionary) -> String:
+	return _str(msg, "auth_error")
 
 
 ## Host only, in the lobby. The player cannot come back to this room.

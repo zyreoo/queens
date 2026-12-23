@@ -81,6 +81,8 @@ var incompatible := false
 ## The server closed the connection because we sat in the menu without doing
 ## anything. Not an error: connect_to_server() (or any menu request) wakes it.
 var asleep := false
+## The server checked our Steam account. Guests can do everything as well.
+var authenticated := false
 ## Human-readable description of the last connection problem ("" when fine).
 var last_error := ""
 ## Failed attempts since the last successful connection.
@@ -345,6 +347,7 @@ func _open() -> void:
 func _on_open() -> void:
 	_rejoining = false
 	_session_ready = false
+	authenticated = false
 	_ping_sent_msec = 0
 	_last_rx_msec = Time.get_ticks_msec()
 	_phase_started_msec = _last_rx_msec
@@ -377,12 +380,32 @@ func _on_hello(msg: Dictionary) -> void:
 		_refuse(UPDATE_TEXT if proto > Protocol.VERSION
 			else "The server is older than this version of the game. Please try again later.")
 		return
-	if says_hello:
-		# By path: the tests load this script without the autoloads.
+	# By path: the tests load this script without the autoloads.
+	var steam := get_node_or_null("/root/SteamManager")
+	if says_hello and supports(Protocol.FEATURE_STEAM_AUTH) and steam != null and steam.is_steam_ready:
+		_enter_with_ticket(steam)
+	else:
+		_enter("")
+
+
+## Steam answers through a callback, or not at all: then we go on as a guest.
+func _enter_with_ticket(steam: Node) -> void:
+	var ws := _ws
+	var ticket: String = await steam.web_ticket()
+	if _ws != ws or ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
+		return  # that connection is gone; the next one asks for its own ticket
+	_enter(ticket)
+	if _session_ready:
+		_on_session_ready(false)
+
+
+## Introduce ourselves, then take our seat back if we have one.
+func _enter(steam_ticket: String) -> void:
+	if supports(Protocol.FEATURE_CLIENT_HELLO):
 		var steam := get_node_or_null("/root/SteamManager")
 		var on_steam: bool = steam != null and steam.is_steam_ready
 		var platform := "steam" if on_steam else OS.get_name().to_lower()
-		var mine := Protocol.hello(AppConfig.build_number(), platform)
+		var mine := Protocol.hello(AppConfig.build_number(), platform, steam_ticket)
 		_tag(mine)
 		_send_now(mine)
 	if _token.is_empty() or _token_url != url:
@@ -447,6 +470,11 @@ func _handle_text(text: String) -> void:
 		_on_hello(msg)
 		if _ws == null:
 			return
+	elif type == Protocol.S_HELLO_OK:
+		authenticated = Protocol.hello_ok_authenticated(msg)
+		var why := Protocol.hello_ok_auth_error(msg)
+		if not why.is_empty():
+			push_warning("[Network] playing as a guest: %s" % why)
 	elif type == Protocol.S_UPDATE_REQUIRED:
 		update_required.emit(msg)
 		_refuse(UPDATE_TEXT)
