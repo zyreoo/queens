@@ -21,13 +21,14 @@ extends Control
 ##   squashes into the hard shadow. The living swirl background never stops.
 ## BALATRO-BRIEF pass (docs/BALATRO-BRIEF.md, ART-DIRECTION §0): the swirl is
 ## the menu's own purple -> magenta -> pink aurora, the screen slides in from
-## below on a spring, letters pop in per letter (0 -> 1.2 -> 1) next to the
-## crown mark, every hover/click juices (wiggle + slab press), light bars
+## below on a spring, letters pop in per letter (0 -> 1.2 -> 1) around the
+## card, every hover/click juices (wiggle + slab press), light bars
 ## sweep the panels and pixel sparkles drift so nothing is static for 3 s.
 ## Pixel Classic pass (docs/STYLE-PIXEL-CLASSIC.md): the title is the pixel
-## wordmark assets/ui/logo_cards.png (Canva art, cut by
-## tools/cut_canva_logo_cards.py): a crown and six playing cards, one per
-## letter, so each part still pops in and bobs; panels and
+## wordmark assets/ui/logo_card_in_word.png (Canva art, cut by
+## tools/cut_canva_logo_card_in_word.py): QUEENS in block letters with a
+## Queen of Hearts wedged between the Es. The card and the six letters are
+## separate parts, so each still pops in and bobs; panels and
 ## rows are the theme's felt/gold and navy plaques, no colour overrides.
 
 const Protocol = preload("res://scripts/protocol.gd")
@@ -35,19 +36,20 @@ const Device = preload("res://scripts/device.gd")
 const AppConfig = preload("res://scripts/app_config.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 const TableBackground = preload("res://scripts/ui/table_background.gd")
-const LOGO := preload("res://assets/ui/logo_cards.png")
+const LOGO := preload("res://assets/ui/logo_card_in_word.png")
 
-## Parts of assets/ui/logo_cards.png as printed by tools/cut_canva_logo_cards.py:
-## [region in the PNG, place in the logo]. Regenerate together.
-const LOGO_SIZE := Vector2(422, 168)
-const LOGO_PARTS := [  # crown, Q, U, E, E, N, S
-	[Rect2(0, 0, 54, 36), Vector2(12, 0)],
-	[Rect2(56, 0, 102, 160), Vector2(0, 0)],
-	[Rect2(160, 0, 84, 122), Vector2(80, 26)],
-	[Rect2(246, 0, 72, 118), Vector2(148, 26)],
-	[Rect2(320, 0, 82, 116), Vector2(200, 30)],
-	[Rect2(404, 0, 84, 118), Vector2(268, 36)],
-	[Rect2(490, 0, 90, 122), Vector2(332, 46)],
+## Parts of assets/ui/logo_card_in_word.png as printed by
+## tools/cut_canva_logo_card_in_word.py: [region in the PNG, place in the logo].
+## Regenerate together.
+const LOGO_SIZE := Vector2(596, 178)
+const LOGO_PARTS := [  # card, Q, U, E, E, N, S
+	[Rect2(0, 0, 140, 176), Vector2(226, 0)],
+	[Rect2(142, 0, 108, 144), Vector2(0, 30)],
+	[Rect2(252, 0, 94, 138), Vector2(82, 26)],
+	[Rect2(348, 0, 88, 138), Vector2(170, 22)],
+	[Rect2(438, 0, 92, 134), Vector2(334, 24)],
+	[Rect2(532, 0, 100, 140), Vector2(414, 26)],
+	[Rect2(634, 0, 94, 144), Vector2(502, 30)],
 ]
 const LOGO_SCALE := 1             # integer: the PNG is already 2 screen px per art px
 const LOGO_BOB_PX := 4.0          # multiples of the 2 px pixel step look crisp at rest
@@ -90,7 +92,7 @@ var _chip_tween: Tween
 var _chip_state := ""
 var _logo_letters: Array[TextureRect] = []   # Q U E E N S
 var _logo_pop: Array = []             # Effects.Spring per letter: scale 0 -> 1 pop-in
-var _logo_mark: TextureRect                  # the crown part of the wordmark
+var _logo_mark: TextureRect                  # the card part of the wordmark
 var _logo_time := 0.0
 var _rooms_signature := ""
 var _was_connected := false
@@ -200,7 +202,7 @@ func _build_logo() -> void:
 		else:
 			_logo_letters.append(part)
 			_logo_pop.append(Effects.Spring.new(1.0, 260.0, 14.0))
-	box.move_child(_logo_mark, -1)       # crown drawn over the letters it overlaps
+	box.move_child(_logo_mark, -1)       # card drawn over the letters it overlaps
 
 
 func _build_controls() -> void:
