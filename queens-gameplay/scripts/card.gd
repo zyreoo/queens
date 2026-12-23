@@ -21,8 +21,8 @@ signal dropped(card: Control, global_pos: Vector2)
 const BACK_TEXTURE_PATH := "res://assets/card_back-export.png"
 const TILT_SHADER := preload("res://shaders/card_tilt.gdshader")
 const FOIL_SHADER := preload("res://shaders/foil.gdshader")
+const Device = preload("res://scripts/device.gd")
 
-const DRAG_THRESHOLD := 10.0
 const FOLLOW_SPEED := 14.0
 const DRAG_FOLLOW := 22.0
 const BOB_SPEED := 2.0
@@ -440,17 +440,25 @@ func _gui_input(event: InputEvent) -> void:
 			if _dragging:
 				_end_drag()
 				dropped.emit(self, mb.global_position)
-			elif clickable and _press_pos.distance_to(mb.global_position) < DRAG_THRESHOLD:
+			elif clickable and _is_click(mb):
 				clicked.emit(self)
 		accept_event()
 	elif event is InputEventMouseMotion and _pressing:
 		var mm := event as InputEventMouseMotion
-		if not _dragging and draggable and _press_pos.distance_to(mm.global_position) > DRAG_THRESHOLD:
+		if not _dragging and draggable and _press_pos.distance_to(mm.global_position) > Device.drag_threshold():
 			_start_drag()
 		if _dragging:
 			_drag_target = mm.global_position + _drag_offset
 			drag_moved.emit(self, mm.global_position)
 		accept_event()
+
+
+## Fingers wobble: on a touch screen a press on a card that cannot be dragged
+## counts as long as it ends on the card.
+func _is_click(mb: InputEventMouseButton) -> bool:
+	if Device.is_tap(_press_pos, mb.global_position):
+		return true
+	return Device.is_touch() and not draggable and Rect2(Vector2.ZERO, size).has_point(mb.position)
 
 
 func _start_drag() -> void:

@@ -14,6 +14,7 @@ const FocusCursor = preload("res://scripts/ui/focus_cursor.gd")
 const InputDevice = preload("res://scripts/input_device.gd")
 const SettingsPanel = preload("res://scripts/ui/settings_panel.gd")
 const BackHandler = preload("res://scripts/ui/back_handler.gd")
+const TouchLayout = preload("res://scripts/ui/touch_layout.gd")
 
 const SCREENS := {
 	"menu": preload("res://scenes/screens/menu_screen.tscn"),
@@ -23,6 +24,7 @@ const SCREENS := {
 }
 
 var _screen_host: Control
+var _touch: Node  # TouchLayout
 var _current_name := ""
 var _current: Node = null
 var _toast: Label
@@ -58,10 +60,13 @@ func _ready() -> void:
 	_toast.visible = false
 	add_child(_toast)
 
+	_touch = TouchLayout.create(_screen_host, show_toast)
+	add_child(_touch)
 	_overlay = ConnectionOverlay.new()
 	add_child(_overlay)
 	_settings = SettingsPanel.new()
 	add_child(_settings)
+	_touch.fit_settings(_settings)
 	_settings.visibility_changed.connect(_update_input_block)
 	add_child(FocusCursor.new())
 	get_viewport().gui_focus_changed.connect(_on_focus_changed)
@@ -115,6 +120,7 @@ func _route() -> void:
 	AppLifecycle.set_screen(target)
 	_current = SCREENS[target].instantiate()
 	_screen_host.add_child(_current)
+	_touch.screen_added(target, _current)
 	if InputDevice.kind == InputDevice.Kind.PAD:
 		_focus_something.call_deferred()
 

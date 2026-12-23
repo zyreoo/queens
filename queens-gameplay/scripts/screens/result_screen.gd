@@ -28,6 +28,7 @@ extends Control
 signal reveal_finished
 
 const Protocol = preload("res://scripts/protocol.gd")
+const Device = preload("res://scripts/device.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 const HandView = preload("res://scripts/ui/hand_view.gd")
 const TableBackground = preload("res://scripts/ui/table_background.gd")
@@ -57,7 +58,7 @@ var _col: VBoxContainer
 var _title_box: HBoxContainer
 var _letters: Array = []            # per-letter Labels
 var _reason: Label
-var _plaques_box: VBoxContainer
+var _plaques_box: Container
 var _buttons: HBoxContainer
 var _again_btn: Button
 var _menu_btn: Button
@@ -112,8 +113,16 @@ func _ready() -> void:
 	_reason.modulate.a = 0.0
 	_col.add_child(_reason)
 
-	_plaques_box = UI.vbox(12)
-	_plaques_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	if _two_columns():
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.add_theme_constant_override("h_separation", 12)
+		grid.add_theme_constant_override("v_separation", 10)
+		_plaques_box = grid
+	else:
+		var rows := UI.vbox(12)
+		rows.alignment = BoxContainer.ALIGNMENT_CENTER
+		_plaques_box = rows
 	_plaques_box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_plaques_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_col.add_child(_plaques_box)
@@ -135,7 +144,7 @@ func _ready() -> void:
 	_status.visible = false
 	_col.add_child(_status)
 
-	_skip_hint = UI.label("Space / click to skip", UI.FS_SMALL, Color(UI.COLOR_TEXT, 0.6))
+	_skip_hint = UI.label(Device.hint("Space / click to skip", "Tap to skip"), UI.FS_SMALL, Color(UI.COLOR_TEXT, 0.6))
 	_skip_hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	_skip_hint.offset_left = -360
 	_skip_hint.offset_top = -50
@@ -151,6 +160,11 @@ func _ready() -> void:
 	_on_resized()
 	_start_ambience()
 	_reveal()
+
+
+## Three or four hands do not fit under each other on a phone.
+func _two_columns() -> bool:
+	return Device.is_phone() and Protocol.result_players(Protocol.result(GameState.game)).size() > 2
 
 
 # --- build --------------------------------------------------------------------------
@@ -238,13 +252,15 @@ func _make_plaque(display_name: String, is_me: bool, is_winner: bool, hand: Arra
 
 	# Left: name chip + "(you)" + score box (with a flame behind it for winners).
 	var left := UI.vbox(6)
-	left.custom_minimum_size = Vector2(280, 0)
+	left.custom_minimum_size = Vector2(240 if _two_columns() else 280, 0)
 	left.alignment = BoxContainer.ALIGNMENT_CENTER
 	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(left)
 	var name_row := UI.hbox(8)
 	name_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	left.add_child(name_row)
+	if Device.is_phone() and display_name.length() > 14:
+		display_name = display_name.left(13) + "…"
 	var chip := UI.chip(display_name, C_GOLD if is_winner else UI.COLOR_CYAN, UI.FS_SMALL)
 	name_row.add_child(chip)
 	if is_me:
@@ -309,7 +325,8 @@ func _make_plaque(display_name: String, is_me: bool, is_winner: bool, hand: Arra
 func _size_hand(hand_view: Control, n: int) -> void:
 	var cs: Vector2 = hand_view.card_size
 	var sp: float = hand_view.spacing
-	var w: float = cs.x * maxi(n, 4) + sp * maxi(n - 1, 3) + 8.0
+	var slots := 4 if _two_columns() else maxi(n, 4)  # more cards overlap
+	var w: float = cs.x * slots + sp * (slots - 1) + 8.0
 	hand_view.custom_minimum_size = Vector2(w, cs.y + (8.0 if cs == CARD_SIZE_SMALL else 16.0))
 
 

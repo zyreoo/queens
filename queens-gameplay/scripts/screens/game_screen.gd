@@ -44,6 +44,8 @@ const DeckStack = preload("res://scripts/ui/deck_stack.gd")
 const DiscardPile = preload("res://scripts/ui/discard_pile.gd")
 const CardSlot = preload("res://scripts/ui/card_slot.gd")
 const CARD_SCENE := preload("res://scenes/card.tscn")
+const Device = preload("res://scripts/device.gd")
+const TouchTable = preload("res://scripts/ui/touch_table.gd")
 
 const HAND_CARD := Vector2(150, 225)
 const HAND_CARD_COMPACT := Vector2(124, 186)
@@ -83,6 +85,8 @@ const COLOR_VALUE := Color("#009DFF")
 @onready var _leave_btn: Button = $Buttons/LeaveButton
 
 var _bg: Control
+var _touch: Control = null  # TouchTable, on phones and tablets
+var _center_card := CENTER_CARD
 var _deck: Control  # DeckStack
 var _slot: Control  # CardSlot
 var _slot_column: VBoxContainer
@@ -144,8 +148,13 @@ func _ready() -> void:
 	add_child(_bg)
 	move_child(_bg, 0)
 	_bg.apply_preset("table", 0.0)  # lava-lamp felt: green / teal / a little gold
+	if Device.is_phone():
+		_center_card = TouchTable.CENTER_CARD
 	_build_center()
 	_build_panels()
+	if Device.is_touch():
+		_touch = TouchTable.create(self)
+		_touch.card_picked.connect(_on_seat_card_clicked)
 
 	_hand.card_size = HAND_CARD
 	_hand.spacing = HAND_SPACING
@@ -210,7 +219,7 @@ func _build_center() -> void:
 	_deck = DeckStack.new()
 	_deck.name = "Deck"
 	_center_row.add_child(_deck)
-	_deck.setup(CENTER_CARD)
+	_deck.setup(_center_card)
 	_deck.set_count(0)
 	_deck.pressed.connect(_on_deck_pressed)
 	_deck.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -226,7 +235,7 @@ func _build_center() -> void:
 	_slot_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_slot_column.add_child(_slot_holder)
 	_slot_holder.add_child(_slot)
-	_slot.setup(CENTER_CARD)
+	_slot.setup(_center_card)
 	_slot_holder.custom_minimum_size = _slot.custom_minimum_size
 	_slot.size = _slot.custom_minimum_size
 	_discard_btn = UI.button("Discard", _on_discard_pressed, 22, "ghost")
@@ -238,7 +247,7 @@ func _build_center() -> void:
 	_pile = DiscardPile.new()
 	_pile.name = "Discard"
 	_center_row.add_child(_pile)
-	_pile.setup(CENTER_CARD)
+	_pile.setup(_center_card)
 	_pile.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
 
@@ -269,6 +278,9 @@ func _build_panels() -> void:
 
 ## Compact spacing when the logical viewport is short (QUEENS_VIEW_SIZE=1280x800).
 func _apply_layout() -> void:
+	if Device.is_phone():
+		_touch.apply_phone_layout()
+		return
 	var compact := size.y > 0.0 and size.y < 900.0
 	var card := HAND_CARD_COMPACT if compact else HAND_CARD
 	if _hand.card_size != card:
@@ -287,6 +299,8 @@ func _apply_layout() -> void:
 			continue
 		s.offset_top = -200.0 if compact else -158.0
 		s.offset_bottom = s.offset_top + OpponentSeat.SEAT_SIZE.y
+	if _touch != null:
+		_touch.apply_tablet_insets()
 
 
 func _process(delta: float) -> void:
@@ -579,7 +593,7 @@ func _sync_drawn(next: Dictionary, fly: bool) -> void:
 		var card: Control = CARD_SCENE.instantiate()
 		card.set_card({"id": next.drawn_id})  # face down first; the flip reveals it
 		add_child(card)
-		card.setup(CENTER_CARD)
+		card.setup(_center_card)
 		card.set_interaction(false, false)
 		card.drag_moved.connect(_on_drawn_drag_moved)
 		card.dropped.connect(_on_drawn_dropped)
@@ -950,7 +964,7 @@ func _hand_center_of(player: String) -> Vector2:
 	var seat = _seats.get(player)
 	if seat != null:
 		return seat.hand_global_center()
-	return _slot.card_global_position() + CENTER_CARD / 2.0
+	return _slot.card_global_position() + _center_card / 2.0
 
 
 # --- rendering ---------------------------------------------------------------------
@@ -1109,6 +1123,8 @@ func _layout_seats(_game: Dictionary, turn: String, phase: String, step: String,
 		hv.spawn_global = _deck.top_global_position()
 		if seat.is_target() != jack_targeting:
 			seat.set_target(jack_targeting)
+	if _touch != null:
+		_touch.seats_changed(_seats, jack_targeting)
 
 
 func _render_center(game: Dictionary, phase: String, step: String, my_turn: bool, pending: bool) -> void:
@@ -1202,7 +1218,8 @@ func _render_status(phase: String, step: String, turn: String, my_turn: bool, pe
 			color = UI.COLOR_GOLD
 			match step:
 				Protocol.STEP_DRAW:
-					text = "QUEENS armed: press again to call it" if _queens_armed else "Your turn: draw a card (%s) or call QUEENS" % InputDevice.prompt("draw")
+					text = "QUEENS armed: press again to call it" if _queens_armed \
+						else "Your turn: draw a card%s or call QUEENS" % Device.hint(" (%s)" % InputDevice.prompt("draw"), "")
 				Protocol.STEP_DECIDE:
 					text = "Swap it into your hand or discard it"
 				Protocol.STEP_KING_PEEK:
@@ -1226,7 +1243,7 @@ func _render_status(phase: String, step: String, turn: String, my_turn: bool, pe
 	elif phase == Protocol.PHASE_FINISHED:
 		text = "Game over"
 	if _snap_armed:
-		text = "Snap: click your card with the same rank as the centre card"
+		text = Device.hint("Snap: click your card with the same rank as the centre card", "Snap: tap your card that matches the centre card")
 		color = UI.COLOR_LIME
 	if pending:
 		text = "Sending…"
@@ -1365,6 +1382,8 @@ func _open_emotes() -> void:
 	_emote_popup.visible = true
 	_emote_popup.reset_size()
 	var want := _emote_btn.global_position - Vector2(0, _emote_popup.size.y + 40)
+	if want.y < 0.0:  # touch layouts have the button at the top
+		want.y = _emote_btn.global_position.y + _emote_btn.size.y + 8.0
 	_emote_popup.global_position = want.min(size - _emote_popup.size - Vector2(24, 24)).max(Vector2.ZERO)
 	if InputDevice.kind != InputDevice.Kind.MOUSE:
 		var first := _emote_popup.find_next_valid_focus()

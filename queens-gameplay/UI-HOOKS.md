@@ -183,6 +183,10 @@ server has no timer. It sits in the opponent plaques and in my own.
 | `foreground_fps` | Frame cap while in front (0 = vsync). Set this, never `Engine.max_fps`. |
 | `back_requested` | Android back button, handled by `scripts/ui/back_handler.gd`. |
 
+**Back button for popups:** a panel that should close on back joins the group
+`"back_handler"` and has `handle_back() -> bool` (true = I handled it). In a
+room, back opens a "Leave?" dialog.
+
 ### Quality preset (`Effects`, setting `quality`)
 
 For the settings screen: `Effects.set_setting("quality", "auto" | "high" | "mobile")`,
@@ -196,9 +200,23 @@ particles, 60 fps in a room and 30 in the menu. `crt_enabled` follows the preset
 only until the player sets it; `Effects.setting("crt_enabled")` is always the value
 in effect. Never write uniforms on a card's `Face` material in this mode: it is shared.
 
-**Back button for popups:** a panel that should close on back joins the group
-`"back_handler"` and has `handle_back() -> bool` (true = I handled it). In a
-room, back opens a "Leave?" dialog.
+### Phones and tablets (`scripts/device.gd`, `scripts/ui/touch_layout.gd`, `scripts/ui/touch_table.gd`)
+
+One logical px is 6/11 pt on a touch screen, so 22 px text is 12 pt and a phone is
+about 1470 x 660 logical px. What a new screen or panel has to know:
+
+- Every button, text field and drop-down gets 44 pt by itself, also when created
+  later. Something else that takes taps (a panel with `gui_input`) sets
+  `custom_minimum_size.y = Device.min_target()`.
+- Font sizes below 22 are too small.
+- The first `MarginContainer` of a screen receives the safe-area margins.
+- Text that says "click" goes through `Device.hint("Click ...", "Tap ...")`.
+- `tooltip_text` of a button is shown on a long press.
+- A panel taller than 640 px needs a `ScrollContainer`.
+
+Check it with `tools/touch_audit.sh [folder for screenshots]`: it opens every screen
+at five sizes and fails on small targets, small text or anything outside the safe
+area. A new screen is added in `tests/touch_audit.gd` with one `_audit("name")` call.
 
 ## Game screen (`scripts/screens/game_screen.gd`)
 
