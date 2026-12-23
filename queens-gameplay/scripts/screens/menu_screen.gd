@@ -198,6 +198,8 @@ func _build_controls() -> void:
 		saved = SteamManager.player_name   # Steam persona when available, "Player" otherwise
 	_name_edit.text = saved
 	_name_edit.text_changed.connect(func(_t: String) -> void: _store_name())
+	# Not clear(): that emits text_changed, which would save a name again.
+	AppLifecycle.data_deleted.connect(func() -> void: _name_edit.text = "")
 	_room_name_edit.max_length = Protocol.MAX_ROOM_NAME
 	for n in range(Protocol.MIN_PLAYERS, Protocol.MAX_PLAYERS + 1):
 		_max_players.add_item(str(n), n)

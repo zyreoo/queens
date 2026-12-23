@@ -5,6 +5,7 @@ extends Control
 ## Every control writes through Effects.set_setting(), which applies and saves.
 
 const UI = preload("res://scripts/ui/ui.gd")
+const PrivacyDialog = preload("res://scripts/ui/privacy_dialog.gd")
 const VOLUMES := [["master_volume", "Volume"], ["sfx_volume", "Effects"], ["music_volume", "Music"]]
 const SWITCHES := [["fullscreen", "Fullscreen"], ["crt_enabled", "CRT screen"], ["reduce_motion", "Reduce motion"]]
 const SPEEDS := [["1x", 1.0], ["2x", 2.0], ["Instant", 8.0]]
@@ -65,6 +66,7 @@ func _ready() -> void:
 	buttons.add_child(UI.button("Close", close, UI.FS_BODY, "gold"))
 	_quit_btn = UI.button("Quit game", _on_quit, UI.FS_BODY, "ghost")
 	_quit_btn.visible = Effects.can_change_window()  # phones have their own way out
+	buttons.add_child(UI.button("Privacy", func() -> void: PrivacyDialog.open(self), UI.FS_BODY, "ghost"))
 	buttons.add_child(_quit_btn)
 	col.add_child(buttons)
 	_quit_timer = Timer.new()

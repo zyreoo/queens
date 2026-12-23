@@ -13,6 +13,7 @@ extends Node
 
 const Device = preload("res://scripts/device.gd")
 const UI = preload("res://scripts/ui/ui.gd")
+const PrivacyDialog = preload("res://scripts/ui/privacy_dialog.gd")
 const TouchSheet = preload("res://scripts/ui/touch_sheet.gd")
 const LONG_PRESS_SECONDS := 0.5
 const OFFSCREEN := Vector2(-10000, -10000)
@@ -58,6 +59,12 @@ func screen_added(screen_name: String, screen: Control) -> void:
 	_screen = screen
 	if not Device.is_touch():
 		return
+	if screen_name == "menu":
+		# Phones close apps themselves. The place goes to what the stores ask for.
+		(screen.get_node("Body/Column/Footer/QuitBtn") as Control).visible = false
+		var privacy := UI.button("Privacy", func() -> void: PrivacyDialog.open(screen), UI.FS_SMALL, "ghost")
+		privacy.name = "PrivacyBtn"
+		screen.get_node("Body/Column/Footer").add_child(privacy)
 	if Device.is_phone():
 		match screen_name:
 			"menu":
@@ -153,7 +160,7 @@ func _phone_menu(s: Control) -> void:
 		logo_slot.custom_minimum_size = logo.size * logo.scale
 	logo.minimum_size_changed.connect(fit_logo)
 	fit_logo.call()
-	for part in ["Status", "ChipBox", "SettingsBtn"]:
+	for part in ["Status", "ChipBox", "SettingsBtn", "PrivacyBtn"]:
 		var c := footer.get_node_or_null(part) as Control
 		if c == null:
 			continue

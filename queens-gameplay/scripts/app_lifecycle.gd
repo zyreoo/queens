@@ -21,6 +21,8 @@ extends Node
 
 signal entered_background
 signal entered_foreground
+## The player erased their data (scripts/ui/privacy_dialog.gd): forget copies on screen.
+signal data_deleted
 signal back_requested
 
 const BACKGROUND_FPS := 5

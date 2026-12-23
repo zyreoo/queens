@@ -16,6 +16,8 @@ extends Control
 ## Network.* only (plus `debug_force_disconnected` for the lab).
 
 const UI = preload("res://scripts/ui/ui.gd")
+const AppConfig = preload("res://scripts/app_config.gd")
+const Device = preload("res://scripts/device.gd")
 
 const SHOW_AFTER_SECONDS := 0.6
 const DOT_PERIOD := 0.4
@@ -32,6 +34,7 @@ var _attempt: Label  # JuicyLabel (scripts/ui/juicy_label.gd)
 var _detail: Label
 var _countdown: Label
 var _retry_btn: Button
+var _store_btn: Button
 var _not_connected_for := 0.0
 var _ever_connected := false
 var _shown := false
@@ -85,7 +88,11 @@ func _ready() -> void:
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	_retry_btn = UI.button("Retry now", func() -> void: Network.retry_now(), UI.FS_BODY, "cyan")
 	buttons.add_child(_retry_btn)
-	buttons.add_child(UI.button("Quit", func() -> void: get_tree().quit(), UI.FS_BODY, "ghost"))
+	_store_btn = UI.button("Get the update", func() -> void: OS.shell_open(AppConfig.release_url("store_url")), UI.FS_BODY, "gold")
+	_store_btn.visible = false
+	buttons.add_child(_store_btn)
+	if not Device.is_touch():  # phones close apps themselves
+		buttons.add_child(UI.button("Quit", func() -> void: get_tree().quit(), UI.FS_BODY, "ghost"))
 	col.add_child(buttons)
 	visible = false
 	_panel.scale = Vector2.ONE * 0.9
@@ -126,6 +133,9 @@ func _process(delta: float) -> void:
 		_attempt.visible = false
 		_detail.text = Network.last_error
 		_countdown.text = ""
+		var in_store := not AppConfig.release_url("store_url").is_empty()
+		_store_btn.visible = in_store
+		_retry_btn.visible = not in_store
 		_retry_btn.disabled = true
 		return
 
@@ -137,6 +147,8 @@ func _process(delta: float) -> void:
 	_style.shadow_size = 6 + roundi(8.0 * k)
 	_style.shadow_offset = Vector2(0, 4)
 
+	_store_btn.visible = false
+	_retry_btn.visible = true
 	_retry_btn.disabled = false
 	_title.add_theme_color_override("font_color", UI.COLOR_TEXT)
 	var dots := int(_dots_time / DOT_PERIOD) % 4

@@ -1,0 +1,76 @@
+# Queens: Privacy Policy
+
+> Before publishing: fill in everything in [BRACKETS], have the text checked, put it
+> on a public https page and set its address in `config/privacy_url` (CONFIG.md).
+> Delete this note from the published page. Whenever the server starts to store or
+> log something new, update this page and `STORE-COMPLIANCE.md` together.
+
+Last updated: [DATE]
+
+Queens is an online card game made by [DEVELOPER NAME, COUNTRY] ("we").
+Contact: [CONTACT EMAIL].
+
+## In short
+
+- You can play without an account.
+- No ads, no analytics or tracking tools, no sale of data.
+- The game server needs some data to run a game between several people. Most of it
+  is gone when you leave the room.
+- You can erase your data from the game: **Privacy → Delete my data**.
+
+## What we process, and why
+
+| Data | Why | How long |
+|---|---|---|
+| The player name you type | Shown to the others in your room | Until you leave the room or it closes. A room's copy may be on the server's disk so that a game survives a server restart. |
+| Room names, your moves, cards and emotes | To run the game. Room names and player counts of public rooms are visible to everyone. | As above |
+| A random player id and session token | To give you your seat back after a lost connection | As above |
+| Your IP address | To carry the connection, and to stop abuse (too many connections, rooms or guessed room codes). The address that created a room is kept with it. | In memory while needed, with the room until it closes, and in the server log |
+| Server log: IP address, time and length of connections, game version and platform, room code, random player id | To find faults and abuse. Player names are not logged. | [LOG RETENTION, e.g. 30 days] |
+| **Only if you play through Steam:** your SteamID, name, number of games, wins and forfeits, first and last visit | To show your statistics | Until you delete them |
+
+On your device the game keeps your name, your settings and the session token. They
+stay there until you delete them or remove the game. A device backup may include them.
+
+We do not ask for your real name, email, contacts, photos, microphone, camera or
+precise location. Please do not use personal details as a player or room name.
+
+## Who else receives data
+
+- **The other players in your room** see your player name and moves.
+- **[Fly.io]**, our hosting provider, runs the server in [REGION] and processes the
+  data for us.
+- **Valve (Steam)**, only in the Steam version: we ask Steam to confirm who you are.
+- Authorities, when the law obliges us.
+
+The store you got the game from (Apple, Google, Valve) processes data under its own
+policy.
+
+## Legal basis (EU, EEA and UK)
+
+Running the game you asked for: performance of a contract. Logs and protection
+against abuse: our legitimate interest in a working, fair service.
+
+## Your rights
+
+You can ask for access, correction, deletion, restriction or a copy of your data,
+object to its use, and complain to your data protection authority.
+
+**Deleting:** Privacy → Delete my data in the game removes you from your room, and
+erases your seat, your Steam statistics if you have any, and what is stored on the
+device. Log entries are not linked to a name and disappear after the time above.
+Without the game, write to [CONTACT EMAIL]; [WEB PAGE FOR DELETION REQUESTS].
+
+## Children
+
+The game is not directed at children under [13/16]. We do not knowingly collect
+personal data from them. Write to us if you think a child gave us such data.
+
+## Security
+
+The connection to the server is encrypted (TLS). Access to the server is limited to
+the people who run it.
+
+## Changes
+
+We publish changes on this page and update the date above.

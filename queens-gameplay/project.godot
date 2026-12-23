@@ -25,6 +25,10 @@ boot_splash/use_filter=false
 config/player_id="720b8687-dbb0-4a12-b69a-2d41bf50f4be"
 config/server_url="ws://localhost:8080/ws"
 config/server_url.release="wss://REPLACE-ME.example/ws"
+config/privacy_url="https://REPLACE-ME.example/privacy"
+config/store_url=""
+config/store_url.android="https://play.google.com/store/apps/details?id=com.CHANGEME.queens"
+config/store_url.ios="https://apps.apple.com/app/idREPLACE-ME"
 
 [autoload]
 

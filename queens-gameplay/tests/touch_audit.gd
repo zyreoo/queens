@@ -99,6 +99,34 @@ func _run() -> void:
 	root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await _wait(0.2)
 	_check(not (main.get("_settings") as Control).visible, "back closes the settings")
+	main.open_settings()
+	(main.get("_settings") as Control).find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text == "Privacy")[0].pressed.emit()
+	await _wait(0.2)
+	await _audit("settings_privacy")
+	root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await _wait(0.2)
+	_check((main.get("_settings") as Control).visible and not (main.get("_settings") as Control).has_node("PrivacyDialog"), "back closes Privacy, then the settings")
+	root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await _wait(0.2)
+	await _tap(_middle((main.get("_current") as Control).find_child("PrivacyBtn", true, false)))
+	await _wait(0.3)
+	await _audit("privacy")
+	_check((main.get("_current") as Control).has_node("PrivacyDialog"), "Privacy opens from the menu")
+	root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await _wait(0.2)
+	_check(not (main.get("_current") as Control).has_node("PrivacyDialog"), "back closes it")
+	_check(not (main.get("_current") as Control).get("_quit_btn").is_visible_in_tree(), "no Quit on a touch device")
+	ProjectSettings.set_setting("application/config/store_url", "https://example.com/queens")
+	net.incompatible = true
+	net.connection_state = net.State.DISCONNECTED
+	await _wait(1.2)
+	await _audit("update_required")
+	var update := main.find_children("*", "Button", true, false).filter(func(b: Button) -> bool:
+		return b.is_visible_in_tree() and b.text in ["Get the update", "Retry now"])
+	_check(update.size() == 1 and update[0].text == "Get the update", "Update required offers the store")
+	net.incompatible = false
+	net.retry_now()
+	await _wait(1.0)
 
 	for n in [2, 4]:
 		_lobby(n)

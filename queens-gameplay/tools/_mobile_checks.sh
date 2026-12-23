@@ -35,4 +35,7 @@ check_release_identity() {
   local url="$(sed -n 's|^config/server_url.release="\(.*\)"$|\1|p' project.godot)"
   [[ "$url" == wss://* && "$url" != *REPLACE-ME* ]] \
     || problem "config/server_url.release is '$url'; set your production wss:// URL (see CONFIG.md)"
+  local privacy="$(sed -n 's|^config/privacy_url="\(.*\)"$|\1|p' project.godot)"
+  [[ "$privacy" == https://* && "$privacy" != *REPLACE-ME* ]] \
+    || problem "config/privacy_url is '$privacy'; both stores require a public privacy policy (see CONFIG.md)"
 }

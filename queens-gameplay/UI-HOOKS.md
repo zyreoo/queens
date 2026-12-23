@@ -200,6 +200,14 @@ particles, 60 fps in a room and 30 in the menu. `crt_enabled` follows the preset
 only until the player sets it; `Effects.setting("crt_enabled")` is always the value
 in effect. Never write uniforms on a card's `Face` material in this mode: it is shared.
 
+### Privacy panel (`scripts/ui/privacy_dialog.gd`)
+
+`PrivacyDialog.open(control)` shows the policy link and **Delete my data** (server
+request when supported, with a Steam ticket or the session token; then name, settings
+and session on this device). It is in the settings and in the phone and tablet menu,
+and works from inside a room too. `AppLifecycle.data_deleted` fires afterwards: a
+screen that shows a saved value (name, settings) reloads it then.
+
 ### Phones and tablets (`scripts/device.gd`, `scripts/ui/touch_layout.gd`, `scripts/ui/touch_table.gd`)
 
 One logical px is 6/11 pt on a touch screen, so 22 px text is 12 pt and a phone is

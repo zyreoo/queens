@@ -35,7 +35,7 @@ stay reset after a game.
   `target_score`: the lobby does not offer them, because the table has no
   controls for those steps and no place for match totals.
 - `lock_caller_hand` and `caller_lowest_scores_zero`: not offered in the lobby.
-- `DELETE /account` and `hello_ok.stats`.
+- `hello_ok.stats`.
 
 ## Client-side assumptions (please keep stable)
 
