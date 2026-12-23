@@ -62,7 +62,8 @@ start_server() {
 	local port
 	port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
 	# Every client here has the same address, so lift the per-address room limit.
-	PORT="$port" MAX_ROOMS_PER_IP=500 "$SERVER_BIN" > "$LOG_DIR/server.log" 2>&1 &
+	# On exit do not wait minutes for a game that a test left running.
+	PORT="$port" MAX_ROOMS_PER_IP=500 DRAIN_TIMEOUT=1s "$SERVER_BIN" > "$LOG_DIR/server.log" 2>&1 &
 	SERVER_PID=$!
 	SERVER="ws://127.0.0.1:$port"
 	for _ in $(seq 50); do
