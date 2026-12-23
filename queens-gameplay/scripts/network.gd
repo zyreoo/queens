@@ -181,10 +181,12 @@ func is_paused() -> bool:
 	return _paused
 
 
-## Whether the server has an optional ability (Protocol.FEATURE_*).
+## Whether the server has an optional ability (Protocol.FEATURE_*). The list in
+## its hello names only the additions a version number does not imply, so a
+## feature missing there may still come with the version.
 func supports(feature: String) -> bool:
-	if _features is Array:
-		return (_features as Array).has(feature)
+	if _features is Array and (_features as Array).has(feature):
+		return true
 	return server_protocol >= int(Protocol.FEATURE_SINCE.get(feature, Protocol.VERSION + 1))
 
 

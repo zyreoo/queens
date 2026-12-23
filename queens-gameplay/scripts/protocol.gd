@@ -17,8 +17,8 @@ const MIN_VERSION := 2
 # Optional server abilities (Network.supports()).
 const FEATURE_BOTS := "bots"
 const FEATURE_RESUME := "resume"
-## Protocol version that brought each feature, for servers whose hello has no
-## `features` list.
+## Protocol version that brought each feature. Features not in this table must be
+## in the `features` list of the server's hello.
 const FEATURE_SINCE := {FEATURE_BOTS: 3, FEATURE_RESUME: 3}
 
 # --- client -> server -------------------------------------------------------
