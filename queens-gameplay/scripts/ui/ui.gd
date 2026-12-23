@@ -39,6 +39,8 @@ const COLOR_TEXT := COLOR_CREAM
 const COLOR_INFO := Color("#8FB0F0")        # light court blue: info text, peek glow
 const COLOR_ERROR := Color("#FF9E8A")       # light coral: red *text* that reads on the crimson paint
 const COLOR_OK := COLOR_GREEN
+const COLOR_LIME := COLOR_GREEN             # alias kept for snap / bot code from main
+const COLOR_CYAN := COLOR_BLUE              # alias kept for timer chips / bot chips from main
 
 # Font sizes (multiples of 11, §3).
 const FS_SMALL := 22
