@@ -54,6 +54,13 @@ const PEEK_REFRESH_SECONDS := 4.1
 const QUEENS_CONFIRM_SECONDS := 2.0
 ## No answer to a move for this long: unlock the table.
 const PENDING_TIMEOUT_MSEC := 5000
+## The server takes one emote every 2 s.
+const EMOTE_COOLDOWN_MSEC := 2100
+const EMOTE_BUTTONS := ["hi", "nice", "good_game", "oops", "hurry", "thinking"]
+const EMOTE_TEXT := {
+	"hi": "Hi!", "nice": "Nice!", "good_game": "Good game", "oops": "Oops!", "hurry": "Hurry up!",
+	"thinking": "Hmm…", "laugh": "Ha ha!", "cry": "Oh no…", "angry": "Grrr!", "queens": "QUEENS!",
+}
 const DROP_MARGIN := 40.0
 ## Floating "+N"/"-N" texts use the brief's semantic colours.
 const COLOR_VALUE := Color("#009DFF")
@@ -113,6 +120,13 @@ var _jack_pick := ""
 var _swap_pick := ""
 var _queens_armed := false
 var _arm_timer: Timer
+## SNAP pressed: the next hand card I click is thrown in on this centre card.
+var _snap_armed := false
+var _snap_shown := false
+var _snap_btn: Button
+var _emote_btn: Button
+var _emote_popup: PopupPanel
+var _emote_ready_msec := 0
 var _leave_timer: Timer                 # runs while "Leave" waits for the second press
 var _peek_timer: Timer
 var _peek_glow: Dictionary = {}  # card_id -> Color while a peek shows
@@ -156,6 +170,7 @@ func _ready() -> void:
 	_leave_timer.wait_time = QUEENS_CONFIRM_SECONDS
 	_leave_timer.timeout.connect(_render)
 	add_child(_leave_timer)
+	_build_snap_and_emotes()
 	_peek_timer = Timer.new()
 	_peek_timer.one_shot = true
 	_peek_timer.timeout.connect(func() -> void:
@@ -273,6 +288,8 @@ func _apply_layout() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
+	if GameState.snap_open() != _snap_shown:
+		_render()  # the window closes by itself, no state comes
 	if not _pending_rid.is_empty() and Time.get_ticks_msec() - _pending_since_msec > PENDING_TIMEOUT_MSEC:
 		_retry_pending()
 	if _me_turn_shown:
@@ -285,6 +302,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE:
 		if _can_draw():
 			_on_deck_pressed()
+			accept_event()
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_S:
+		if GameState.snap_open():
+			_on_snap_pressed()
 			accept_event()
 
 
@@ -330,6 +351,7 @@ func _reset_input() -> void:
 	_selection_sent = false
 	_jack_pick = ""
 	_swap_pick = ""
+	_snap_armed = false
 	_queens_armed = false
 	_arm_timer.stop()
 	if _drawn_card != null and is_instance_valid(_drawn_card):
@@ -432,6 +454,8 @@ func _diff_and_animate(prev: Dictionary, next: Dictionary) -> void:
 	elif not next.drawn_id.is_empty() and next.drawn_id != prev.drawn_id:
 		_sync_drawn(next, false)
 
+	if action_changed and Protocol.action_type(action) == Protocol.ACTION_SNAP:
+		_animate_snap(action)
 	if action_changed and Protocol.action_type(action) == Protocol.ACTION_JACK_SWAP:
 		_animate_jack_swap(action)
 
@@ -623,6 +647,29 @@ func _apply_center(next: Dictionary, animate_push: bool) -> void:
 	_pile.set_cards(_discards)
 
 
+## Right: the card flies to the pile. Wrong: everyone sees it for a moment, and
+## the penalty card comes from the deck.
+func _animate_snap(action: Dictionary) -> void:
+	var actor := Protocol.action_player(action)
+	var card := Protocol.action_card(action)
+	var from := _card_global_position(actor, Protocol.card_id(card))
+	var temp := _temp_card(card, from, _hand_card_size(actor))
+	var centre := from + _hand_card_size(actor) / 2.0
+	if Protocol.action_correct(action):
+		_fly_to_pile(temp, card)
+		AudioManager.play("card_slide")
+		Effects.float_text(centre + Vector2(0, -40), "SNAP!", UI.COLOR_LIME, 52)
+		return
+	temp.set_glow(UI.COLOR_RED)
+	temp.play_shake()
+	Effects.float_text(centre + Vector2(0, -40), "MISS +1", UI.COLOR_RED, 44)
+	if actor == GameState.player_id:
+		AudioManager.play("error")
+	var tw := temp.create_tween()
+	tw.tween_interval(1.4)
+	tw.tween_callback(temp.queue_free)
+
+
 func _animate_jack_swap(action: Dictionary) -> void:
 	var actor := Protocol.action_player(action)
 	var target := Protocol.action_to_player(action)
@@ -723,7 +770,8 @@ func _queue_float(global_pos: Vector2, text: String, color: Color, delay: float,
 func _value_text(card: Dictionary, sign: String) -> String:
 	if not Protocol.card_has_face(card):
 		return ""
-	return "%s%d" % [sign, Protocol.card_rank(card)]
+	var points := Protocol.card_points(card)
+	return "%s%d" % [sign, points] if points >= 0 else ""  # an old server does not say
 
 
 func _pile_center() -> Vector2:
@@ -889,10 +937,20 @@ func _render() -> void:
 		and not Protocol.hand_selection_done(GameState.hand_of(me)))
 	_resume_btn.visible = GameState.am_auto() and phase == Protocol.PHASE_PLAYING
 	_queens_btn.visible = phase == Protocol.PHASE_PLAYING
+	_snap_shown = GameState.snap_open()
+	if not _snap_shown:
+		_snap_armed = false
+	# Always there when the room has the rule, so the row does not jump.
+	_snap_btn.visible = phase == Protocol.PHASE_PLAYING and Protocol.room_options(room).get("snap") == true
+	_snap_btn.disabled = not _snap_shown or pending
+	_snap_btn.text = "WHICH?" if _snap_armed else "SNAP"
+	_snap_btn.theme_type_variation = &"ButtonRed" if _snap_armed else &"ButtonCyan"
+	_emote_btn.visible = not Network.emotes.is_empty()
 	_leave_btn.text = "Leave" if _leave_timer.is_stopped() else "Give up?"
 	_leave_btn.tooltip_text = "Leaving now loses the game. Press twice."
 	var called := not queens_by.is_empty()
-	_queens_btn.disabled = not (can_draw and not called)
+	_queens_btn.disabled = not (can_draw and not called and Protocol.can_call_queens(game))
+	_queens_btn.tooltip_text = "" if called or not can_draw or Protocol.can_call_queens(game) else Protocol.ERROR_TEXT["queens_too_early"]
 	_queens_btn.text = "SURE?" if _queens_armed else ("CALLED" if called else "QUEENS")
 	_queens_btn.theme_type_variation = &"ButtonRed" if (_queens_armed or called) else &"ButtonGold"
 
@@ -1023,13 +1081,15 @@ func _render_hand(game: Dictionary, phase: String, step: String, my_turn: bool, 
 	var jack := my_turn and step == Protocol.STEP_JACK_SWAP and not pending
 	for node in _hand.cards():
 		var id: String = node.card_id
-		node.set_interaction(false, selecting or king or deciding or (jack and _jack_pick.is_empty()))
+		node.set_interaction(false, _snap_armed or selecting or king or deciding or (jack and _jack_pick.is_empty()))
 		node.selected = _selection.has(id) or (jack and id == _jack_pick) or (deciding and id == _swap_pick)
 		node.pending = pending and id == _pending_card
 		node.highlighted = false
 		var glow := Color(0, 0, 0, 0)
 		if _peek_glow.has(id):
 			glow = _peek_glow[id]
+		elif _snap_armed:
+			glow = Color(UI.COLOR_LIME, 0.8)
 		elif deciding:
 			glow = Color(UI.COLOR_GOLD, 1.0 if id == _hover_target else 0.55)
 		elif king:
@@ -1078,6 +1138,9 @@ func _render_status(phase: String, step: String, turn: String, my_turn: bool, pe
 					color = UI.COLOR_RED
 	elif phase == Protocol.PHASE_FINISHED:
 		text = "Game over"
+	if _snap_armed:
+		text = "Snap: click your card with the same rank as the centre card"
+		color = UI.COLOR_LIME
 	if pending:
 		text = "Sending…"
 	_status.add_theme_color_override("font_color", color)
@@ -1109,6 +1172,10 @@ func _describe_action(a: Dictionary) -> String:
 					text = "%s discarded the %s" % [who, card_text]
 		Protocol.ACTION_SWAP:
 			text = "%s swapped the drawn card for the %s" % [who, Protocol.card_name(Protocol.action_card(a))]
+		Protocol.ACTION_SNAP:
+			var thrown := Protocol.card_name(Protocol.action_card(a))
+			text = "%s snapped the %s" % [who, thrown] if Protocol.action_correct(a) \
+				else "%s tried to snap the %s and got a penalty card" % [who, thrown]
 		Protocol.ACTION_KING_PEEK:
 			text = "%s peeked at one of %s cards" % [who, "your" if actor == GameState.player_id else "their"]
 		Protocol.ACTION_JACK_SWAP:
@@ -1162,6 +1229,60 @@ func _on_deck_pressed() -> void:
 	_send(Protocol.draw_card())
 
 
+func _build_snap_and_emotes() -> void:
+	_snap_btn = UI.button("SNAP", _on_snap_pressed, 33, "cyan")
+	_snap_btn.name = "SnapButton"
+	_snap_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_snap_btn.custom_minimum_size = Vector2(150, 0)
+	_snap_btn.tooltip_text = "Throw in a card with the same rank as the centre card (S). Wrong: a penalty card."
+	_queens_btn.add_sibling(_snap_btn)
+	_queens_btn.get_parent().move_child(_snap_btn, _queens_btn.get_index())
+	_emote_btn = UI.button("Emote", _open_emotes, 22, "ghost")
+	_emote_btn.name = "EmoteButton"
+	_emote_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_leave_btn.add_sibling(_emote_btn)
+	_emote_popup = PopupPanel.new()
+	var row := UI.hbox(8)
+	for id in EMOTE_BUTTONS:
+		row.add_child(UI.button(EMOTE_TEXT[id], _send_emote.bind(id), 22, "ghost"))
+	_emote_popup.add_child(row)
+	add_child(_emote_popup)
+	Network.emote.connect(_on_emote)
+
+
+## First SNAP, then the card: a wrong card costs a penalty, so no single click
+## on the hand may do it.
+func _on_snap_pressed() -> void:
+	if not GameState.snap_open() or not _can_act():
+		return
+	_snap_armed = not _snap_armed
+	AudioManager.play("card_pick")
+	_render()
+
+
+func _open_emotes() -> void:
+	var row := _emote_popup.get_child(0)
+	for i in EMOTE_BUTTONS.size():
+		row.get_child(i).visible = Network.emotes.has(EMOTE_BUTTONS[i])
+	_emote_popup.reset_size()
+	var at := _emote_btn.get_screen_position()
+	_emote_popup.popup(Rect2i(Vector2i(at) - Vector2i(0, _emote_popup.size.y + 8), Vector2i.ZERO))
+
+
+func _send_emote(id: String) -> void:
+	_emote_popup.hide()
+	if Time.get_ticks_msec() < _emote_ready_msec or not Network.is_connected_to_server():
+		return
+	_emote_ready_msec = Time.get_ticks_msec() + EMOTE_COOLDOWN_MSEC
+	Network.send(Protocol.emote(id))
+
+
+func _on_emote(msg: Dictionary) -> void:
+	var text: String = EMOTE_TEXT.get(str(msg.get("id", "")), "")
+	if not text.is_empty():
+		Effects.float_text(_plaque_center_of(str(msg.get("player_id", ""))), text, UI.COLOR_GOLD, 40)
+
+
 ## Leaving a running game forfeits it, so it takes two presses like QUEENS.
 func _on_leave_pressed() -> void:
 	var running: bool = [Protocol.PHASE_SELECTING, Protocol.PHASE_PLAYING].has(GameState.phase())
@@ -1175,7 +1296,8 @@ func _on_leave_pressed() -> void:
 
 
 func _on_queens_pressed() -> void:
-	if not _can_draw() or not Protocol.queens_called_by(GameState.game).is_empty():
+	if not _can_draw() or not Protocol.can_call_queens(GameState.game) \
+			or not Protocol.queens_called_by(GameState.game).is_empty():
 		return
 	if not _queens_armed:
 		_queens_armed = true
@@ -1193,6 +1315,13 @@ func _on_hand_card_clicked(card: Control) -> void:
 	Effects.juice_up(card, 0.25, 0.06, 0.35)
 	var game: Dictionary = GameState.game
 	var id: String = card.card_id
+	if _snap_armed:
+		_snap_armed = false
+		if GameState.snap_open() and _can_act():
+			_send(Protocol.snap(id, Protocol.card_id(Protocol.center_card(game))), id)
+		else:
+			_render()
+		return
 	if Protocol.phase(game) == Protocol.PHASE_SELECTING:
 		if _selection_sent or _selection.has(id) or not _can_act():
 			return

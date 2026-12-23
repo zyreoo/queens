@@ -58,6 +58,9 @@ func _ready() -> void:
 	GameState.left_room.connect(_on_left_room)
 	GameState.server_error.connect(func(_code: String, text: String, _request_type: String) -> void: show_toast(text))
 	Network.connection_error.connect(_on_connection_error)
+	Network.server_restarting.connect(func(msg: Dictionary) -> void:
+		var minutes := maxi(1, ceili(float(msg.get("eta_seconds", 60)) / 60.0))
+		show_toast("The server restarts within %d min. Running games are kept; new ones have to wait." % minutes, 12.0))
 	Network.session_lost.connect(_update_input_block)
 	Network.session_ready.connect(func(_in_room: bool) -> void: _update_input_block())
 	GameState.room_changed.connect(_update_input_block)
@@ -182,14 +185,14 @@ func _on_connection_error(message: String) -> void:
 		show_toast(message)
 
 
-func show_toast(text: String) -> void:
+func show_toast(text: String, seconds: float = 4.0) -> void:
 	_toast.text = text
 	_toast.visible = true
 	_toast.modulate.a = 1.0
 	if _toast_tween != null:
 		_toast_tween.kill()
 	_toast_tween = create_tween()
-	_toast_tween.tween_interval(4.0)
+	_toast_tween.tween_interval(seconds)
 	_toast_tween.tween_property(_toast, "modulate:a", 0.0, 0.6)
 	_toast_tween.tween_callback(func() -> void: _toast.visible = false)
 

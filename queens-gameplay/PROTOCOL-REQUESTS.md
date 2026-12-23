@@ -19,15 +19,16 @@ stay reset after a game.
 
 ## Open requests
 
-1. **Add `bots`, `quick_play` and `room_options` to `features`.** The list has
-   only `client_hello`, `turn_timer`, `resume` and `kick`. The client takes the
-   others from the protocol version for now.
-2. **Points from the server**: `points` on every visible card, and `score_rules`
-   in `state`. The client then shows card values without a copy of the rules.
-3. **`request_id` on `rate_limited`** when the message can be parsed. Without it
+1. **`request_id` on `rate_limited`** when the message can be parsed. Without it
    the client cannot tell which request was refused.
-4. **`server_restarting`**: exact fields. It is announced for `features` but not
-   described yet.
+
+## Not used by the client yet
+
+- `queen_mode` other than `classic` (steps `queen_pick`, `queen_swap`) and
+  `target_score`: the lobby does not offer them, because the table has no
+  controls for those steps and no place for match totals.
+- `lock_caller_hand` and `caller_lowest_scores_zero`: not offered in the lobby.
+- `DELETE /account` and `hello_ok.stats`.
 
 ## Client-side assumptions (please keep stable)
 

@@ -64,6 +64,36 @@ func _friend_poll() -> void:
 		friend_got.append(JSON.parse_string(friend.get_packet().get_string_from_utf8()))
 
 
+## Plays the selection; the first centre card opens a snap window at once.
+func _snap_and_emote(table: Node) -> void:
+	table.set("_selection", [])
+	var hand_view: Node = table.get("_hand")
+	table.call("_on_hand_card_clicked", hand_view.cards()[0])
+	table.call("_on_hand_card_clicked", hand_view.cards()[1])
+	check(await until(func() -> bool: return gs.snap_open()), "a snap window opens")
+	await process_frame
+	check(not table.get("_snap_btn").disabled, "SNAP is enabled")
+	var before: int = Protocol.hand_cards(gs.hand_of(gs.player_id)).size()
+	table.get("_snap_btn").pressed.emit()
+	check(table.get("_snap_armed"), "SNAP waits for a card")
+	table.call("_on_hand_card_clicked", hand_view.cards()[0])
+	check(await until(func() -> bool:
+		var a: Dictionary = Protocol.last_action(gs.game)
+		return a.get("type") == "snap" and a.get("player_id") == gs.player_id), "the snap was played")
+	var right: bool = Protocol.action_correct(Protocol.last_action(gs.game))
+	check(Protocol.hand_cards(gs.hand_of(gs.player_id)).size() == before + (-1 if right else 1), "one card %s" % ("less" if right else "more"))
+	check(Protocol.card_points(Protocol.action_card(Protocol.last_action(gs.game))) >= 0, "points come from the server")
+	check(await until(func() -> bool: return table.get("_snap_btn").disabled and not table.get("_snap_armed")), "the window closes")
+	var got: Array = []
+	net.emote.connect(func(m: Dictionary) -> void: got.append(m.id))
+	check(net.emotes.size() >= 6, "emotes offered")
+	table.call("_open_emotes")
+	table.call("_send_emote", "nice")
+	table.call("_send_emote", "hi")  # too soon: not sent
+	await create_timer(0.4).timeout
+	check(got == ["nice"], "emote shown once: %s" % [got])
+
+
 func _run() -> void:
 	check(await until(func() -> bool: return net.is_connected_to_server()), "connects")
 	main.get("_current").get("_public_check").button_pressed = false
@@ -99,6 +129,9 @@ func _run() -> void:
 	table.set("_pending_rid", "c5002")
 	table.set("_pending_since_msec", Time.get_ticks_msec() - 6000)
 	check(await until(func() -> bool: return table.get("_pending_rid") == "", 1.0), "an unanswered move unlocks the table")
+
+	table.call("_render")
+	await _snap_and_emote(table)
 
 	# Leave: the first press only asks.
 	var leave: Button = table.get("_leave_btn")

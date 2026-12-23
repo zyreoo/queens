@@ -36,6 +36,7 @@ Protocol: `queens-server-go/PROTOCOL.md` version 3 (version 2 servers still work
 | `turn_seconds_left()` | Seconds until the server moves for whoever must act; `-1` when no timer runs. |
 | `server_now_msec()` | The server's clock in Unix ms. Use it for every deadline, never the PC clock. |
 | `is_queued()`, `queue_seconds_left()` | Waiting at a Quick Play table / longest remaining wait. `leave_room()` cancels it. |
+| `snap_open()` | A card just landed in the centre and I may throw in one of the same rank. Closes by itself, without a state. |
 | `am_auto()`, `resume()` | The server plays my seat (two missed turns) / take it back. |
 | `seat_order()`, `opponents()` | Player ids in turn order; opponents start after me. |
 | `hand_of(id)` | That player's `hands[]` entry (`cards` in hand order). |
@@ -123,6 +124,15 @@ answer a rejoin, within 8 s each. The backoff resets only on `session_ready`.
 `Network.send(msg)` returns the `request_id`, or `""` when it was refused.
 Offline, only `list_rooms`, `create_room` and `join_room` are kept (the newest of
 each) and sent after `session_ready`. Game intents are refused and never replayed.
+
+### Snap, emotes, points
+
+- SNAP (or S) arms, the next hand card clicked is thrown in. A wrong card costs
+  a penalty card, so a single click never snaps.
+- `Network.emotes` lists the emote ids of the server, `Network.emote(msg)` fires
+  for everyone's emotes, mine included.
+- `Protocol.card_points(card)` is the only source of card values; `-1` means the
+  server did not say, then show nothing.
 
 ### Turn countdown
 

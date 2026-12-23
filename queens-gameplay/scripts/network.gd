@@ -51,6 +51,8 @@ signal pong(msg: Dictionary)
 signal closing(msg: Dictionary)
 signal queued(msg: Dictionary)
 signal hello_ok(msg: Dictionary)
+signal emote(msg: Dictionary)
+signal server_restarting(msg: Dictionary)
 signal update_required(msg: Dictionary)
 
 const BACKOFF_SECONDS := [0.5, 1.0, 2.0, 4.0, 8.0, 15.0, 30.0]
@@ -83,6 +85,8 @@ var incompatible := false
 var asleep := false
 ## The server checked our Steam account. Guests can do everything as well.
 var authenticated := false
+## Emote ids from the server's hello; empty = no emotes.
+var emotes: Array = []
 ## Human-readable description of the last connection problem ("" when fine).
 var last_error := ""
 ## Failed attempts since the last successful connection.
@@ -373,6 +377,7 @@ func _on_hello(msg: Dictionary) -> void:
 	var proto := Protocol.hello_protocol(msg)
 	server_protocol = proto
 	_features = Protocol.hello_features(msg)
+	emotes = Protocol.hello_emotes(msg)
 	var says_hello := supports(Protocol.FEATURE_CLIENT_HELLO)
 	# A newer server that takes our hello decides itself whether we are too old.
 	if proto < Protocol.MIN_VERSION or (proto > Protocol.VERSION and not says_hello):
