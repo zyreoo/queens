@@ -23,11 +23,11 @@ Cifrele vin din documentația Steamworks citită pe 19.12.2026. Fiecare secțiun
 - [x] Autoload-ul `SteamManager` (`scripts/steam_manager.gd`):
   - citește App ID-ul din `steam_appid.txt`, face `steamInitEx(app_id, false)` și apelează `run_callbacks()` în `_process`;
   - expune `player_name`, `steam_id` și `is_steam_ready`;
-  - dacă Steam nu rulează, ești offline sau extensia nu s-a încărcat, jocul merge mai departe cu numele local (`$USER`, altfel „Player”);
+  - dacă Steam nu rulează, ești offline sau extensia nu s-a încărcat, jocul merge mai departe cu un nume liber („Player” + 4 cifre), pe care jucătorul îl poate schimba. Numele contului de pe calculator nu se mai trimite;
   - scriptul nu folosește identificatorul `Steam` direct, deci nu dă parse error fără extensie.
-- [ ] Codul de UI/rețea (scris de altă sesiune) trebuie să folosească `SteamManager.player_name` ca nume implicit al jucătorului.
+- [x] Meniul folosește `SteamManager.player_name` ca nume implicit al jucătorului.
 
-### Invitații prieteni (Rich Presence) – hook pregătit, trebuie legat în UI
+### Invitații prieteni (Rich Presence) 
 
 Fluxul de invitație:
 
@@ -37,9 +37,11 @@ Fluxul de invitație:
 4. Prietenul acceptă invitația:
    - dacă jocul rulează deja la el, se emite `SteamManager.room_join_requested(code)` iar `app.gd` intră în camera `code`; dacă jucătorul e deja în altă cameră sau partidă, întâi îl întreabă;
    - dacă jocul era închis, Steam îl pornește cu `+connect_room <COD>` în linia de comandă. `app.gd` apelează o singură dată, la pornire, `SteamManager.take_pending_room_code()` și intră automat în cameră dacă primește un cod nevid.
-- [ ] Legi pașii 1–4 în scenele de lobby/cameră, după ce intră clientul WebSocket nou.
+- [x] Pașii 1–4 sunt legați în `app.gd` și în lobby. Netestați încă cu două conturi Steam reale.
 - [ ] Opțional: un fișier de localizare Rich Presence în Steamworks pentru `steam_display`. Fără el, Steam arată doar „Playing Queens”, ceea ce e OK.
-- [ ] Opțional mai târziu: achievements și autentificarea jucătorului la server cu `getAuthTicketForWebApi`, ca serverul Go să verifice SteamID-ul (anti-impersonare).
+- [ ] Opțional mai târziu: achievements.
+- [x] Autentificarea la server: clientul cere un tichet cu `getAuthTicketForWebApi("queens-server")` la fiecare conexiune și îl trimite în `hello`. Dacă Steam nu răspunde în 3 secunde, jucătorul intră ca invitat. Netestat cu Steam real.
+- [ ] 👤 Pe server setezi `STEAM_WEB_API_KEY` și `STEAM_APP_ID`. `STEAM_IDENTITY` trebuie să fie egal cu `WEB_IDENTITY` din `steam_manager.gd` (acum `queens-server`).
 
 ## 3. Export și build-uri
 

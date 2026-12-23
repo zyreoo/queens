@@ -166,6 +166,8 @@ func _on_left_room(reason: String) -> void:
 			show_toast("You were away too long and lost your seat.")
 		Protocol.LEFT_KICKED:
 			show_toast(Protocol.ERROR_TEXT["kicked"])
+		Protocol.LEFT_DELETED:
+			show_toast("Your data was deleted.")
 		"room_closed":
 			show_toast("The room was closed after being idle.")
 		"replaced":
