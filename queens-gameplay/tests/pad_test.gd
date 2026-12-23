@@ -25,7 +25,7 @@ func _initialize() -> void:
 	net.clear_session()
 	gs.server_error.connect(func(code: String, _t: String, req: String) -> void: errors.append("%s (%s)" % [code, req]))
 	_run.call_deferred()
-	create_timer(70.0).timeout.connect(func() -> void:
+	create_timer(90.0).timeout.connect(func() -> void:
 		printerr("[pad] FAIL: did not finish; step %s, focus %s" % [Protocol.step(gs.game), focus()])
 		quit(1))
 

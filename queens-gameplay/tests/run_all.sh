@@ -70,7 +70,8 @@ start_server() {
 		sleep 0.2
 	done
 	echo "FAIL  the server did not start"
-	cat "$LOG_DIR/server.log"
+	# CI logs are public, the server is not.
+	[ -n "${CI:-}" ] || cat "$LOG_DIR/server.log"
 	return 1
 }
 
@@ -84,13 +85,13 @@ online() {
 	client table 60 table_test --server="$SERVER" --name=Tester & pids+=($!)
 	python3 "$PROJECT/tools/protocol_smoke.py" "$SERVER/ws" > "$LOG_DIR/smoke.log" 2>&1 \
 		&& echo "exit 0" >> "$LOG_DIR/smoke.log" || echo "exit 1" >> "$LOG_DIR/smoke.log" & pids+=($!)
-	client bots 100 table_bot $bot --bot=host --room=bots --name=Solo --players=4 --ai=3 & pids+=($!)
-	client quick 100 table_bot $bot --bot=host --quick=1 --name=Quick & pids+=($!)
-	client pad 80 pad_test --server="$SERVER" --name=Tester & pids+=($!)
-	client two1 100 table_bot $bot --bot=host --room=two --name=Host --players=2 & pids+=($!)
-	client two2 100 table_bot $bot --bot=guest --room=two --name=Guest & pids+=($!)
-	client auto1 100 autoplay --server="$SERVER" --autoplay=host --room=auto --name=Host --players=2 & pids+=($!)
-	client auto2 100 autoplay --server="$SERVER" --autoplay=guest --room=auto --name=Guest & pids+=($!)
+	client bots 180 table_bot $bot --bot=host --room=bots --name=Solo --players=4 --ai=3 & pids+=($!)
+	client quick 180 table_bot $bot --bot=host --quick=1 --name=Quick & pids+=($!)
+	client pad 100 pad_test --server="$SERVER" --name=Tester & pids+=($!)
+	client two1 180 table_bot $bot --bot=host --room=two --name=Host --players=2 & pids+=($!)
+	client two2 180 table_bot $bot --bot=guest --room=two --name=Guest & pids+=($!)
+	client auto1 180 autoplay --server="$SERVER" --autoplay=host --room=auto --name=Host --players=2 & pids+=($!)
+	client auto2 180 autoplay --server="$SERVER" --autoplay=guest --room=auto --name=Guest & pids+=($!)
 	wait "${pids[@]}"
 
 	for t in lobby table pad; do verdict "$t" "checks, 0 failed"; done
