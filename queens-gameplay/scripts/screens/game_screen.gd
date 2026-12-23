@@ -302,6 +302,8 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if focus_mode_blocked():
+		return
 	var used := true
 	if event.is_action_pressed("draw") and _can_draw():
 		_on_deck_pressed()

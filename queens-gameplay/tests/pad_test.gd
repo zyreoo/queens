@@ -140,6 +140,16 @@ func _play() -> void:
 					await pad(JOY_BUTTON_RIGHT_SHOULDER)
 					await pad(JOY_BUTTON_RIGHT_SHOULDER)
 				elif turns == 1:
+					# With the settings open nothing reaches the table behind them.
+					await pad(JOY_BUTTON_START)
+					var before: int = gs.version
+					await key(KEY_SPACE)
+					await pad(JOY_BUTTON_X)
+					await pad(JOY_BUTTON_RIGHT_SHOULDER)
+					check(not table.get("_queens_armed") and table.get("_pending_rid").is_empty() and gs.version == before,
+						"settings open: no shortcut plays")
+					await pad(JOY_BUTTON_B)
+					check(not main.get("_settings").visible, "B closes the settings at the table")
 					await key(KEY_SPACE)
 				elif turns == 2:
 					await pad(JOY_BUTTON_A)
