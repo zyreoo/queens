@@ -211,6 +211,10 @@ func _build_controls() -> void:
 	_wire_button(_create_btn, _on_create)
 	_wire_button(_join_btn, _on_join_code)
 	_wire_button(_refresh_btn, _on_refresh_pressed)
+	var settings_btn := UI.button("SETTINGS", func() -> void: get_tree().call_group("app", "open_settings"), 22, "ghost")
+	settings_btn.name = "SettingsBtn"
+	_quit_btn.add_sibling(settings_btn)
+	_quit_btn.get_parent().move_child(settings_btn, _quit_btn.get_index())
 	_wire_button(_quit_btn, func() -> void: get_tree().quit())
 	_version.text = _version_text()
 	_version.mouse_filter = Control.MOUSE_FILTER_STOP

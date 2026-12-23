@@ -30,6 +30,10 @@ var _next := 0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# Music players belong on this bus: the Music slider sets its volume.
+	if AudioServer.get_bus_index("Music") < 0:
+		AudioServer.add_bus()
+		AudioServer.set_bus_name(AudioServer.bus_count - 1, "Music")
 	for i in POOL_SIZE:
 		var p := AudioStreamPlayer.new()
 		p.name = "Sfx%d" % i

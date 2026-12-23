@@ -46,8 +46,11 @@ extends Node
 ##     crt_scanlines float  0.12   scanline strength (0 = none)
 ##     screen_shake  bool   true   screen_shake() does nothing when off
 ##     reduce_motion bool   false  no shake, no CRT flicker/noise, motion_scale 0.3
-##     game_speed    float  1.0    1 / 2 / 4: every delay helper and EventQueue divides by it
+##     game_speed    float  1.0    1 / 2 / 8 (instant): every delay helper and EventQueue divides by it
 ##     sfx_volume    float  1.0    0..1 linear, sent to AudioManager.set_volume_db
+##     master_volume float  1.0    0..1 linear, audio bus "Master"
+##     music_volume  float  0.8    0..1 linear, audio bus "Music" (nothing plays there yet)
+##     fullscreen    bool   true   desktop only; toggle_fullscreen() for the shortcut
 ##   Effects.speed         float  current game speed (read-only use)
 ##   Effects.motion_scale  float  1.0, or 0.3 with reduce_motion: multiply idle bob/sway/tilt
 ##                                amplitudes by it. juice_up and springs already respect it.
@@ -72,6 +75,9 @@ const SETTING_DEFAULTS := {
 	"reduce_motion": false,
 	"game_speed": 1.0,
 	"sfx_volume": 1.0,
+	"master_volume": 1.0,
+	"music_volume": 0.8,
+	"fullscreen": true,
 }
 const REDUCED_MOTION_SCALE := 0.3
 const SPRING_STEP := 1.0 / 60.0
@@ -494,6 +500,8 @@ func set_setting(setting_name: String, value: Variant, save := true) -> void:
 		return
 	settings[setting_name] = _coerce(setting_name, value)
 	_apply_settings()
+	if setting_name == "fullscreen":
+		_apply_window()
 	if save:
 		AppConfig.save_section(SETTINGS_SECTION, {setting_name: settings[setting_name]})
 	settings_changed.emit(setting_name, settings[setting_name])
@@ -523,12 +531,45 @@ func _coerce(setting_name: String, value: Variant) -> Variant:
 	match setting_name:
 		"game_speed":
 			return clampf(f, 0.25, 8.0)
-		"sfx_volume":
+		"sfx_volume", "master_volume", "music_volume":
 			return clampf(f, 0.0, 1.0)
 	return f
 
 
+## Desktop with a window of our own: not a phone, a browser or a headless test.
+func can_change_window() -> bool:
+	return OS.has_feature("pc") and not OS.has_feature("web") and DisplayServer.get_name() != "headless"
+
+
+func toggle_fullscreen() -> void:
+	# The window itself, not the setting: macOS can change it behind our back.
+	var full := get_window().mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]
+	set_setting("fullscreen", not full)
+
+
+func _apply_window() -> void:
+	if not can_change_window() or not OS.get_environment("QUEENS_WINDOW").is_empty():
+		return
+	var w := get_window()
+	if bool(settings.fullscreen):
+		w.mode = Window.MODE_FULLSCREEN
+	elif w.mode != Window.MODE_WINDOWED:
+		w.mode = Window.MODE_WINDOWED
+		var screen := DisplayServer.screen_get_usable_rect(w.current_screen)
+		w.size = Vector2i(Vector2(screen.size) * 0.8)
+		w.position = screen.position + (screen.size - w.size) / 2
+
+
+func _set_bus_volume(bus: String, linear: float) -> void:
+	var i := AudioServer.get_bus_index(bus)
+	if i >= 0:
+		AudioServer.set_bus_volume_db(i, linear_to_db(maxf(linear, 0.0001)))
+		AudioServer.set_bus_mute(i, linear <= 0.001)
+
+
 func _apply_settings() -> void:
+	_set_bus_volume("Master", float(settings.master_volume))
+	_set_bus_volume("Music", float(settings.music_volume))
 	speed = float(settings.game_speed)
 	motion_scale = REDUCED_MOTION_SCALE if bool(settings.reduce_motion) else 1.0
 	_apply_crt()
@@ -801,6 +842,8 @@ var _autoshot_done := false
 func _ready() -> void:
 	_apply_window_env()
 	load_settings()
+	if not bool(settings.fullscreen):  # project.godot starts fullscreen
+		_apply_window()
 	# AudioManager is a later autoload: apply the volume once it exists.
 	_apply_settings.call_deferred()
 	var auto := OS.get_environment("QUEENS_AUTOSHOT")

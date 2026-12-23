@@ -18,6 +18,7 @@ func _initialize() -> void:
 func _run() -> void:
 	_test_config()
 	await _test_advanced_menu()
+	await _test_settings()
 	print("[logic] %d checks, %d failed" % [checks, failures])
 	quit(1 if failures > 0 else 0)
 
@@ -42,6 +43,48 @@ func _test_config() -> void:
 		check(not AppConfig.url_problem(bad).is_empty(), "rejects '%s'" % bad)
 	check(str(ProjectSettings.get_setting("application/config/server_url.release")).begins_with("wss://"),
 		"release server URL is wss")
+
+
+func _press(key: Key) -> void:
+	for down in [true, false]:
+		var ev := InputEventKey.new()
+		ev.keycode = key
+		ev.physical_keycode = key
+		ev.pressed = down
+		Input.parse_input_event(ev)
+	Input.flush_buffered_events()
+	await process_frame
+
+
+func _test_settings() -> void:
+	var fx := root.get_node("Effects")
+	var before: Dictionary = fx.settings.duplicate()
+	var main: Node = load("res://scenes/main.tscn").instantiate()
+	root.add_child(main)
+	await process_frame
+	var panel: Control = main.get("_settings")
+	check(not panel.visible, "settings start closed")
+	await _press(KEY_ESCAPE)
+	check(panel.visible, "Esc opens the settings")
+	check(root.gui_get_focus_owner() == panel.get("_sliders")["master_volume"], "focus is in the panel")
+	eq(main.get("_screen_host").focus_behavior_recursive, Control.FOCUS_BEHAVIOR_DISABLED, "the screen behind takes no focus")
+	panel.get("_sliders")["master_volume"].value = 0.5
+	panel.get("_sliders")["music_volume"].value = 0.0
+	panel.get("_checks")["reduce_motion"].button_pressed = true
+	panel.get("_checks")["crt_enabled"].button_pressed = false
+	panel.get("_speed").item_selected.emit(2)
+	check(absf(AudioServer.get_bus_volume_db(0) - linear_to_db(0.5)) < 0.01, "master volume applied")
+	check(AudioServer.is_bus_mute(AudioServer.get_bus_index("Music")), "music muted at 0")
+	eq(fx.speed, 8.0, "instant animations")
+	var saved := AppConfig.load_section("fx", {"master_volume": 1.0, "reduce_motion": false, "crt_enabled": true, "game_speed": 1.0})
+	eq(saved, {"master_volume": 0.5, "reduce_motion": true, "crt_enabled": false, "game_speed": 8.0}, "saved")
+	await _press(KEY_ESCAPE)
+	check(not panel.visible, "Esc closes the settings")
+	check(not paused, "the tree is never paused")
+	for k in before:
+		fx.set_setting(k, before[k])
+	root.get_node("Network").disconnect_from_server()
+	main.queue_free()
 
 
 func _test_advanced_menu() -> void:
