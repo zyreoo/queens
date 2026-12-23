@@ -5,3 +5,9 @@ build/
 # Steam initializes while developing. SteamManager reads the App ID from it, so the
 # export presets must include it. Replace 480 with the real App ID before release.
 # See ../STEAM.md.
+
+# Godot's Gradle project (Project > Install Android Build Template); regenerated per machine
+/android/
+# Release signing keys never belong in the repo
+*.keystore
+*.jks
