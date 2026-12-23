@@ -10,6 +10,7 @@ extends Control
 const Protocol = preload("res://scripts/protocol.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 const ConnectionOverlay = preload("res://scripts/ui/connection_overlay.gd")
+const SettingsPanel = preload("res://scripts/ui/settings_panel.gd")
 
 const SCREENS := {
 	"menu": preload("res://scenes/screens/menu_screen.tscn"),
@@ -22,6 +23,7 @@ var _screen_host: Control
 var _current_name := ""
 var _current: Node = null
 var _toast: Label
+var _settings: SettingsPanel
 var _toast_tween: Tween
 var _presence := ""
 var _invite_code := ""                  # accepted Steam invite, not joined yet
@@ -29,6 +31,7 @@ var _invite_dialog: ConfirmationDialog
 
 
 func _ready() -> void:
+	add_to_group("app")
 	theme = UI.make_theme()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
@@ -52,6 +55,9 @@ func _ready() -> void:
 	add_child(_toast)
 
 	add_child(ConnectionOverlay.new())
+	_settings = SettingsPanel.new()
+	add_child(_settings)
+	_settings.visibility_changed.connect(_update_input_block)
 
 	GameState.room_changed.connect(_route)
 	GameState.game_changed.connect(_route)
@@ -113,7 +119,7 @@ func _played_in_last_game() -> bool:
 ## The overlay stops the mouse; this stops keyboard and gamepad focus from
 ## reaching the screen under it while we are in a room but offline.
 func _update_input_block() -> void:
-	var blocked: bool = GameState.in_room() and not Network.is_connected_to_server()
+	var blocked: bool = _settings.visible or (GameState.in_room() and not Network.is_connected_to_server())
 	_screen_host.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED if blocked \
 		else Control.FOCUS_BEHAVIOR_INHERITED
 
@@ -158,6 +164,25 @@ func _follow_invite() -> void:
 		_invite_dialog.dialog_text = "Leave this %s to join room %s?%s" % ["game" if playing else "room", _invite_code,
 			"\nYou lose the game you are playing." if playing else ""]
 		_invite_dialog.popup_centered()
+
+
+func open_settings() -> void:
+	_settings.open()
+
+
+## Before the screens and the focused control: Alt+Enter must not press a button.
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventKey and event.pressed and not event.echo) or not Effects.can_change_window():
+		return
+	if event.keycode == KEY_F11 or (event.alt_pressed and event.keycode in [KEY_ENTER, KEY_KP_ENTER]):
+		Effects.toggle_fullscreen()
+		get_viewport().set_input_as_handled()
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		_settings.toggle()
+		get_viewport().set_input_as_handled()
 
 
 func _on_left_room(reason: String) -> void:

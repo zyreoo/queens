@@ -125,6 +125,13 @@ answer a rejoin, within 8 s each. The backoff resets only on `session_ready`.
 Offline, only `list_rooms`, `create_room` and `join_room` are kept (the newest of
 each) and sent after `session_ready`. Game intents are refused and never replayed.
 
+### Settings
+
+`scripts/ui/settings_panel.gd`, one instance in `app.gd`. Open it with
+`get_tree().call_group("app", "open_settings")` or Esc. It is in the group
+`back_handler`. All values live in `Effects.settings` (section `[fx]` of
+`user://settings.cfg`); music players go on the audio bus `Music`.
+
 ### Snap, emotes, points
 
 - SNAP (or S) arms, the next hand card clicked is thrown in. A wrong card costs

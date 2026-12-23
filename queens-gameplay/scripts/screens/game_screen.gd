@@ -1240,7 +1240,13 @@ func _build_snap_and_emotes() -> void:
 	_emote_btn = UI.button("Emote", _open_emotes, 22, "ghost")
 	_emote_btn.name = "EmoteButton"
 	_emote_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_leave_btn.add_sibling(_emote_btn)
+	# One above the other: next to each other the row reaches a hand of 6 cards.
+	var stack := UI.vbox(8)
+	stack.alignment = BoxContainer.ALIGNMENT_CENTER
+	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_leave_btn.add_sibling(stack)
+	_leave_btn.reparent(stack, false)
+	stack.add_child(_emote_btn)
 	_emote_popup = PopupPanel.new()
 	var row := UI.hbox(8)
 	for id in EMOTE_BUTTONS:
