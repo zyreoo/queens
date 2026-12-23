@@ -49,10 +49,11 @@ signal peek(msg: Dictionary)
 signal server_error(msg: Dictionary)
 signal pong(msg: Dictionary)
 signal closing(msg: Dictionary)
+signal queued(msg: Dictionary)
 
 const BACKOFF_SECONDS := [0.5, 1.0, 2.0, 4.0, 8.0, 15.0, 30.0]
 ## Requests that still make sense after a reconnect (one of each is kept).
-const OFFLINE_OK := [Protocol.C_LIST_ROOMS, Protocol.C_CREATE_ROOM, Protocol.C_JOIN_ROOM]
+const OFFLINE_OK := [Protocol.C_LIST_ROOMS, Protocol.C_CREATE_ROOM, Protocol.C_JOIN_ROOM, Protocol.C_QUICK_PLAY]
 const REJOIN_REQUEST_ID := "rejoin"
 
 # Timings in msec; variables so tests can shorten them.
@@ -223,8 +224,10 @@ func send(msg: Dictionary) -> String:
 	var rid := _tag(msg)
 	if ready:
 		return rid if _send_now(msg) else ""
-	# The newest request of a type replaces the older one.
-	_queue = _queue.filter(func(m: Dictionary) -> bool: return Protocol.msg_type(m) != type)
+	# The newest request replaces the older one; only one way into a room.
+	var is_list := type == Protocol.C_LIST_ROOMS
+	_queue = _queue.filter(func(m: Dictionary) -> bool:
+		return (Protocol.msg_type(m) == Protocol.C_LIST_ROOMS) != is_list)
 	_queue.append(msg)
 	if not _want_connected:
 		connect_to_server()

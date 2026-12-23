@@ -135,6 +135,7 @@ func _run() -> void:
 	check(net.send(Protocol.draw_card()) == "", "no intent accepted while down")
 	received.clear()
 	net.send(Protocol.create_room("A", "late", true, 2))
+	check(net.send(Protocol.quick_play("A")) != "", "quick_play is queued while down")
 	net.send(Protocol.list_rooms())
 	answer = true
 	check(await wait_until(up, 5.0), "reconnects")
@@ -142,7 +143,7 @@ func _run() -> void:
 	check(peers.size() > sockets, "with a new WebSocketPeer")
 	check(types()[0] == "rejoin", "rejoin is the first request")
 	check(ready_events.back() == true, "session_ready(in_room = true)")
-	check(not types().has("create_room") and not types().has("draw_card"), "nothing stale replayed: %s" % [types()])
+	check(not types().has("create_room") and not types().has("quick_play") and not types().has("draw_card"), "nothing stale replayed: %s" % [types()])
 	check(types().has("list_rooms"), "list_rooms flushed after the rejoin")
 
 	# Paused: no pings, no timeout; back: a dead link is replaced quickly.

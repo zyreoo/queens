@@ -102,7 +102,7 @@ func _update_input_block() -> void:
 
 func _on_left_room(reason: String) -> void:
 	match reason:
-		"", "left":
+		"", Protocol.LEFT_LEFT, Protocol.LEFT_CANCELLED:
 			pass
 		"session_expired", "timeout":
 			show_toast("You were away too long and lost your seat.")

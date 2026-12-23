@@ -52,6 +52,9 @@ var _turn_deadline_tick := 0
 # Names seen in this room, so players who left can still be named.
 var _names: Dictionary = {}
 
+# I left; ignore what was already on its way until the server confirms.
+var _leaving := false
+
 # card_id -> {"card": Dictionary, "until": msec}
 var _peeked: Dictionary = {}
 
@@ -64,6 +67,7 @@ func _ready() -> void:
 	Network.left.connect(_on_left)
 	Network.peek.connect(_on_peek)
 	Network.server_error.connect(_on_server_error)
+	Network.session_lost.connect(func() -> void: _leaving = false)
 
 
 # --- queries -------------------------------------------------------------------
@@ -73,6 +77,16 @@ func in_room() -> bool:
 
 func players() -> Array:
 	return Protocol.room_players(room)
+
+
+## Waiting at a Quick Play table.
+func is_queued() -> bool:
+	return Protocol.room_starts_at(room) > 0 and Protocol.room_phase(room) == Protocol.ROOM_LOBBY
+
+
+## Longest remaining Quick Play wait in seconds.
+func queue_seconds_left() -> float:
+	return maxf(0.0, (Protocol.room_starts_at(room) - server_now_msec()) / 1000.0)
 
 
 func is_host() -> bool:
@@ -181,7 +195,8 @@ func leave_room() -> void:
 	# Offline, the message would only reach the server after a reconnect
 	# without our token and fail with not_in_room; the seat expires anyway.
 	if Network.is_connected_to_server():
-		Network.send(Protocol.leave_room())
+		Network.send(Protocol.cancel_quick_play() if is_queued() else Protocol.leave_room())
+		_leaving = true
 	# Leaving cannot be refused; drop the room now so the UI does not hang if
 	# the server's `left` never arrives (e.g. the connection is down). The
 	# token is forgotten so we do not rejoin a room we chose to leave.
@@ -198,6 +213,7 @@ func acknowledge_result() -> void:
 
 # --- handlers -------------------------------------------------------------------
 func _on_joined(msg: Dictionary) -> void:
+	_leaving = false
 	player_id = Protocol.joined_player_id(msg)
 	# A (re)join may come with any version; accept the next state as-is.
 	version = -1
@@ -209,6 +225,8 @@ func _on_room_list(msg: Dictionary) -> void:
 
 
 func _on_state(msg: Dictionary) -> void:
+	if _leaving:
+		return
 	var v := Protocol.state_version(msg)
 	if version >= 0 and v >= 0 and v < version:
 		return  # stale snapshot
@@ -269,6 +287,7 @@ func _emit_game_events(prev: Dictionary) -> void:
 
 
 func _on_left(msg: Dictionary) -> void:
+	_leaving = false
 	var was_in_room := in_room()
 	_clear_room()
 	if was_in_room:
@@ -287,6 +306,12 @@ func _on_peek(msg: Dictionary) -> void:
 func _on_server_error(msg: Dictionary) -> void:
 	var code := Protocol.error_code(msg)
 	var request_type := str(msg.get("request_type", ""))
+	if _leaving and code == Protocol.ERR_NOT_QUEUED:
+		# The table started before our cancel arrived: leave the game instead.
+		Network.send(Protocol.leave_room())
+		return
+	if request_type == Protocol.C_LEAVE_ROOM:
+		_leaving = false
 	if code == Protocol.ERR_INVALID_SESSION_TOKEN:
 		# Our seat is gone (left, timed out, room closed): back to the menu.
 		var was_in_room := in_room()

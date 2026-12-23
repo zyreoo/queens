@@ -15,6 +15,8 @@ extends SceneTree
 ## own card with the first card of the next opponent. --queens-after=N makes
 ## this bot call QUEENS on its N-th draw step (0 = never).
 ## --ai=N makes the host add N server bots in the lobby (--players counts them).
+## --quick=1 uses Quick Play instead of creating / joining a room.
+## --fill=1 (host) turns on the room option "fill with bots" and plays alone.
 ## --shots=1 saves a screenshot (Effects.save_screenshot) ~0.7 s after every
 ## state change and after the final animations, named by phase/step.
 ## --act-delay=S waits S seconds before acting (lets animations play).
@@ -29,6 +31,8 @@ var role := ""
 var room_name := "TableBot"
 var players := 2
 var ai := 0
+var quick := false
+var fill := false
 var ai_sent := 0
 var queens_after := 0
 var shots := false
@@ -60,6 +64,8 @@ func _initialize() -> void:
 	var q := AppConfig.cmdline_value("queens-after")
 	if not q.is_empty():
 		queens_after = int(q)
+	quick = AppConfig.cmdline_value("quick") == "1"
+	fill = AppConfig.cmdline_value("fill") == "1"
 	ai = int(AppConfig.cmdline_value("ai"))
 	shots = AppConfig.cmdline_value("shots") == "1"
 	var d := AppConfig.cmdline_value("act-delay")
@@ -134,7 +140,10 @@ func _process(_delta: float) -> bool:
 func _menu(screen: Node, gs: Node) -> void:
 	if screen.get("_busy"):
 		return
-	if role == "host":
+	if quick:
+		_log("quick play")
+		screen.call("_on_quick_play")
+	elif role == "host":
 		screen.get("_room_name_edit").text = room_name
 		var opt: OptionButton = screen.get("_max_players")
 		opt.select(players - Protocol.MIN_PLAYERS)
@@ -153,7 +162,13 @@ func _menu(screen: Node, gs: Node) -> void:
 
 
 func _lobby(screen: Node, gs: Node) -> void:
-	if ready_sent:
+	if ready_sent or gs.is_queued():
+		return
+	if fill and Protocol.room_options(gs.room).get("fill_with_bots") != true:
+		var box: CheckBox = screen.get("_option_controls")["fill_with_bots"]
+		if not box.button_pressed:
+			_log("turn on fill with bots")
+			box.button_pressed = true
 		return
 	var me: Dictionary = gs.player_info(gs.player_id)
 	if me.is_empty() or Protocol.player_ready(me):
@@ -165,7 +180,7 @@ func _lobby(screen: Node, gs: Node) -> void:
 			_log("add bot %d" % ai_sent)
 			screen.get("_add_bot_btn").pressed.emit()
 		return
-	if role == "host" and gs.players().size() < players:
+	if role == "host" and not fill and gs.players().size() < players:
 		return
 	ready_sent = true
 	_log("ready (%d players)" % gs.players().size())
