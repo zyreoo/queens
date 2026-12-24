@@ -1,4 +1,4 @@
-# Sourced by build_android.sh / build_ios.sh after _godot.sh: collects every missing
+# Sourced by build_android.sh / build_ios.sh after _godot.sh, and by export_all.sh: collects every missing
 # prerequisite first, so one run tells you the whole list.
 PROBLEMS=()
 problem() { PROBLEMS+=("$1"); }
@@ -28,13 +28,32 @@ preset_value() {
 }
 
 # Release builds must not ship placeholders or an unencrypted server URL.
-check_release_identity() {
-  [[ "${ALLOW_INSECURE:-0}" == 1 ]] && return 0
+# ALLOW_INSECURE=1 skips the checks for a local test build.
+
+# check_bundle_id <preset name> <option>
+check_bundle_id() {
   local id="$(preset_value "$1" "$2")"
   [[ "$id" != *CHANGEME* ]] || problem "$2 is still the placeholder $id (see CONFIG.md)"
+}
+
+check_server_url() {
   local url="$(sed -n 's|^config/server_url.release="\(.*\)"$|\1|p' project.godot)"
-  [[ "$url" == wss://* && "$url" != *REPLACE-ME* ]] \
+  [[ "$url" == wss://?* && "$url" != *REPLACE-ME* ]] \
     || problem "config/server_url.release is '$url'; set your production wss:// URL (see CONFIG.md)"
+}
+
+# The id Steam gives a game; 480 is Valve's public test app (Spacewar).
+check_steam_appid() {
+  local id="$(tr -d '[:space:]' < steam_appid.txt 2>/dev/null || true)"
+  [[ "$id" =~ ^[0-9]+$ && "$id" != 480 ]] \
+    || problem "steam_appid.txt is '$id'; set the Steam App ID of Queens (see STEAM.md)"
+}
+
+# check_release_identity <preset name> <option>: everything a store build needs
+check_release_identity() {
+  [[ "${ALLOW_INSECURE:-0}" == 1 ]] && return 0
+  check_bundle_id "$1" "$2"
+  check_server_url
   local privacy="$(sed -n 's|^config/privacy_url="\(.*\)"$|\1|p' project.godot)"
   [[ "$privacy" == https://* && "$privacy" != *REPLACE-ME* ]] \
     || problem "config/privacy_url is '$privacy'; both stores require a public privacy policy (see CONFIG.md)"
