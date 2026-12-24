@@ -45,7 +45,7 @@ build while a placeholder is left or the release server is not `wss://`.
 
 | Setting | Used by |
 |---|---|
-| `config/privacy_url` | Privacy panel. A public https page with `docs/PRIVACY-POLICY.md`. Mobile release builds need it. |
+| `config/privacy_url` | Privacy panel. A public https page, made from `docs/PRIVACY-POLICY.md` by `tools/make_site.py` and served by GitHub Pages from the repository's `docs/` folder. `make_site.py --check` fails while a fact is missing. Mobile release builds need it. |
 | `config/store_url.android`, `config/store_url.ios` | "Get the update" on the Update required dialog. The iOS id exists once the app is created in App Store Connect. |
 
 ## Version
