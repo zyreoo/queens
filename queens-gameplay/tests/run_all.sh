@@ -87,7 +87,9 @@ online() {
 	python3 "$PROJECT/tools/protocol_smoke.py" "$SERVER/ws" > "$LOG_DIR/smoke.log" 2>&1 \
 		&& echo "exit 0" >> "$LOG_DIR/smoke.log" || echo "exit 1" >> "$LOG_DIR/smoke.log" & pids+=($!)
 	client bots 180 table_bot $bot --bot=host --room=bots --name=Solo --players=4 --ai=3 & pids+=($!)
-	client quick 180 table_bot $bot --bot=host --quick=1 --name=Quick & pids+=($!)
+	# Two people at one Quick Play table: a whole game, then the lobby without a host.
+	client quick1 180 table_bot $bot --bot=host --quick=1 --name=Quick --rematch=first & pids+=($!)
+	client quick2 180 table_bot $bot --bot=guest --quick=1 --name=Quack --rematch=second & pids+=($!)
 	client pad 100 pad_test --server="$SERVER" --name=Tester & pids+=($!)
 	client two1 180 table_bot $bot --bot=host --room=two --name=Host --players=2 & pids+=($!)
 	client two2 180 table_bot $bot --bot=guest --room=two --name=Guest & pids+=($!)
@@ -97,7 +99,8 @@ online() {
 
 	for t in lobby table pad; do verdict "$t" "checks, 0 failed"; done
 	verdict smoke "."
-	for t in bots quick two1 two2 auto1 auto2; do verdict "$t" "RESULT"; done
+	for t in bots two1 two2 auto1 auto2; do verdict "$t" "RESULT"; done
+	for t in quick1 quick2; do verdict "$t" "REMATCH ok"; done
 }
 
 # Imports the assets and registers the scripts; the first run of a fresh clone needs it.

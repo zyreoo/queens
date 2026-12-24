@@ -90,8 +90,14 @@ func queue_seconds_left() -> float:
 	return maxf(0.0, (Protocol.room_starts_at(room) - server_now_msec()) / 1000.0)
 
 
+## A table that Quick Play opened has no host (room.host_id is empty): nobody may
+## change the rules, seat bots or kick there, and everyone just marks ready.
+func has_host() -> bool:
+	return in_room() and not Protocol.room_host(room).is_empty()
+
+
 func is_host() -> bool:
-	return in_room() and Protocol.room_host(room) == player_id
+	return has_host() and Protocol.room_host(room) == player_id
 
 
 func player_name(id: String) -> String:

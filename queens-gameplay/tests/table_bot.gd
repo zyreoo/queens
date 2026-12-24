@@ -17,6 +17,10 @@ extends SceneTree
 ## --ai=N makes the host add N server bots in the lobby (--players counts them).
 ## --quick=1 uses Quick Play instead of creating / joining a room.
 ## --fill=1 (host) turns on the room option "fill with bots" and plays alone.
+## --rematch=first|second (with --quick=1, one client of each): after the result
+## both go back to the lobby of the Quick Play table, which has no host, check
+## that nobody is offered a host control, and start the next game with Ready.
+## Prints "REMATCH ok" when that game starts.
 ## --shots=1 saves a screenshot (Effects.save_screenshot) ~0.7 s after every
 ## state change and after the final animations, named by phase/step.
 ## --act-delay=S waits S seconds before acting (lets animations play).
@@ -33,6 +37,10 @@ var players := 2
 var ai := 0
 var quick := false
 var fill := false
+var rematch := ""
+var results := 0
+var again_sent := false
+var lobby_checked := false
 var ai_sent := 0
 var queens_after := 0
 var shots := false
@@ -66,6 +74,7 @@ func _initialize() -> void:
 		queens_after = int(q)
 	quick = AppConfig.cmdline_value("quick") == "1"
 	fill = AppConfig.cmdline_value("fill") == "1"
+	rematch = AppConfig.cmdline_value("rematch")
 	ai = int(AppConfig.cmdline_value("ai"))
 	shots = AppConfig.cmdline_value("shots") == "1"
 	var d := AppConfig.cmdline_value("act-delay")
@@ -161,7 +170,48 @@ func _menu(screen: Node, gs: Node) -> void:
 			screen.call("_request_rooms")
 
 
+## The lobby of a Quick Play table after its game: room.host_id is empty.
+func _lobby_again(screen: Node, gs: Node) -> void:
+	if lobby_checked:
+		return
+	lobby_checked = true
+	var problems: Array = []
+	if not Protocol.room_host(gs.room).is_empty():
+		problems.append("the table has a host: %s" % Protocol.room_host(gs.room))
+	if gs.players().any(func(p: Dictionary) -> bool: return Protocol.player_is_host(p)):
+		problems.append("a player has is_host")
+	if gs.is_host() or gs.is_queued():
+		problems.append("is_host %s, is_queued %s" % [gs.is_host(), gs.is_queued()])
+	if screen.get("_add_bot_btn").visible:
+		problems.append("ADD BOT is shown")
+	for key in screen.get("_option_controls"):
+		if not (screen.get("_option_controls")[key] is Label):
+			problems.append("option %s can be edited" % key)
+	if (screen.get("_option_controls") as Dictionary).is_empty():
+		problems.append("the options are not shown at all")
+	for b in screen.find_children("*", "Button", true, false):
+		if b.text in ["Kick", "Remove", "Sure?"]:
+			problems.append("a %s button is shown" % b.text)
+	for l in screen.find_children("*", "Label", true, false):
+		if l.text.contains("♛"):
+			problems.append("somebody wears the crown")
+	var ready_btn: Button = screen.get("_ready_btn")
+	if not ready_btn.visible or ready_btn.disabled:
+		problems.append("READY cannot be pressed")
+	if not problems.is_empty():
+		_log("FAIL: lobby without a host: %s" % ", ".join(problems))
+		_finish(1)
+		return
+	_log("lobby without a host: %d players, no host controls, no crown" % gs.players().size())
+	if rematch == "second":
+		_log("ready for the next game")
+		ready_btn.pressed.emit()
+
+
 func _lobby(screen: Node, gs: Node) -> void:
+	if results > 0 and not rematch.is_empty():
+		_lobby_again(screen, gs)
+		return
 	if ready_sent or gs.is_queued():
 		return
 	if fill and Protocol.room_options(gs.room).get("fill_with_bots") != true:
@@ -188,6 +238,14 @@ func _lobby(screen: Node, gs: Node) -> void:
 
 
 func _game(screen: Node, gs: Node) -> void:
+	if results > 0 and not rematch.is_empty():
+		if not lobby_checked:
+			_log("FAIL: the next game started before the lobby was seen")
+			_finish(1)
+			return
+		_log("REMATCH ok: Ready started game %d at a table without a host" % (Protocol.room_games_played(gs.room) + 1))
+		_finish(0)
+		return
 	if gs.version == acted_version or not str(screen.get("_pending_rid")).is_empty():
 		return
 	var game: Dictionary = gs.game
@@ -277,7 +335,27 @@ func _game(screen: Node, gs: Node) -> void:
 			screen.call("_on_seat_card_clicked", seat, their[0])
 
 
+## "first" plays again at once and waits in the lobby; "second" follows when it
+## sees that, without marking ready, so both stand in the lobby before the game.
+func _result_again(screen: Node, gs: Node) -> void:
+	if again_sent:
+		return
+	if rematch == "first":
+		again_sent = true
+		_log("play again")
+		screen.call("_on_again")
+	elif gs.players().any(func(p: Dictionary) -> bool:
+			return not Protocol.player_is_bot(p) and Protocol.player_id_of(p) != gs.player_id and Protocol.player_ready(p)):
+		again_sent = true
+		_log("the other player is ready: back to the lobby")
+		gs.acknowledge_result()
+
+
 func _result(screen: Node, gs: Node) -> void:
+	if results > 0:
+		_result_again(screen, gs)
+		return
+	results += 1
 	var res := Protocol.result(gs.game)
 	var scores: Array = []
 	for pr in Protocol.result_players(res):
@@ -287,6 +365,8 @@ func _result(screen: Node, gs: Node) -> void:
 		", ".join(scores), seen_effects.keys()])
 	if shots:
 		_shot("result")
+	if not rematch.is_empty() and Protocol.result_reason(res) != Protocol.REASON_ABANDONED:
+		return
 	gs.leave_room()
 	if Protocol.result_reason(res) == Protocol.REASON_ABANDONED:
 		_log("FAIL: the game was abandoned")

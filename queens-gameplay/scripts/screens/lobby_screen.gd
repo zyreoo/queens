@@ -1,5 +1,7 @@
 extends Control
-## Room lobby: players, ready toggle, host starts the game, leave.
+## Room lobby: players, ready toggle, leave. The server starts the game when
+## everyone is ready. A room may have no host (a table that Quick Play opened):
+## then nobody gets the options, the bot buttons, Kick or the crown.
 ## Layout lives in scenes/screens/lobby_screen.tscn; this script fills the
 ## code chip and the player plaques and keeps the GameState.room_changed
 ## driven _refresh() and the Protocol.set_ready() call of the old screen.
@@ -308,7 +310,7 @@ func _refresh() -> void:
 		if id == GameState.player_id:
 			me_ready = is_ready
 		seen[id] = true
-		var is_host := Protocol.player_is_host(p) or id == Protocol.room_host(room)
+		var is_host: bool = GameState.has_host() and (Protocol.player_is_host(p) or id == Protocol.room_host(room))
 		_upsert_plaque(id, p, is_host, index)
 		index += 1
 	for id in _plaques.keys():

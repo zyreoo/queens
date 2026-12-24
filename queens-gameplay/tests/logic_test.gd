@@ -21,6 +21,7 @@ func _run() -> void:
 	await _test_advanced_menu()
 	await _test_settings()
 	await _test_float_text()
+	await _test_lobby_host_controls()
 	print("[logic] %d checks, %d failed" % [checks, failures])
 	quit(1 if failures > 0 else 0)
 
@@ -158,3 +159,63 @@ func _test_float_text() -> void:
 			await process_frame
 		check(Rect2(Vector2.ZERO, view).encloses(seen), "float text at %s stays on screen: %s" % [at, seen])
 	eq(fx.float_start(Vector2(960, 540), Vector2(100, 40), Vector2(1920, 1080)), Vector2(910, 520), "no shift in the middle")
+
+
+## What the lobby offers with a host, as a guest, and at a table without a host
+## (Quick Play: room.host_id is empty and nobody has is_host).
+func _lobby_room(host_id: String) -> Dictionary:
+	var players: Array = []
+	for i in 3:
+		players.append({"id": "p%d" % i, "name": ["Ann", "Ben", "Otto"][i], "seat": i, "ready": false,
+			"connected": true, "is_host": "p%d" % i == host_id, "is_bot": i == 2, "bot_level": "medium"})
+	return {"code": "ABC123", "name": "Quick Play", "host_id": host_id, "max_players": 4, "public": true,
+		"phase": "lobby", "players": players, "options": {"turn_seconds": 30.0, "fill_with_bots": true,
+			"bot_level": "medium", "snap": true, "hand_size": 4.0, "failed_call_penalty": 5.0, "no_queens_first_lap": true}}
+
+
+## [add bot shown, editable options, Kick and Remove buttons, crowns]
+func _lobby_controls(lobby: Control) -> Array:
+	var editors := 0
+	for c in (lobby.get("_option_controls") as Dictionary).values():
+		if c is OptionButton or c is CheckBox:
+			editors += 1
+	var buttons := lobby.find_children("*", "Button", true, false).filter(func(b: Button) -> bool:
+		return b.text in ["Kick", "Remove", "Sure?"] and not b.is_queued_for_deletion()).size()
+	var crowns := lobby.find_children("*", "Label", true, false).filter(func(l: Label) -> bool:
+		return l.text.contains("♛") and not l.is_queued_for_deletion()).size()
+	return [(lobby.get("_add_bot_btn") as Button).visible, editors, buttons, crowns]
+
+
+func _test_lobby_host_controls() -> void:
+	var gs := root.get_node("GameState")
+	var net := root.get_node("Network")
+	var features: Variant = net.get("_features")
+	net.set("_features", ["bots", "kick", "room_options", "quick_play"])
+	gs.player_id = "p0"
+	gs.room = _lobby_room("p0")
+	var lobby: Control = load("res://scenes/screens/lobby_screen.tscn").instantiate()
+	root.add_child(lobby)
+	await process_frame
+	check(gs.is_host(), "the player named in host_id is the host")
+	eq(_lobby_controls(lobby), [true, 7, 2, 1], "host: add bot, 7 editors, Kick + Remove, one crown")
+	gs.room = _lobby_room("p1")
+	gs.room_changed.emit()
+	await process_frame
+	eq(_lobby_controls(lobby), [false, 0, 0, 1], "guest: reads the options, the host wears the crown")
+	gs.room = _lobby_room("")
+	gs.room_changed.emit()
+	await process_frame
+	check(not gs.is_host(), "nobody is host at a table without host_id")
+	eq(_lobby_controls(lobby), [false, 0, 0, 0], "no host: no controls and no crown for anyone")
+	check(not (lobby.get("_ready_btn") as Button).disabled and (lobby.get("_ready_btn") as Button).visible, "no host: Ready is there")
+	# Before the first state names us, an empty id must not match an empty host_id.
+	gs.player_id = ""
+	gs.room_changed.emit()
+	await process_frame
+	check(not gs.is_host(), "an unknown player is not the host of a host-less table")
+	eq(_lobby_controls(lobby), [false, 0, 0, 0], "no host, unknown player: still no controls")
+	gs.room = {}
+	gs.room_changed.emit()
+	net.set("_features", features)
+	lobby.queue_free()
+	await process_frame
