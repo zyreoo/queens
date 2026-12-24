@@ -53,6 +53,17 @@ func _run() -> void:
 		"the audio list replaces the fallback, without Markdown marks")
 	check(CreditsDialog.licenses_text(AUDIO_SAMPLE).contains("Jane Doe"), "the licence page has the audio list too")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(AUDIO_SAMPLE))
+	# The real list: its authors on one page, every file on the other.
+	var real: String = CreditsDialog.credits_text()
+	check(real.contains("Sound effects by Kenney (kenney.nl). Music by Abstraction (abstractionmusic.com).") and not real.contains("Suggested"),
+		"the credits name the authors of the sounds")
+	var listed: String = CreditsDialog.licenses_text()
+	var unlisted: Array = []
+	for folder in ["music", "sfx"]:
+		for sound in DirAccess.get_files_at("res://assets/audio/" + folder):
+			if sound.ends_with(".ogg") and not listed.contains("%s/%s - " % [folder, sound]):
+				unlisted.append(sound)
+	check(unlisted.is_empty(), "the licence page lists every sound file: %s" % [unlisted])
 	check(CreditsDialog.plain_line("## Music") == "Music" and CreditsDialog.plain_line("|---|:--|") == "", "headings and table rules")
 
 	# The licence texts that must reach the player.
