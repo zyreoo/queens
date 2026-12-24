@@ -22,6 +22,7 @@ Build the server in its own repository with `go build -o queens-server
 | `quality_test.gd` | the mobile quality preset | no |
 | `bg_motion_test.gd` | the table background: speed, reduced motion, cross-fade | no |
 | `table_states_test.gd` | the table and the result fed with states made here: SNAP, hands of 0 to 12 cards, Queen modes, locked hands, match totals, at 1920x1080, 1280x800 and on a phone | no |
+| `result_layout_test.gd` | the result screen with 2 to 16 players and hands of 0 to 12 cards: nothing overlaps or leaves the screen, the buttons stay visible, the reveal stays short and can be skipped; at 1920x1080, 1280x800 and on two phones | no |
 | `touch_audit.gd` | 44 pt targets, safe areas and overlaps at the sizes in `touch_sizes.sh`; `../tools/touch_audit.sh [folder]` runs it in windows and takes pictures | no |
 | `export_guard_test.sh` | `tools/export_all.sh` refuses a release build with placeholders | no |
 | `audio_test.gd` | every event has a sound, the listed files exist, the volume sliders, the music player | no |
