@@ -65,6 +65,11 @@ const EMOTE_TEXT := {
 	"thinking": "Hmm…", "laugh": "Ha ha!", "cry": "Oh no…", "angry": "Grrr!", "queens": "QUEENS!",
 }
 const DROP_MARGIN := 40.0
+## My name ends in "…" beyond this, so the plaque stays left of a big hand.
+const MY_NAME_MAX_W := 170.0
+## The outer cards lean out of the row by about this much.
+const FAN_MARGIN := 30.0
+const HAND_HALF_W := 560.0
 const SNAP_HINT := "Throw in a card with the same rank as the centre card (S). Wrong: a penalty card."
 ## SNAP while the window is open for the others but not for me: the reason on
 ## the button; its hint is the error text of that code.
@@ -137,6 +142,8 @@ var _snap_blocked := ""                 # why SNAP is off during an open window 
 var _snap_btn: Button
 var _emote_btn: Button
 var _emote_popup: PanelContainer
+var _taken_left := 0.0                  # width of my plaque / of the buttons at the
+var _taken_right := 0.0                 # bottom edge, the widest seen (see _fit_hand)
 var _decision := ""                    # what I am asked to do; the cursor moves when it changes
 var _emote_ready_msec := 0
 var _leave_timer: Timer                 # runs while "Leave" waits for the second press
@@ -167,6 +174,8 @@ func _ready() -> void:
 	_hand.bob = true
 	_hand.fan_degrees = 5.0
 	_hand.arc_px = 10.0
+	_hand.empty_text = "No cards left"
+	_me_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_hand.card_clicked.connect(_on_hand_card_clicked)
 
 	Effects.add_button_effects(_queens_btn)
@@ -305,6 +314,27 @@ func _apply_layout() -> void:
 		s.offset_bottom = s.offset_top + OpponentSeat.SEAT_SIZE.y
 	if _touch != null:
 		_touch.apply_tablet_insets()
+	_taken_left = 0.0
+	_taken_right = 0.0
+	_fit_hand()
+
+
+## Desktop and tablet: my plaque, my hand and the buttons share the bottom edge.
+## The hand stays centred while it fits between the two and overlaps its cards
+## more when it does not. The widest plaque and buttons seen at this window size
+## count, so the hand does not move with every label.
+func _fit_hand() -> void:
+	if Device.is_phone() or size.x <= 0.0:
+		return
+	var row := _queens_btn.get_parent() as Control
+	_taken_left = maxf(_taken_left, _me_plaque.offset_left + maxf(320.0, _me_plaque.get_combined_minimum_size().x))
+	_taken_right = maxf(_taken_right, 24.0 + row.get_combined_minimum_size().x)
+	var half := size.x / 2.0
+	var left := maxf(half - HAND_HALF_W, _taken_left + FAN_MARGIN)
+	var right := minf(half + HAND_HALF_W, size.x - _taken_right - FAN_MARGIN)
+	_hand.offset_left = left - half
+	_hand.offset_right = right - half
+	_hand.centre_x = half - left
 
 
 func _process(delta: float) -> void:
@@ -371,6 +401,8 @@ func default_focus() -> Control:
 	for card in _hand.cards():
 		if card.clickable:
 			return card
+	if _discard_btn.is_visible_in_tree() and not _discard_btn.disabled:
+		return _discard_btn  # an empty hand: nothing to swap
 	for id in GameState.opponents():
 		var seat = _seats.get(id)
 		if seat != null:
@@ -979,6 +1011,10 @@ func _render() -> void:
 	_room_name.text = Protocol.room_name(room)
 	_set_chip(_room_chip, Protocol.room_code(room))
 	_me_name.text = GameState.player_name(me)
+	if not Device.is_phone():  # there the name gets the room that is left
+		var wide := _me_name.get_theme_font("font").get_string_size(_me_name.text, HORIZONTAL_ALIGNMENT_LEFT, -1,
+			_me_name.get_theme_font_size("font_size")).x
+		_me_name.custom_minimum_size.x = minf(ceilf(wide) + 1.0, MY_NAME_MAX_W)
 	if game.is_empty():
 		_status.set_text_juicy("Waiting for the game to start…")
 		return
@@ -1013,7 +1049,6 @@ func _render() -> void:
 	var show_turn := my_turn and phase == Protocol.PHASE_PLAYING
 	if show_turn != _me_turn_shown:
 		_me_turn_shown = show_turn
-		_me_turn_chip.visible = show_turn
 		if show_turn:
 			Effects.juice_up(_me_turn_chip, 0.3, 0.05, 0.4)
 		else:
@@ -1022,6 +1057,7 @@ func _render() -> void:
 	_me_timer.active = show_turn or (phase == Protocol.PHASE_SELECTING \
 		and not Protocol.hand_selection_done(GameState.hand_of(me)))
 	_resume_btn.visible = GameState.am_auto() and phase == Protocol.PHASE_PLAYING
+	_me_turn_chip.visible = show_turn and not _resume_btn.visible  # the server plays my turn
 	_queens_btn.visible = phase == Protocol.PHASE_PLAYING
 	_snap_shown = GameState.snap_open()
 	_snap_blocked = GameState.snap_blocked()
@@ -1047,6 +1083,8 @@ func _render() -> void:
 	_queens_btn.tooltip_text = "" if called or not can_draw or Protocol.can_call_queens(game) else Protocol.ERROR_TEXT["queens_too_early"]
 	_queens_btn.text = "SURE?" if _queens_armed else ("CALLED" if called else InputDevice.labelled("QUEENS", "queens"))
 	_queens_btn.theme_type_variation = &"ButtonRed" if (_queens_armed or called) else &"ButtonGold"
+
+	_fit_hand()
 
 	# Mood: gold while it is my turn, red once QUEENS is called.
 	if called and phase == Protocol.PHASE_PLAYING:
@@ -1230,7 +1268,7 @@ func _render_status(phase: String, step: String, turn: String, my_turn: bool, pe
 					text = "QUEENS armed: press again to call it" if _queens_armed \
 						else "Your turn: draw a card%s or call QUEENS" % Device.hint(" (%s)" % InputDevice.prompt("draw"), "")
 				Protocol.STEP_DECIDE:
-					text = "Swap it into your hand or discard it"
+					text = "Swap it into your hand or discard it" if _hand.count() > 0 else "Your hand is empty: discard the drawn card"
 				Protocol.STEP_KING_PEEK:
 					text = "King! Peek at one of your cards"
 					color = UI.COLOR_INFO
@@ -1551,9 +1589,16 @@ func _on_drawn_dropped(card: Control, global_pos: Vector2) -> void:
 
 
 func _hand_card_at(global_pos: Vector2) -> String:
+	# The card one sees there: a later one lies on top of the ones before it.
+	var nodes: Array = _hand.cards()
+	for i in range(nodes.size() - 1, -1, -1):
+		var local: Vector2 = nodes[i].get_global_transform().affine_inverse() * global_pos
+		if Rect2(Vector2.ZERO, nodes[i].size).has_point(local):
+			return nodes[i].card_id
+	# Just beside the hand: the nearest one.
 	var best := ""
 	var best_d := INF
-	for node in _hand.cards():
+	for node in nodes:
 		var r: Rect2 = Rect2(node.global_position, node.size).grow(10.0)
 		if r.has_point(global_pos):
 			var d := r.get_center().distance_to(global_pos)

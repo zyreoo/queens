@@ -1,19 +1,24 @@
 extends SceneTree
 ## The table fed with states by a small server in this process: the situations a
 ## real server only produces by chance. No other server needed.
-##   Godot --headless --path queens-gameplay -s res://tests/table_states_test.gd -- \
-##       --profile=tablestates --server=ws://127.0.0.1:18561
+##   QUEENS_WINDOW=1920x1080 Godot --headless --path queens-gameplay \
+##       -s res://tests/table_states_test.gd -- \
+##       --profile=tablestates --server=ws://127.0.0.1:18561 --port=18561 --size=1920x1080
+## --size is the logical size the window must give (1280x800 shows 1920x1200); a
+## headless window is square without QUEENS_WINDOW. A phone: QUEENS_DEVICE=phone
+## QUEENS_POINT_SCALE=2 QUEENS_WINDOW=1688x780 QUEENS_SAFE_AREA=47,0,47,21.
 ## - snap: the control follows game.snap.can_snap (missed, hand locked, 12 cards);
 ## - hands of 0, 1, 7 and 12 cards, mine and the rivals', stay on the screen and
-##   readable (run it again with QUEENS_VIEW_SIZE=1280x800 for the compact layout);
+##   readable;
 ## - the caller's locked hand is marked and cannot be aimed at;
 ## - the Queen steps queen_pick and queen_swap can be played, and a step this
 ##   client does not know still leaves a way out.
 ## Exits 0 when every check passes, 1 otherwise.
 
 const Protocol = preload("res://scripts/protocol.gd")
-const PORT := 18561
-const NAMES := ["Alice", "Maximiliana Longname", "Bob", "Cleo"]
+const AppConfig = preload("res://scripts/app_config.gd")
+const Device = preload("res://scripts/device.gd")
+const NAMES := ["Bartholomew Longname", "Maximiliana Longname", "Bob", "Wilhelmina Wednesday"]  # 20 characters is the limit
 
 var failures := 0
 var checks := 0
@@ -178,16 +183,23 @@ func _run() -> void:
 	gs = root.get_node("GameState")
 	net = root.get_node("Network")
 	net.clear_session()
-	check(tcp.listen(PORT, "127.0.0.1") == OK, "the fake server listens on %d" % PORT)
+	var port := int(AppConfig.cmdline_value("port"))
+	check(tcp.listen(port, "127.0.0.1") == OK, "the fake server listens on %d" % port)
 	main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	gs.server_error.connect(func(code: String, _t: String, _r: String) -> void: toasts.append(code))
 	check(await until(func() -> bool: return net.is_connected_to_server()), "connected to the fake server")
 	net.send(Protocol.create_room("Alice", "Table", false, 4))
 	check(await until(func() -> bool: return main.get("_current_name") == "lobby"), "in the lobby")
+	await wait(1.1)  # the forced window size is applied a few times
 	print("[states] logical size %s" % [main.size])
+	var want := AppConfig.cmdline_value("size").split("x")
+	if want.size() == 2:
+		eq(Vector2i(main.size), Vector2i(int(want[0]), int(want[1])), "the logical size")
 
 	await _test_snap()
+	await _test_hands()
+	await _test_result_hands()
 
 	print("[states] %d checks, %d failed" % [checks, failures])
 	quit(1 if failures > 0 else 0)
@@ -256,3 +268,158 @@ func _test_snap() -> void:
 		check(table.get("_pending_rid") == "", "and the table is unlocked")
 	received.clear()
 	toasts.clear()
+
+
+# --- hands of every size --------------------------------------------------------------------
+
+## The box around a control on the screen, its rotation and scale included.
+func _box(c: Control) -> Rect2:
+	return c.get_global_transform() * Rect2(Vector2.ZERO, c.size)
+
+
+func _settled(hand: Control) -> void:
+	await until(func() -> bool:
+		return hand.cards().all(func(c: Control) -> bool: return c.position.distance_to(c.home_position) < 6.0), 3.0)
+	await wait(0.1)
+
+
+## Everything that lies on the table, by name; wide labels count as their text.
+func _parts() -> Dictionary:
+	var out := {}
+	for part in ["_me_plaque", "_queens_btn", "_snap_btn", "_leave_btn", "_emote_btn", "_discard_btn", "_deck", "_slot", "_pile", "_left_panel"]:
+		if (table.get(part) as Control).is_visible_in_tree():
+			out[part] = _box(table.get(part)).grow(-1.0)
+	for id in table.get("_seats"):
+		out["seat " + id] = _box(table.get("_seats")[id]).grow(-1.0)
+	return out
+
+
+## How much of each card the next one leaves uncovered.
+func _strip(hand: Control) -> float:
+	var cards: Array = hand.cards()
+	var least: float = hand.card_size.x
+	for i in cards.size() - 1:
+		least = minf(least, cards[i + 1].home_position.x - cards[i].home_position.x)
+	return least
+
+
+func _check_table(label: String) -> void:
+	var screen := Rect2(Vector2.ZERO, main.size)
+	var hand: Control = table.get("_hand")
+	await wait(0.3)  # labels and plaques get their size
+	await until(func() -> bool:  # plaques slide in on springs
+		return table.get("_seats").values().all(func(s: Control) -> bool: return s.position.length() < 1.0), 3.0)
+	await _settled(hand)
+	for seat in table.get("_seats").values():
+		await _settled(seat.hand_view)
+	if AppConfig.cmdline_value("shots") == "1":
+		root.get_node("Effects").save_screenshot(label.replace(" ", "_").replace(",", ""))
+	var parts := _parts()
+	for a in parts:
+		check(screen.encloses(parts[a]), "%s: %s %s leaves the screen" % [label, a, parts[a]])
+		for b in parts:
+			if a < b:
+				check(not parts[a].intersects(parts[b]), "%s: %s %s overlaps %s %s" % [label, a, parts[a], b, parts[b]])
+	for card in hand.cards():
+		var r := _box(card).grow(-3.0)
+		check(screen.encloses(r), "%s: my card %s leaves the screen: %s" % [label, card.card_id, r])
+		for a in parts:
+			check(not r.intersects(parts[a]), "%s: my card %s %s lies on %s %s" % [label, card.card_id, r, a, parts[a]])
+	if hand.count() > 1:
+		var least := Device.min_target() if Device.is_touch() else 55.0
+		check(_strip(hand) >= least, "%s: my cards show %.0f px, at least %.0f" % [label, _strip(hand), least])
+	for id in table.get("_seats"):
+		var seat: Control = table.get("_seats")[id]
+		for card in seat.hand_view.cards():
+			check(_box(seat).grow(1.0).encloses(_box(card)), "%s: %s sticks out of the plaque of %s" % [label, card.card_id, id])
+		if seat.hand_view.count() > 1:
+			check(_strip(seat.hand_view) >= 20.0, "%s: the cards of %s show %.0f px" % [label, id, _strip(seat.hand_view)])
+
+
+func _test_hands() -> void:
+	var drawn := {"id": "d1", "suit": "Clubs", "rank": 5, "points": 5}
+	for n in [0, 1, 7, 12]:
+		await show(_game([n, n, n, n], "decide", "p0", {"drawn_card": drawn, "snap": {"rank": 9, "can_snap": n < 12}}), 4, {}, 3000)
+		await _check_table("%d cards, my turn" % n)
+		var hand: Control = table.get("_hand")
+		eq(hand.count(), n, "my hand")
+		var note := hand.get_node_or_null("EmptyNote") as Label
+		eq(note != null and note.is_visible_in_tree(), n == 0, "%d cards: 'no cards left' is shown" % n)
+		for seat in table.get("_seats").values():
+			eq((seat.get("_count_chip").get_node("Text") as Label).text, str(n), "the count on a plaque")
+			eq((seat.hand_view.get_node_or_null("EmptyNote") as Label).is_visible_in_tree() if seat.hand_view.has_node("EmptyNote") else false, n == 0, "%d cards: a plaque says it is empty" % n)
+		if n == 0:
+			check(table.get("_status").text.to_lower().contains("discard") and not table.get("_status").text.to_lower().contains("swap"),
+				"an empty hand can only discard: '%s'" % table.get("_status").text)
+			check(table.get("_snap_btn").disabled, "nothing to snap with")
+			check(table.default_focus() == table.get("_discard_btn"), "the cursor starts on Discard")
+			table.get("_discard_btn").pressed.emit()
+			check(await until(func() -> bool: return sent("discard_drawn").size() == 1), "Discard works with an empty hand")
+			received.clear()
+			table.call("_clear_pending")
+		elif n == 12 and not Device.is_touch():
+			# A drop goes to the card one sees at that point, not to the one under it.
+			for k in [0, 5, 10]:
+				var card: Control = hand.cards()[k]
+				var at: Vector2 = card.get_global_transform() * Vector2(8.0, 120.0)
+				eq(table.call("_hand_card_at", at), card.card_id, "the left edge of card %d is card %d" % [k, k])
+		# The widest plaques: somebody else's turn, one rival away, I am on autoplay.
+		await _wide(n)
+	received.clear()
+
+
+func _wide(n: int) -> void:
+	version += 1
+	var now := int(Time.get_unix_time_from_system() * 1000.0)
+	for turn in ["p1", "p3", "p0"]:
+		version += 1
+		var room := _room(4, true, {})
+		room.players[1].merge({"connected": false, "auto": true, "disconnected_until": now / 1000 + 290}, true)
+		room.players[3].merge({"is_bot": false, "auto": true}, true)
+		room.players[0]["auto"] = true
+		_reply({"type": "state", "version": version, "player_id": "p0", "server_time": now, "turn_deadline": now + 120000,
+			"snap_deadline": now + 3000, "room": room, "game": _game([n, n, n, n], "draw", turn, {"snap": {"rank": 9, "can_snap": true}})})
+		var want := version
+		check(await until(func() -> bool: return gs.version == want), "the wide state arrives")
+		await _check_table("%d cards, wide, turn of %s" % [n, turn])
+
+
+## The result screen with an empty hand and with 12 cards.
+func _test_result_hands() -> void:
+	var players: Array = []
+	for i in 4:
+		var cards: Array = []
+		for k in [0, 12, 12, 5][i]:
+			cards.append({"id": "c%d_%d" % [i, k], "suit": "Hearts", "rank": 1 + k % 13, "points": k % 11})
+		players.append({"player_id": "p%d" % i, "score": 10 * i, "hand_points": 10 * i, "hand": cards})
+	_state(_finished(players))
+	check(await until(func() -> bool: return main.get("_current_name") == "result"), "the result screen opens")
+	var result: Control = main.get("_current")
+	await wait(0.3)
+	result.call("skip")
+	await wait(1.2)
+	var screen := Rect2(Vector2.ZERO, main.size)
+	var plaques: Array = result.get("_plaques")
+	eq(plaques.size(), 4, "one plaque each")
+	for i in plaques.size():
+		var panel: Control = plaques[i]["panel"]
+		check(screen.encloses(_box(panel).grow(-2.0)), "result: plaque %d %s stays on the screen" % [i, _box(panel)])
+		for card in plaques[i]["hand"].cards():
+			check(_box(panel).grow(2.0).encloses(_box(card).grow(-3.0)), "result: %s %s is inside its plaque %s" % [card.card_id, _box(card), _box(panel)])
+		if plaques[i]["hand"].count() > 1:
+			check(_strip(plaques[i]["hand"]) >= 18.0, "result: plaque %d shows %.0f px of each card" % [i, _strip(plaques[i]["hand"])])
+	if AppConfig.cmdline_value("shots") == "1":
+		root.get_node("Effects").save_screenshot("result")
+	check(screen.encloses(_box(result.get("_again_btn"))), "result: Play again %s is on the screen" % _box(result.get("_again_btn")))
+
+
+func _finished(players: Array) -> Dictionary:
+	var game := _game([1, 1, 1, 1], "")
+	for key in ["step", "turn_player_id", "can_call_queens"]:
+		game.erase(key)
+	game.phase = "finished"
+	game.queens_called_by = "p1"
+	for i in 4:
+		game.hands[i].cards = players[i].hand
+	game.result = {"reason": "queens", "called_by": "p1", "winners": ["p0"], "players": players}
+	return game

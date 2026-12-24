@@ -128,9 +128,10 @@ func snap_window_open() -> bool:
 	return Time.get_ticks_msec() < _snap_deadline_tick and Protocol.snap_window(game)
 
 
-## The window is open and the server lets me use it (game.snap.can_snap).
+## The window is open, the server lets me use it (game.snap.can_snap) and I have
+## a card to throw in.
 func snap_open() -> bool:
-	return snap_window_open() and Protocol.can_snap(game)
+	return snap_window_open() and Protocol.can_snap(game) and not Protocol.hand_cards(hand_of(player_id)).is_empty()
 
 
 ## Why I cannot snap while the window is open: an error code (hand_locked,

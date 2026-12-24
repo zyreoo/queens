@@ -24,6 +24,12 @@ var arc_px := 0.0
 var jitter_degrees := 2.5
 ## Selected / drop-target cards rise this fraction of the card height.
 var rise_fraction := 0.2
+## Where the row is centred while it fits, in px from the left edge (< 0 = the
+## middle). A long row moves off this point rather than out of the control.
+var centre_x := -1.0
+## Shown in the middle of a hand without cards ("" = nothing).
+var empty_text := ""
+var _empty_note: Label
 var _rise_sig := ""
 
 var _cards: Dictionary = {}  # id -> card node
@@ -68,7 +74,25 @@ func set_cards(card_list: Array) -> void:
 	_order = ids
 	for i in _order.size():
 		move_child(_cards[_order[i]], i)
+	_show_empty_note()
 	_layout()
+
+
+func _show_empty_note() -> void:
+	var empty := _order.is_empty() and not empty_text.is_empty()
+	if empty and _empty_note == null:
+		_empty_note = Label.new()
+		_empty_note.name = "EmptyNote"
+		_empty_note.text = empty_text
+		_empty_note.theme_type_variation = &"MutedLabel"
+		_empty_note.add_theme_font_size_override("font_size", 22)
+		_empty_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_empty_note.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_empty_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_empty_note)
+		_empty_note.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if _empty_note != null:
+		_empty_note.visible = empty
 
 
 ## Stable noise in -1..1 from the card id, so a card keeps its tilt all game.
@@ -136,6 +160,8 @@ func _slot_position(i: int, n: int) -> Vector2:
 		step = maxf(card_size.x * 0.25, (size.x - card_size.x) / float(n - 1))
 		total = card_size.x + step * (n - 1)
 	var x0 := (size.x - total) / 2.0
+	if centre_x >= 0.0:
+		x0 = clampf(centre_x - total / 2.0, 0.0, maxf(0.0, size.x - total))
 	var y := (size.y - card_size.y) / 2.0
 	var t := 0.0 if n <= 1 else (float(i) / float(n - 1)) * 2.0 - 1.0  # -1 .. 1
 	return Vector2(x0 + step * i, y + arc_px * t * t)

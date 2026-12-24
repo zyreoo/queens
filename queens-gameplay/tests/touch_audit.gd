@@ -160,6 +160,13 @@ func _run() -> void:
 		await _wait(1.6)
 		await _audit("table_%d_decide_7_cards" % n)
 		_check_overlaps("table_%d" % n)
+		for cards in [0, 12]:  # snapped away; the most a player can snap up to
+			_game(n, cards, Protocol.STEP_DECIDE)
+			await _wait(1.2)
+			await _audit("table_%d_decide_%d_cards" % [n, cards])
+			_check_overlaps("table_%d_%d_cards" % [n, cards])
+			if Device.is_phone():
+				_check_hand(table.get("_hand"), "table_%d_%d_cards" % [n, cards])
 		_game(n, 7, Protocol.STEP_JACK_SWAP)
 		await _wait(1.0)
 		await _jack(n)
@@ -267,8 +274,9 @@ func _check_overlaps(label: String) -> void:
 		"discard": table.get("_discard_btn"), "snap": table.get("_snap_btn"), "emote": table.get("_emote_btn"), "queens": table.get("_queens_btn"), "leave": table.get("_leave_btn")}
 	for id in table.get("_seats"):
 		parts["seat " + id] = table.get("_seats")[id]
-	parts["first card"] = table.get("_hand").cards().front()
-	parts["last card"] = table.get("_hand").cards().back()
+	if table.get("_hand").count() > 0:
+		parts["first card"] = table.get("_hand").cards().front()
+		parts["last card"] = table.get("_hand").cards().back()
 	var names := parts.keys().filter(func(k: String) -> bool: return (parts[k] as Control).is_visible_in_tree())
 	for i in names.size():
 		for j in range(i + 1, names.size()):
@@ -420,6 +428,7 @@ func _jack(n: int) -> void:
 		_check(touch.is_zoomed(), "one rival: the zoom opens by itself")
 	else:
 		_check(not touch.is_zoomed(), "several rivals: choose one first")
+		await _wait(0.6)  # the new status text pops in
 		await _audit("table_4_jack")
 		await _tap(_middle(table.get("_seats")["p1"]))
 		_check(touch.is_zoomed(), "a tap on the plaque opens the zoom")

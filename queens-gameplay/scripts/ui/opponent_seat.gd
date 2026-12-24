@@ -21,6 +21,7 @@ signal card_picked(player_id: String, card: Control)
 const SEAT_SIZE := Vector2(340, 196)
 const OPP_CARD_SIZE := Vector2(58, 87)
 const PULSE_SPEED := 4.2
+const NAME_MIN_W := 70.0
 
 var player_id := ""
 var hand_view  # HandView
@@ -62,6 +63,7 @@ func _init() -> void:
 	_turn_chip.visible = false
 	row.add_child(_turn_chip)
 	_name_label = UI.label("", 33)
+	_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	row.add_child(_name_label)
 	_count_chip = UI.chip("0", UI.COLOR_MUTED, 22)
 	row.add_child(_count_chip)
@@ -73,6 +75,7 @@ func _init() -> void:
 	row.add_child(_tag_chip)
 	_timer_chip = UI.countdown_chip(UI.COLOR_CYAN, 22)
 	row.add_child(_timer_chip)
+	_timer_chip.visibility_changed.connect(_fit_name)
 
 	_status_label = UI.label("", 22, UI.COLOR_MUTED)
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -84,6 +87,7 @@ func _init() -> void:
 	hand_view.spacing = 6.0
 	hand_view.fan_degrees = 4.0
 	hand_view.arc_px = 3.0
+	hand_view.empty_text = "no cards left"
 	hand_view.custom_minimum_size = Vector2(300, 104)
 	hand_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	hand_view.card_clicked.connect(func(c: Control) -> void:
@@ -101,10 +105,11 @@ func update_seat(id: String, display_name: String, hand: Dictionary, info: Dicti
 	_set_chip_text(_count_chip, "%d" % cards.size())
 	var gone := Protocol.player_left(info)
 	var bot := Protocol.player_is_bot(info)
-	_tag_chip.visible = bot or (Protocol.player_auto(info) and not gone)
+	var connected := info.is_empty() or Protocol.player_connected(info)
+	# AWAY says enough: the server plays for them.
+	_tag_chip.visible = bot or (Protocol.player_auto(info) and not gone and connected)
 	_set_chip_text(_tag_chip, "BOT" if bot else "AUTO", false)
 	_timer_chip.active = is_turn
-	var connected := info.is_empty() or Protocol.player_connected(info)
 	_disconnected_until = 0.0 if connected else float(Protocol.player_disconnected_until(info))
 	_dc_chip.visible = not connected
 	if gone:
@@ -112,9 +117,9 @@ func update_seat(id: String, display_name: String, hand: Dictionary, info: Dicti
 	_away_text = "LEFT" if gone else "AWAY"
 	_status_label.text = status_text
 	_status_label.visible = not status_text.is_empty()
+	_turn_chip.visible = is_turn and connected
 	if is_turn != _is_turn:
 		_is_turn = is_turn
-		_turn_chip.visible = is_turn
 		if is_turn:
 			Effects.punch_scale(_turn_chip, 1.3, 0.3)
 	_name_label.add_theme_color_override("font_color", UI.COLOR_GOLD_LIGHT if is_turn else UI.COLOR_TEXT)
@@ -122,6 +127,22 @@ func update_seat(id: String, display_name: String, hand: Dictionary, info: Dicti
 		set_target(true)  # new card nodes need the glow too
 	_update_countdown()
 	_apply_border()
+	_fit_name()
+
+
+## A long name ends in "…" instead of pushing the plaque over its neighbours or
+## off the screen. On phones touch_table.gd gives the name the room that is left.
+func _fit_name() -> void:
+	if _name_label.size_flags_horizontal & Control.SIZE_EXPAND:
+		return
+	var row := _name_label.get_parent() as HBoxContainer
+	var free := SEAT_SIZE.x - 20.0
+	for c in row.get_children():
+		if c != _name_label and (c as Control).visible:
+			free -= (c as Control).get_combined_minimum_size().x + row.get_theme_constant("separation")
+	var wide := _name_label.get_theme_font("font").get_string_size(_name_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1,
+		_name_label.get_theme_font_size("font_size")).x
+	_name_label.custom_minimum_size.x = maxf(NAME_MIN_W, minf(ceilf(wide) + 1.0, free))
 
 
 ## Jack swap: outline the plaque red and make the cards clickable.
