@@ -1,0 +1,30 @@
+# QUEENS
+A card game by [DEVELOPER NAME].
+
+# Made with
+Godot Engine
+(c) 2014-present Godot Engine contributors.
+(c) 2007-2014 Juan Linietsky, Ariel Manzur.
+MIT license: godotengine.org/license
+
+GodotSteam (Steam version)
+(c) 2015-Current GP Garcia, Chris Ridenour and Contributors.
+MIT license: godotsteam.com
+
+Steamworks SDK (Steam version)
+(c) Valve Corporation. Steam and the Steam logo are trademarks and/or registered trademarks of Valve Corporation in the U.S. and/or other countries.
+
+# Font
+m6x11 by Daniel Linssen
+managore.itch.io/m6x11
+
+# Art
+Card faces, logo, table backgrounds and button art were generated with Canva's AI image tools, then cleaned up, cut and assembled for the game. Card layout, interface, shaders and effects were made for Queens.
+
+# Sound
+{audio}
+
+# The game
+Queens belongs to the family of traditional memory card games known as Golf and Cambio.
+
+The full license texts are under "Licenses".
