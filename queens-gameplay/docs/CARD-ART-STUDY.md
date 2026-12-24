@@ -42,7 +42,9 @@ python3 tools/gen_deck.py --sheet docs/img/deck_contact_sheet.png
    (the spade's tree) and makes the tile around the pip transparent.
 4. **Pips:** the 11 px pips of 2..10 and the 7 px corner pips come from the
    same ace pip. The script builds the ink mask with holes filled, shrinks it
-   by coverage, averages it with its mirror image and thresholds it.
+   by coverage, averages it with its mirror image and thresholds it. The two
+   spades are the exception: shrinking rounds off the point and leaves a club,
+   so `SPADE_SMALL` and `SPADE_MED` are drawn by hand at the same sizes.
 5. **Card body and index** come from code: cream stock, ink edge, rounded
    corners, and the serif rank glyphs (`GLYPHS`, typography) over the derived
    corner pip.
