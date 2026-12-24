@@ -745,14 +745,14 @@ func _animate_snap(action: Dictionary) -> void:
 	var centre := from + _hand_card_size(actor) / 2.0
 	if Protocol.action_correct(action):
 		_fly_to_pile(temp, card)
-		AudioManager.play("card_slide")
+		AudioManager.play("snap_hit")
 		Effects.float_text(centre + Vector2(0, -40), "SNAP!", UI.COLOR_LIME, 52)
 		return
 	temp.set_glow(UI.COLOR_RED)
 	temp.play_shake()
 	Effects.float_text(centre + Vector2(0, -40), "MISS +1", UI.COLOR_RED, 44)
 	if actor == GameState.player_id:
-		AudioManager.play("error")
+		AudioManager.play("snap_miss")
 	var tw := temp.create_tween()
 	tw.tween_interval(1.4)
 	tw.tween_callback(temp.queue_free)
@@ -1421,6 +1421,7 @@ func _on_emote(msg: Dictionary) -> void:
 	var text: String = EMOTE_TEXT.get(str(msg.get("id", "")), "")
 	if not text.is_empty():
 		Effects.float_text(_plaque_center_of(str(msg.get("player_id", ""))), text, UI.COLOR_GOLD, 40)
+		AudioManager.play("emote")
 
 
 ## Leaving a running game forfeits it, so it takes two presses like QUEENS.

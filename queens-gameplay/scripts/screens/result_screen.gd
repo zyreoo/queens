@@ -566,7 +566,7 @@ func _finish_plaque(e: Dictionary, animate: bool) -> void:
 			Effects.screen_shake(self, 8.0 + 10.0 * k, 0.3 + 0.1 * k)
 			Effects.confetti(panel.get_global_rect().get_center(), int(80 + 100 * k))
 			Effects.burst(e["counter"].get_global_rect().get_center(), C_GOLD, int(20 + 30 * k))
-			AudioManager.play("win")
+			AudioManager.play("win" if Protocol.result_winners(Protocol.result(GameState.game)).has(GameState.player_id) else "lose")
 			_bg.pulse(C_ORANGE)
 		else:
 			fm.set_shader_parameter("intensity", 1.0)

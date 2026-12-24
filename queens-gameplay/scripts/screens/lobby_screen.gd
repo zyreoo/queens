@@ -385,6 +385,7 @@ func _upsert_plaque(id: String, p: Dictionary, is_host: bool, index: int) -> voi
 		tw.tween_callback(func() -> void:
 			pop.target = 1.0
 			pop.impulse(14.0)   # overshoot to ~1.15, then settle (brief §2.7)
+			if delay <= 0.0: AudioManager.play("player_join")  # someone arrived, not the first cascade
 			Effects.play_chain("card_pick", index))
 		Effects.light_sweep(node, Color(UI.COLOR_CREAM, 0.06), randf_range(1.0, 5.0))
 	_plaques_box.move_child(node, mini(index, _plaques_box.get_child_count() - 1))

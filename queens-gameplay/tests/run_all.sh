@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Every headless check of the client. CI runs exactly this.
 #
-#   tests/run_all.sh offline                        load, logic, network: no server needed
+#   tests/run_all.sh offline                        load, logic, network, sound: no server needed
 #   SERVER_BIN=path/to/queens-server tests/run_all.sh online
 #                                                   the screens and whole games against a real
 #                                                   server, started here on a free port
@@ -55,8 +55,10 @@ offline() {
 	client net 50 net_test &
 	client credits 50 credits_test &
 	wait
+	client audio 40 audio_test  # alone: net_test is sensitive to load
 	verdict logic "checks, 0 failed"
 	verdict net "checks, 0 failed"
+	verdict audio "checks, 0 failed"
 	verdict credits "checks, 0 failed"
 }
 
