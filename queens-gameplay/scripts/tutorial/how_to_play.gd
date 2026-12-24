@@ -1,12 +1,13 @@
 extends Control
 ## "How to play": the rules on a few pages, each with a picture made from the
 ## game's own cards (rule_picture.gd). An overlay: the menu or the table stays
-## behind it, and an online game goes on. app.gd opens it:
+## behind it, and an online game goes on. tutorial.gd owns it; from anywhere:
 ##   get_tree().call_group("app", "open_how_to_play")
 ##
-## Left / right (arrows, D-pad, stick) turn the page, Enter or A presses Next,
-## Esc, B or the Android back button close it. The buttons do the same for a
-## mouse or a finger. All text is in tutorial_text.gd.
+## Left / right (arrows, D-pad, stick) turn the page, up / down walk the
+## buttons, Enter or A presses one (Next at first), Esc, B or the Android back
+## button close it. The buttons do the same for a mouse or a finger. All text is
+## in tutorial_text.gd.
 
 signal practice_requested
 
@@ -19,6 +20,8 @@ const RulePicture = preload("res://scripts/tutorial/rule_picture.gd")
 const PAGES := ["goal", "start", "turn", "specials", "snap", "queens", "clock"]
 const TEXT_WIDTH := 540.0
 const FADE_SECONDS := 0.14
+const STICK_ON := 0.5            # one tilt of the stick is one page: it must
+const STICK_OFF := 0.3           # come back this far before the next
 
 var page := 0
 var _title: Label
@@ -32,6 +35,7 @@ var _next_btn: Button
 var _close_btn: Button
 var _practice_btn: Button
 var _body: Control
+var _stick_held := false
 
 
 static func create() -> Control:
@@ -93,12 +97,6 @@ func _ready() -> void:
 	for c in [_back_btn, _next_btn, _practice_btn, gap, _close_btn]:
 		foot.add_child(c)
 	col.add_child(foot)
-	# Up and down have nowhere to go; Tab walks the row and stays in it.
-	for b: Button in [_back_btn, _next_btn, _practice_btn, _close_btn]:
-		b.focus_neighbor_top = NodePath(".")
-		b.focus_neighbor_bottom = NodePath(".")
-	_back_btn.focus_previous = _back_btn.get_path_to(_close_btn)
-	_close_btn.focus_next = _close_btn.get_path_to(_back_btn)
 	show_page(page, false)
 	if InputDevice.kind != InputDevice.Kind.MOUSE:
 		_next_btn.grab_focus()
@@ -139,20 +137,42 @@ func show_page(index: int, animate := true) -> void:
 	_picture = RulePicture.create(id)
 	_picture_slot.add_child(_picture)
 
+	var focus := get_viewport().gui_get_focus_owner()
 	var last := page == PAGES.size() - 1
 	_back_btn.disabled = page == 0
 	_next_btn.text = T.t("nav.done" if last else "nav.next")
 	# A practice game needs a free seat: not from inside a room.
 	_practice_btn.visible = last and not GameState.in_room()
-	# A disabled button cannot keep the cursor.
-	var focus := get_viewport().gui_get_focus_owner()
-	if focus == _back_btn and _back_btn.disabled or focus == _practice_btn and not _practice_btn.visible:
+	# The cursor cannot stay on a button that just went away.
+	if (focus == _back_btn and _back_btn.disabled) or (focus == _practice_btn and not _practice_btn.visible):
 		_next_btn.grab_focus()
+	_link_buttons()
 	if animate and not bool(Effects.setting("reduce_motion")):
 		_body.modulate.a = 0.0
 		_body.create_tween().tween_property(_body, "modulate:a", 1.0, FADE_SECONDS)
 	else:
 		_body.modulate.a = 1.0
+
+
+## Up / down and Tab walk the buttons that work now, round and round.
+func _link_buttons() -> void:
+	link_buttons([_back_btn, _next_btn, _practice_btn, _close_btn].filter(func(b: Button) -> bool:
+		return b.visible and not b.disabled), false)
+
+
+## Keys and pads stay in this row. `sideways`: left and right walk it too.
+static func link_buttons(row: Array, sideways: bool) -> void:
+	for i in row.size():
+		var b: Button = row[i]
+		var before := b.get_path_to(row[i - 1])
+		var after := b.get_path_to(row[(i + 1) % row.size()])
+		b.focus_neighbor_top = before
+		b.focus_previous = before
+		b.focus_neighbor_bottom = after
+		b.focus_next = after
+		if sideways:
+			b.focus_neighbor_left = before
+			b.focus_neighbor_right = after
 
 
 func close() -> void:
@@ -180,22 +200,37 @@ func _on_practice() -> void:
 	close()
 
 
-## Before the focus system: left and right turn the page instead of walking
-## the buttons.
+## Before the focus system: left and right turn the page. This also runs before
+## app.gd, so tell InputDevice about the event that app.gd will not see.
 func _input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_left"):
-		turn(-1)
-	elif event.is_action_pressed("ui_right"):
-		turn(1)
+	var stick := event as InputEventJoypadMotion
+	var by := 0
+	if stick != null:
+		if stick.axis != JOY_AXIS_LEFT_X:
+			return
+		if absf(stick.axis_value) < STICK_OFF:
+			_stick_held = false
+		elif absf(stick.axis_value) > STICK_ON and not _stick_held:
+			_stick_held = true
+			by = int(signf(stick.axis_value))
+	elif event.is_action("ui_left") or event.is_action("ui_right"):
+		if event.is_action_pressed("ui_left"):
+			by = -1
+		elif event.is_action_pressed("ui_right"):
+			by = 1
 	else:
 		return
+	if InputDevice.feed(event):
+		get_tree().call_group(InputDevice.GROUP, "refresh_prompts")
 	get_viewport().set_input_as_handled()
+	if by == 0:
+		return
+	if get_viewport().gui_get_focus_owner() == null:
+		_next_btn.grab_focus()
+	turn(by)
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause"):
 		close()
-		get_viewport().set_input_as_handled()
-	elif event is InputEventKey or event is InputEventJoypadButton:
-		# Nothing reaches the screen behind: no table shortcut (Space, S, Q) plays.
 		get_viewport().set_input_as_handled()

@@ -35,6 +35,7 @@ const Device = preload("res://scripts/device.gd")
 const AppConfig = preload("res://scripts/app_config.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 const TableBackground = preload("res://scripts/ui/table_background.gd")
+const TutorialText = preload("res://scripts/tutorial/tutorial_text.gd")
 const LOGO := preload("res://assets/ui/logo_queens.png")
 
 ## Parts of assets/ui/logo_queens.png in PNG px, as printed by
@@ -230,6 +231,10 @@ func _build_controls() -> void:
 	settings_btn.name = "SettingsBtn"
 	_quit_btn.add_sibling(settings_btn)
 	_quit_btn.get_parent().move_child(settings_btn, _quit_btn.get_index())
+	var rules_btn := UI.button(TutorialText.t("menu.button"), func() -> void: get_tree().call_group("app", "open_how_to_play"), 22, "cyan")
+	rules_btn.name = "RulesBtn"
+	settings_btn.get_parent().add_child(rules_btn)
+	settings_btn.get_parent().move_child(rules_btn, settings_btn.get_index())
 	_wire_button(_quit_btn, func() -> void: get_tree().quit())
 	_version.text = _version_text()
 	_version.mouse_filter = Control.MOUSE_FILTER_STOP
