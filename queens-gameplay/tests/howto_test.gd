@@ -1,5 +1,5 @@
 extends SceneTree
-## The tutorial, driven with a pad: the first-launch offer, every "How to play"
+## The tutorial, driven mostly with a pad (keys and clicks too): the first-launch offer, every "How to play"
 ## page, then a practice game from start to result against a real server.
 ##   Godot --headless --path queens-gameplay -s res://tests/howto_test.gd -- \
 ##       --server=ws://localhost:8080 --profile=howto --name=Tester --first-launch=1
@@ -96,9 +96,40 @@ func stick(x: float) -> void:
 	await process_frame
 
 
+func key(code: Key) -> void:
+	for down in [true, false]:
+		var ev := InputEventKey.new()
+		ev.keycode = code
+		ev.physical_keycode = code
+		ev.pressed = down
+		Input.parse_input_event(ev)
+		Input.flush_buffered_events()
+	await process_frame
+	await process_frame
+
+
+func click(target: Control) -> void:
+	var at := root.get_final_transform() * (target.get_global_transform_with_canvas() * (target.size / 2.0))
+	var move := InputEventMouseMotion.new()
+	move.position = at
+	move.global_position = at
+	Input.parse_input_event(move)
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.position = at
+		ev.global_position = at
+		ev.pressed = down
+		Input.parse_input_event(ev)
+		Input.flush_buffered_events()
+	await process_frame
+	await process_frame
+
+
 func _run() -> void:
 	await _first_launch()
 	await _pages()
+	await _keyboard_and_mouse()
 	await _practice()
 	await _rules_at_the_table()
 	await _play()
@@ -188,6 +219,37 @@ func _check_page(i: int) -> void:
 	check(cards.size() >= 2, "page %d (%s) shows real cards" % [i, id])
 
 
+## The same pages with the arrows, Enter and Esc, then with clicks.
+func _keyboard_and_mouse() -> void:
+	var button: Button = main.get("_current").find_child("RulesBtn", true, false)
+	button.grab_focus()
+	await key(KEY_ENTER)
+	check(rules() != null, "Enter opens How to play")
+	if rules() != null:
+		await key(KEY_RIGHT)
+		await key(KEY_RIGHT)
+		check(rules().page == 2, "the right arrow turns pages, on %d" % rules().page)
+		await key(KEY_LEFT)
+		check(rules().page == 1, "the left arrow goes back, on %d" % rules().page)
+		await key(KEY_ENTER)
+		check(rules().page == 2, "Enter presses Next, on %d" % rules().page)
+		await key(KEY_ESCAPE)
+		await process_frame
+	check(not tutorial().is_open(), "Esc closes it")
+	await click(button)
+	check(rules() != null, "a click opens How to play")
+	if rules() != null:
+		await process_frame
+		await click(rules().get("_next_btn"))
+		check(rules().page == 1, "a click on Next turns the page, on %d" % rules().page)
+		await click(rules().get("_back_btn"))
+		check(rules().page == 0, "a click on Back returns, on %d" % rules().page)
+		await click(rules().get("_close_btn"))
+		await process_frame
+	check(not tutorial().is_open(), "a click on Close closes it")
+	button.grab_focus()
+
+
 ## From the last page, with the pad only.
 func _practice() -> void:
 	await pad(JOY_BUTTON_A)
@@ -214,6 +276,12 @@ func _rules_at_the_table() -> void:
 	await create_timer(0.3).timeout
 	check(status() == T.t("coach.select", [0, 2]), "coach: pick two: '%s'" % status())
 	var before := focus()
+	await click(table.find_child("RulesBtn", true, false))
+	check(rules() != null, "a click on Rules opens them at the table")
+	await key(KEY_ESCAPE)
+	await process_frame
+	check(rules() == null and on("game") and not main.get("_settings").visible, "Esc closes only the rules")
+	before.grab_focus()   # the click left the cursor on Rules
 	main.call("open_how_to_play")
 	await process_frame
 	check(rules() != null and focus() == rules().get("_next_btn"), "the rules open at the table: %s" % focus())
@@ -221,7 +289,6 @@ func _rules_at_the_table() -> void:
 	for b in [JOY_BUTTON_X, JOY_BUTTON_RIGHT_SHOULDER, JOY_BUTTON_Y, JOY_BUTTON_DPAD_RIGHT]:
 		await pad(b)
 	check(table.get("_selection").is_empty() and table.get("_pending_rid").is_empty(), "no button plays behind them")
-	check(table.find_child("RulesBtn", true, false) != null, "the table has a button for them")
 	await pad(JOY_BUTTON_START)
 	check(rules() == null and not main.get("_settings").visible, "Start closes them")
 	await process_frame
