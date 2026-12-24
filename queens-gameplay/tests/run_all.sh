@@ -53,9 +53,11 @@ offline() {
 	[ "$FAILED" = 0 ] || return  # nothing else can work
 	client logic 50 logic_test &
 	client net 50 net_test &
+	client credits 50 credits_test &
 	wait
 	verdict logic "checks, 0 failed"
 	verdict net "checks, 0 failed"
+	verdict credits "checks, 0 failed"
 }
 
 start_server() {
