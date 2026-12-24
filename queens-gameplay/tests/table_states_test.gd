@@ -205,6 +205,8 @@ func _run() -> void:
 	await _test_locked_hands()
 	await _test_result_hands()
 	await _test_match()
+	await _test_guest_note()
+	await _test_reconnect_way_out()  # last: it stops the server
 
 	print("[states] %d checks, %d failed" % [checks, failures])
 	quit(1 if failures > 0 else 0)
@@ -636,6 +638,44 @@ func _test_match() -> void:
 	check(await until(func() -> bool: return not main.get("_current").get("_option_controls").has("queen_mode")), "standard values are not listed")
 	check(not main.get("_current").get("_option_controls").has("target_score"), "nor is a target of 0")
 	check(not main.get("_current").find_child("MatchTotals", true, false).visible, "nor a match line")
+
+
+## Steam sign-in failed: one visible note, not one per reconnect.
+func _test_guest_note() -> void:
+	var toast: Label = main.get("_toast")
+	toast.visible = false
+	_reply({"type": "hello_ok", "authenticated": true})
+	await wait(0.2)
+	check(not toast.visible, "no note when signed in")
+	_reply({"type": "hello_ok", "authenticated": false, "auth_error": "steam_unavailable"})
+	check(await until(func() -> bool: return toast.visible and toast.text.contains("guest")), "a failed Steam sign-in says: guest")
+	toast.visible = false
+	_reply({"type": "hello_ok", "authenticated": false, "auth_error": "steam_unavailable"})
+	await wait(0.2)
+	check(not toast.visible, "once")
+
+
+## The connection is gone for good: on touch devices, which have no Quit, the
+## dialog leads back to the menu.
+func _test_reconnect_way_out() -> void:
+	tcp.stop()
+	for ws in peers:
+		ws.close()
+	var overlay: Control = main.get("_overlay")
+	check(await until(func() -> bool: return overlay.visible, 5.0), "the reconnect dialog opens")
+	await wait(0.4)
+	var ways := overlay.find_children("*", "Button", true, false).filter(func(b: Button) -> bool:
+		return b.is_visible_in_tree()).map(func(b: Button) -> String: return b.text)
+	eq(ways, ["Retry now", "Back to menu"] if Device.is_touch() else ["Retry now", "Quit"], "the ways out")
+	if not Device.is_touch():
+		return
+	for b in overlay.find_children("*", "Button", true, false):
+		if b.text == "Back to menu":
+			check(_box(b).size.y >= Device.min_target() - 1.0, "as large as a finger: %s" % _box(b))
+			b.pressed.emit()
+	check(await until(func() -> bool: return main.get("_current_name") == "menu"), "back in the menu")
+	check(await until(func() -> bool: return not overlay.visible), "without the dialog")
+	check(not net.has_session(), "and the room is not joined again")
 
 
 func _check_match_line(start: String, parts: Array) -> void:

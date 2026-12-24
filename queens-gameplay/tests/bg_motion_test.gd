@@ -3,7 +3,6 @@ extends SceneTree
 ## scales it; presets bind and cross-fade their painted tiles. Run: Godot --headless --path . -s res://tests/bg_motion_test.gd
 ## Prints "BG_MOTION PASS" or "BG_MOTION FAIL ..." and exits 0 / 1.
 
-const TableBackground = preload("res://scripts/ui/table_background.gd")
 
 
 func _initialize() -> void:
@@ -23,7 +22,9 @@ func _run() -> void:
 		print("BG_MOTION FAIL no Effects autoload")
 		quit(1)
 		return
-	var bg := TableBackground.create()
+	# Not a preload(): this script is compiled before the autoloads that one uses exist.
+	var TableBackground: GDScript = load("res://scripts/ui/table_background.gd")
+	var bg: Control = TableBackground.create()
 	root.add_child(bg)
 	await process_frame
 	var fails: Array[String] = []
