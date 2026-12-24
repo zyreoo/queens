@@ -168,6 +168,12 @@ func _pages() -> void:
 	await stick(-1.0)
 	await stick(0.0)
 	check(rules().page == 1, "and back")
+	var timers := func() -> int: return rules().get("_picture").find_children("*", "Timer", true, false).size()
+	check(timers.call() == 1, "the cards of the start page turn over")
+	root.get_node("Effects").set_setting("reduce_motion", true, false)
+	rules().show_page(1)
+	check(timers.call() == 0 and rules().get("_body").modulate.a == 1.0, "nothing moves with Reduce motion")
+	root.get_node("Effects").set_setting("reduce_motion", false, false)
 	await pad(JOY_BUTTON_B)
 	await process_frame
 	check(rules() == null and not tutorial().is_open(), "B closes it")
