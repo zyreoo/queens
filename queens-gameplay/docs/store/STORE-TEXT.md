@@ -26,6 +26,9 @@ developers commonly work with. This one has 245 characters:
 > **Snap!**
 > When a card lands in the middle, anyone holding the same rank can throw theirs on top, on anybody's turn. Be right and you are a card lighter. Be wrong and everyone sees your card, and you draw another.
 >
+> **New to it?**
+> The rules fit on a few short pages. Or start a practice game: two easy bots, and a hint at every step.
+>
 > **Play how you like**
 > Make a room and send your friends the code. Press Quick Play for a table with whoever is around. Or fill the seats with bots on easy, medium or hard and practise alone.
 >
@@ -35,6 +38,8 @@ developers commonly work with. This one has 245 characters:
 
 > - Online games for 2 to 4 players, private with a room code or open to everyone
 > - Bots at three levels: play alone, or fill the empty seats
+> - Illustrated rules you can open at any time, also in the middle of a game
+> - A practice game that explains each step while you play
 > - Quick Play: one button, one table
 > - Snap on any player's turn
 > - Room rules you choose: turn time, 4 or 6 cards, snap on or off, the price of a failed QUEENS
@@ -49,6 +54,7 @@ developers commonly work with. This one has 245 characters:
 | 2 to 4 players, codes, public list | server `RULES.md`; `protocol.gd` `create_room` |
 | Three bot levels | `protocol.gd` `BOT_LEVELS` |
 | Quick Play | `menu_screen.gd` `_on_quick_play`, `protocol.gd` `quick_play` |
+| Rules pages, practice game | `scripts/tutorial/`; `tests/howto_test.gd` plays the practice game against a real server |
 | Snap | `game_screen.gd` `_on_snap_pressed`, server `RULES.md` "Snapping" |
 | Room rules | `protocol.gd` `ROOM_OPTIONS` |
 | Rejoin | `protocol.gd` `rejoin`; the server keeps a seat in a running game for 5 minutes (`GAME_RECONNECT_GRACE`) |
@@ -59,7 +65,10 @@ developers commonly work with. This one has 245 characters:
 
 - **Steam friend invites:** the code is there, but it has never run with two real Steam
   accounts. Add "Invite Steam friends" after that test.
-- **Tutorial, music, new sound effects:** being built on other branches. Add them when merged.
+- **Queen variants and matches to a target score:** the game can play them (`queen_mode`,
+  `target_score`), but no player can choose them in the lobby. Add them when they can.
+- **Music and sound effects:** they are in the game (`assets/audio/`), but every game has
+  them. Let the trailer show them.
 - **Steam Deck:** Valve decides the badge. Say nothing until it is tested there.
 - **"No tracking", "offline", rankings, achievements, cross-play:** the last three do not
   exist, "offline" is false, and the first belongs in the privacy policy.

@@ -41,8 +41,8 @@ consumed by players that is created with the help of AI tools during development
 
 Before sending, check two things:
 
-- **Sound and music.** Another branch adds them. If `assets/audio/LICENSES.md` says that a
-  file was made with AI, the last sentence is wrong: change it.
+- **Sound and music.** `assets/audio/LICENSES.md` names the author of every file:
+  effects by Kenney, music by Abstraction, all CC0. If a file is replaced, check this again.
 - **Text and code.** AI tools also helped to write the program and texts such as this
   store page. Valve's wording is about content players consume, so list the in-game texts
   if they were written with AI ("Interface texts were written with the help of AI").

@@ -12,7 +12,7 @@ every export preset packs them (`tests/credits_test.gd` checks it).
 | Godot Engine 4.8 | the program itself | MIT, plus about 100 bundled parts | show the licence texts | done: read from the engine at run time |
 | GodotSteam 4.24 | `addons/godotsteam/` | MIT | ship its licence text | done: `licenses/GodotSteam.txt` |
 | Steamworks libraries (Valve) | `addons/godotsteam/*/steam_api*`, `libsteam_api*` | Steamworks SDK agreement | ship them next to the game; no public page asks for a notice | OK once you have signed Valve's agreement |
-| Sounds | `assets/audio/` | see `assets/audio/LICENSES.md` when it exists | per file | shown in the credits automatically |
+| Sounds and music, Kenney and Abstraction | `assets/audio/` | CC0 1.0, file by file in `assets/audio/LICENSES.md` | nothing; we credit them anyway | OK to ship, and to use in the trailer |
 | Shaders, theme, icon, layout | `shaders/`, `theme/`, `icon.svg` | none found: no file names an outside source | nothing | the owner should confirm none was copied from a website |
 | **`images/icon.jpg`** (a blue cartoon clock) | unused | **unknown** | **delete it** | not used anywhere, now kept out of every build |
 

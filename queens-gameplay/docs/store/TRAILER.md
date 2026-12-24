@@ -5,7 +5,8 @@ Steam's trailer page says that you "will be required to upload a trailer"
 frames per second, 16:9, at least 5,000 Kbps, H.264 with AAC stereo sound at 44.1 or 48 kHz,
 as `.mp4` or `.mov`.
 
-Record it **after** the sound, tutorial and new-logo branches are merged. Only real play:
+The sound, tutorial and new logo are in the game now, so it can be recorded. The music and
+effects are CC0, so they may be used in the trailer. Only real play:
 no fake cards, no crowd noise, no review quotes, no "wishlist now" over the picture.
 
 | Time | Picture | Words on screen | Sound |

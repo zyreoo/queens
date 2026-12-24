@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 """Draft Steam capsule and library images from the game's own art.
 
-    python3 tools/make_capsules.py                         # the logo the menu uses now
-    python3 tools/make_capsules.py --card-logo FILE.png    # the "card in the word" logo sheet
-    python3 tools/make_capsules.py --out DIR
+    python3 tools/make_capsules.py [--out DIR]    # default docs/store/capsules
 
 Writes one file per image Steam asks for, at the exact size (docs/store/ASSETS.md
 has the list and Valve's rules). Only the title is written on them, and the library
 hero has no text at all: even the card index letters are painted out there.
-Requires Pillow. Nothing here is downloaded or generated: marble, cards, crown and
+Requires Pillow. Nothing here is downloaded or generated: marble, cards, icon and
 logo are the files the game ships.
 """
 import argparse
@@ -17,11 +15,11 @@ from PIL import Image, ImageDraw, ImageFilter
 
 INK = (10, 8, 14)
 CREAM = (243, 234, 211)
-# Part of the logo sheet -> its place in the logo, bottom to top. Copied from
-# LOGO_PARTS in scripts/screens/menu_screen.gd of the branch with that logo; the
-# card (first there) is drawn last here, over the letters.
-CARD_LOGO_SIZE = (596, 178)
-CARD_LOGO_PARTS = [
+LOGO = "assets/ui/logo_card_in_word.png"
+# Part of the logo sheet -> its place in the logo, bottom to top: LOGO_PARTS in
+# scripts/screens/menu_screen.gd, with the card drawn last, over the letters.
+LOGO_SIZE = (596, 178)
+LOGO_PARTS = [
     ((142, 0, 108, 144), (0, 30)), ((252, 0, 94, 138), (82, 26)), ((348, 0, 88, 138), (170, 22)),
     ((438, 0, 92, 134), (334, 24)), ((532, 0, 100, 140), (414, 26)), ((634, 0, 94, 144), (502, 30)),
     ((0, 0, 140, 176), (226, 0)),
@@ -29,14 +27,11 @@ CARD_LOGO_PARTS = [
 QUEENS = ["Clubs 12", "Diamonds 12", "Spades 12", "Hearts 12"]
 
 
-def load_logo(card_sheet):
-    if not card_sheet:
-        logo = Image.open("assets/ui/logo_queens.png").convert("RGBA")
-    else:
-        sheet = Image.open(card_sheet).convert("RGBA")
-        logo = Image.new("RGBA", CARD_LOGO_SIZE)
-        for (x, y, w, h), place in CARD_LOGO_PARTS:
-            logo.alpha_composite(sheet.crop((x, y, x + w, y + h)), place)
+def load_logo():
+    sheet = Image.open(LOGO).convert("RGBA")
+    logo = Image.new("RGBA", LOGO_SIZE)
+    for (x, y, w, h), place in LOGO_PARTS:
+        logo.alpha_composite(sheet.crop((x, y, x + w, y + h)), place)
     return logo.crop(logo.getbbox())
 
 
@@ -173,7 +168,6 @@ def draw_all(logo, out):
 if __name__ == "__main__":
     os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--card-logo", default="", help="assets/ui/logo_card_in_word.png")
     ap.add_argument("--out", default="docs/store/capsules")
     a = ap.parse_args()
-    draw_all(load_logo(a.card_logo), a.out)
+    draw_all(load_logo(), a.out)

@@ -4,7 +4,7 @@
 #
 #   GODOT=... SERVER_BIN=path/to/queens-server tools/store_shots.sh OUT_DIR
 #
-# Takes about three minutes, most of it one real game. OUT_DIR gets every picture; choose by eye and copy the
+# Takes about two minutes, most of it one real game. OUT_DIR gets every picture; choose by eye and copy the
 # good ones to docs/store/screenshots/ (names there: see docs/store/ASSETS.md).
 # Run it again after anything visible changes. Needs python3 with `websockets`
 # for the rooms on the menu's list. Leave the window in front while it runs.

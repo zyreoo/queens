@@ -4,17 +4,17 @@ extends "res://tests/table_bot.gd"
 ## it remembers the cards it has been shown, so that it snaps and calls QUEENS
 ## when a careful player would, and it keeps pictures of the moments a store page
 ## needs: menu, lobby, table, king peek, snap, QUEENS call, final round, result.
-## Pictures are held in memory and written at the end, because writing a PNG stops
-## the animation it is meant to show.
+## Each PNG is written on another thread: on the main one it would stop the
+## animation it is meant to show.
 ##   --out=DIR          where the PNG files go
-##   --menu-wait=S      seconds on the menu first, so its room list can fill (default 7)
+##   --menu-wait=S      seconds on the menu first, so its room list can fill (default 12)
 ##   --call-at=N        call QUEENS when the known hand is worth N points or less (default 9)
 
 var out := ""
-var menu_wait := 7.0
+var menu_wait := 12.0
 var call_at := 9
 var known := {}  # card id -> card with its face
-var pictures: Array = []  # [name, Image]
+var writers: Array[int] = []  # WorkerThreadPool tasks, one per picture
 var seen_shots := {}
 var last_action_key := ""
 var lobby_at := 0
@@ -23,6 +23,7 @@ var result_at := 0
 
 func _initialize() -> void:
 	out = AppConfig.cmdline_value("out")
+	DirAccess.make_dir_recursive_absolute(out)
 	var w := AppConfig.cmdline_value("menu-wait")
 	menu_wait = float(w) if not w.is_empty() else menu_wait
 	var c := AppConfig.cmdline_value("call-at")
@@ -37,7 +38,9 @@ func _take(tag: String, delay: float = 0.0) -> void:
 	if delay > 0.0:
 		await create_timer(delay).timeout
 	RenderingServer.force_draw()  # macOS stops drawing a window that is covered
-	pictures.append(["%02d_%s" % [pictures.size() + 1, tag], root.get_texture().get_image()])
+	var picture := root.get_texture().get_image()
+	var path := "%s/%02d_%s.png" % [out, writers.size() + 1, tag]
+	writers.append(WorkerThreadPool.add_task(func() -> void: picture.save_png(path)))
 
 
 ## The first `limit` times something happens.
@@ -203,13 +206,7 @@ func _result(_screen: Node, gs: Node) -> void:
 			Protocol.result_winners(Protocol.result(gs.game)).map(func(id: String) -> String: return gs.player_name(id)),
 			gs.player_name(Protocol.result_called_by(Protocol.result(gs.game))),
 			Protocol.result_players(Protocol.result(gs.game)).map(func(p: Dictionary) -> int: return Protocol.result_score(p))])
-		_save()
+		for task in writers:
+			WorkerThreadPool.wait_for_task_completion(task)
+		_log("%d pictures in %s" % [writers.size(), out])
 		_finish(0)
-
-
-func _save() -> void:
-	DirAccess.make_dir_recursive_absolute(out)
-	var write := func(i: int) -> void:
-		(pictures[i][1] as Image).save_png("%s/%s.png" % [out, pictures[i][0]])
-	WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(write, pictures.size()))
-	_log("%d pictures in %s" % [pictures.size(), out])
