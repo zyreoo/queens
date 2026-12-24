@@ -118,6 +118,7 @@ func _route() -> void:
 		_current.queue_free()
 	_current_name = target
 	AppLifecycle.set_screen(target)
+	AudioManager.set_screen(target)
 	_current = SCREENS[target].instantiate()
 	_screen_host.add_child(_current)
 	_touch.screen_added(target, _current)
