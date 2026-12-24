@@ -21,13 +21,14 @@ extends Control
 ##   squashes into the hard shadow. The living swirl background never stops.
 ## BALATRO-BRIEF pass (docs/BALATRO-BRIEF.md, ART-DIRECTION §0): the swirl is
 ## the menu's own purple -> magenta -> pink aurora, the screen slides in from
-## below on a spring, letters pop in per letter (0 -> 1.2 -> 1) next to the
-## crown mark, every hover/click juices (wiggle + slab press), light bars
+## below on a spring, letters pop in per letter (0 -> 1.2 -> 1) around the
+## card, every hover/click juices (wiggle + slab press), light bars
 ## sweep the panels and pixel sparkles drift so nothing is static for 3 s.
 ## Pixel Classic pass (docs/STYLE-PIXEL-CLASSIC.md): the title is the pixel
-## wordmark assets/ui/logo_queens.png (Canva art, cleaned by
-## tools/clean_canva_logo.py), cut into its crown,
-## six letters and heart rule so each part still pops in and bobs; panels and
+## wordmark assets/ui/logo_card_in_word.png (Canva art, cut by
+## tools/cut_canva_logo_card_in_word.py): QUEENS in block letters with a
+## Queen of Hearts wedged between the Es. The card and the six letters are
+## separate parts, so each still pops in and bobs; panels and
 ## rows are the theme's felt/gold and navy plaques, no colour overrides.
 
 const Protocol = preload("res://scripts/protocol.gd")
@@ -35,13 +36,20 @@ const Device = preload("res://scripts/device.gd")
 const AppConfig = preload("res://scripts/app_config.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 const TableBackground = preload("res://scripts/ui/table_background.gd")
-const LOGO := preload("res://assets/ui/logo_queens.png")
+const LOGO := preload("res://assets/ui/logo_card_in_word.png")
 
-## Parts of assets/ui/logo_queens.png in PNG px, as printed by
-## tools/clean_canva_logo.py: crown, Q, U, E, E, N, S, heart. Regenerate together.
-const LOGO_CELLS := [
-	Rect2(64, 0, 232, 74), Rect2(0, 0, 64, 206), Rect2(64, 74, 64, 132), Rect2(128, 74, 52, 78),
-	Rect2(180, 74, 56, 78), Rect2(236, 74, 60, 132), Rect2(296, 0, 60, 206), Rect2(128, 152, 108, 54),
+## Parts of assets/ui/logo_card_in_word.png as printed by
+## tools/cut_canva_logo_card_in_word.py: [region in the PNG, place in the logo].
+## Regenerate together.
+const LOGO_SIZE := Vector2(596, 178)
+const LOGO_PARTS := [  # card, Q, U, E, E, N, S
+	[Rect2(0, 0, 140, 176), Vector2(226, 0)],
+	[Rect2(142, 0, 108, 144), Vector2(0, 30)],
+	[Rect2(252, 0, 94, 138), Vector2(82, 26)],
+	[Rect2(348, 0, 88, 138), Vector2(170, 22)],
+	[Rect2(438, 0, 92, 134), Vector2(334, 24)],
+	[Rect2(532, 0, 100, 140), Vector2(414, 26)],
+	[Rect2(634, 0, 94, 144), Vector2(502, 30)],
 ]
 const LOGO_SCALE := 1             # integer: the PNG is already 2 screen px per art px
 const LOGO_BOB_PX := 4.0          # multiples of the 2 px pixel step look crisp at rest
@@ -84,8 +92,7 @@ var _chip_tween: Tween
 var _chip_state := ""
 var _logo_letters: Array[TextureRect] = []   # Q U E E N S
 var _logo_pop: Array = []             # Effects.Spring per letter: scale 0 -> 1 pop-in
-var _logo_mark: TextureRect                  # the crown part of the wordmark
-var _logo_rule: TextureRect                  # gold rule with the heart pip
+var _logo_mark: TextureRect                  # the card part of the wordmark
 var _logo_time := 0.0
 var _rooms_signature := ""
 var _was_connected := false
@@ -167,16 +174,16 @@ func _style_panels() -> void:
 		Effects.light_sweep(panel, Color(UI.COLOR_CREAM, 0.06))
 
 
-## The wordmark PNG cut into its parts (AtlasTexture per LOGO_CELLS rect), laid
+## The wordmark PNG cut into its parts (AtlasTexture per LOGO_PARTS entry), laid
 ## out at LOGO_SCALE inside one fixed-size box, so each part can pop and bob.
 func _build_logo() -> void:
 	var box := Control.new()
 	box.name = "Wordmark"
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.custom_minimum_size = LOGO.get_size() * LOGO_SCALE
+	box.custom_minimum_size = LOGO_SIZE * LOGO_SCALE
 	_logo.add_child(box)
-	for i in LOGO_CELLS.size():
-		var cell: Rect2 = LOGO_CELLS[i]
+	for i in LOGO_PARTS.size():
+		var cell: Rect2 = LOGO_PARTS[i][0]
 		var atlas := AtlasTexture.new()
 		atlas.atlas = LOGO
 		atlas.region = cell
@@ -185,19 +192,17 @@ func _build_logo() -> void:
 		part.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		part.stretch_mode = TextureRect.STRETCH_SCALE
 		part.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		part.position = cell.position * LOGO_SCALE
+		part.position = LOGO_PARTS[i][1] * LOGO_SCALE
 		part.size = cell.size * LOGO_SCALE
 		part.pivot_offset = part.size / 2.0
 		box.add_child(part)
 		part.set_meta("rest_y", part.position.y)
 		if i == 0:
 			_logo_mark = part
-		elif i == LOGO_CELLS.size() - 1:
-			_logo_rule = part
 		else:
 			_logo_letters.append(part)
 			_logo_pop.append(Effects.Spring.new(1.0, 260.0, 14.0))
-	box.move_child(_logo_mark, -1)       # crown drawn over the letters it overlaps
+	box.move_child(_logo_mark, -1)       # card drawn over the letters it overlaps
 
 
 func _build_controls() -> void:
@@ -281,7 +286,6 @@ func _play_entry() -> void:
 		var sp: Effects.Spring = _logo_pop[i]
 		sp.snap(0.0)
 	_logo_mark.scale = Vector2.ZERO
-	_logo_rule.scale = Vector2(0.0, 1.0)
 	_body.modulate.a = 0.0
 	await get_tree().process_frame
 	if not is_inside_tree():
@@ -291,9 +295,6 @@ func _play_entry() -> void:
 	var mark_tw := _logo_mark.create_tween()
 	mark_tw.tween_interval(0.15)
 	mark_tw.tween_property(_logo_mark, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	var rule_tw := _logo_rule.create_tween()
-	rule_tw.tween_interval(0.25 + _logo_letters.size() * LETTER_POP_STAGGER)
-	rule_tw.tween_property(_logo_rule, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	for i in _logo_letters.size():
 		var sp: Effects.Spring = _logo_pop[i]
 		var tw := create_tween()
