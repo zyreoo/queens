@@ -111,6 +111,13 @@ func _ready() -> void:
 	_reason.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_reason.modulate.a = 0.0
 	_col.add_child(_reason)
+	var match_text: String = GameState.match_text()
+	if not match_text.is_empty():
+		var line := UI.label(match_text, UI.FS_SMALL + 4, UI.COLOR_GOLD_LIGHT)
+		line.name = "MatchTotals"
+		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_col.add_child(line)
 
 	if _two_columns():
 		var grid := GridContainer.new()
@@ -303,6 +310,7 @@ func _make_plaque(display_name: String, is_me: bool, is_winner: bool, hand: Arra
 	var hand_view = HandView.new()
 	hand_view.card_size = _layout_card_size
 	hand_view.spacing = 10.0
+	hand_view.empty_text = "no cards left"
 	hand_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_size_hand(hand_view, hand.size())
 	row.add_child(hand_view)
@@ -332,6 +340,8 @@ func _size_hand(hand_view: Control, n: int) -> void:
 	var sp: float = hand_view.spacing
 	var slots := 4 if _two_columns() else maxi(n, 4)  # more cards overlap
 	var w: float = cs.x * slots + sp * (slots - 1) + 8.0
+	if not _two_columns():  # next to the 280 px of the score, inside the margins
+		w = minf(w, get_viewport_rect().size.x - 80.0 - 280.0 - 22.0 - 40.0)
 	hand_view.custom_minimum_size = Vector2(w, cs.y + (8.0 if cs == CARD_SIZE_SMALL else 16.0))
 
 

@@ -6,6 +6,11 @@
 #   queens-gameplay/tools/export_all.sh macOS      # only the named preset(s)
 #   GODOT=/path/to/godot queens-gameplay/tools/export_all.sh
 #   DEBUG=1 queens-gameplay/tools/export_all.sh    # --export-debug instead
+#   ALLOW_INSECURE=1 queens-gameplay/tools/export_all.sh   # release build for local tests only
+#
+# A release export stops before it touches anything while config/server_url.release is a
+# placeholder or not wss://, steam_appid.txt is 480 (Valve's test app) or a bundle id
+# contains CHANGEME.
 #
 # Requires Godot 4.4+ (tested with 4.8.stable) and the matching export templates
 # (Editor > Manage Export Templates, or the .tpz from godotengine.org).
@@ -52,6 +57,20 @@ MODE="--export-release"
 [[ "${DEBUG:-0}" == "1" ]] && MODE="--export-debug"
 
 cd "$PROJECT_DIR"
+
+if [[ "$MODE" == "--export-release" ]]; then
+  if [[ "${ALLOW_INSECURE:-0}" == 1 ]]; then
+    echo "Warning: ALLOW_INSECURE=1, release checks skipped. Do not publish this build." >&2
+  else
+    source "$PROJECT_DIR/tools/_mobile_checks.sh"
+    check_server_url
+    check_steam_appid
+    for preset in "${PRESETS[@]}"; do
+      check_bundle_id "$preset" 'application/bundle_identifier'  # empty on Windows and Linux
+    done
+    report_problems
+  fi
+fi
 
 # On a clean checkout .godot/ does not exist yet: import resources and register the
 # GodotSteam GDExtension first, otherwise the export misses them.

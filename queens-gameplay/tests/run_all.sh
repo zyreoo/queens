@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Every headless check of the client. CI runs exactly this.
 #
-#   tests/run_all.sh offline                        load, logic, network, sound: no server needed
+#   tests/run_all.sh offline                        everything that needs no server: logic,
+#                                                   network, sound, the table in every state and
+#                                                   screen size, the release export guard
 #   SERVER_BIN=path/to/queens-server tests/run_all.sh online
 #                                                   the screens and whole games against a real
 #                                                   server, started here on a free port
@@ -54,12 +56,48 @@ offline() {
 	client logic 50 logic_test &
 	client net 50 net_test &
 	client credits 50 credits_test &
-	wait
+	client lifecycle 60 lifecycle_test --server=ws://127.0.0.1:18556 &
+	client privacy 60 privacy_test --server=ws://127.0.0.1:18558 &
+	client quality 60 quality_test &
+	client bgmotion 40 bg_motion_test &
+	{ "$PROJECT/tests/export_guard_test.sh"; echo "exit $?"; } > "$LOG_DIR/exportguard.log" 2>&1 &
+
+	# The table against a small server inside the test: every hand size and step.
+	QUEENS_WINDOW=1920x1080 states 1080 18561 --size=1920x1080 &
+	QUEENS_WINDOW=1280x800 states 800 18562 --size=1920x1200 &  # stretched to this logical size
+	QUEENS_WINDOW=1688x780 QUEENS_DEVICE=phone QUEENS_POINT_SCALE=2 QUEENS_SAFE_AREA=47,0,47,21 QUEENS_QUALITY=mobile \
+		states phone 18563 &
+
+	# Targets, safe areas and overlaps on touch screens (tools/touch_audit.sh shows them).
+	source "$PROJECT/tests/touch_sizes.sh"
+	local port=18600 size
+	for size in "${TOUCH_SIZES[@]}"; do
+		port=$((port + 1))
+		# shellcheck disable=SC2086
+		touch_size $port $size &
+	done
+	wait  # all of them mostly sleep, so they can run at once
 	client audio 40 audio_test  # alone: net_test is sensitive to load
-	verdict logic "checks, 0 failed"
-	verdict net "checks, 0 failed"
-	verdict audio "checks, 0 failed"
-	verdict credits "checks, 0 failed"
+
+	for t in logic net audio credits lifecycle privacy quality exportguard states-1080 states-800 states-phone; do
+		verdict "$t" "checks, 0 failed"
+	done
+	verdict bgmotion "BG_MOTION PASS"
+	for size in "${TOUCH_SIZES[@]}"; do verdict "touch-${size%% *}" "checks, 0 failed"; done
+}
+
+# states <name> <port> [args]
+states() {
+	local name="$1" port="$2"
+	shift 2
+	QUEENS_GAME_SPEED=4 client "states-$name" 150 table_states_test --server="ws://127.0.0.1:$port" --port="$port" "$@"
+}
+
+# touch_size <port> <a line of TOUCH_SIZES>
+touch_size() {
+	rm -rf "$LOG_DIR/home/touch-$2"  # the first-launch offer shows once per user folder
+	QUEENS_DEVICE="$3" QUEENS_WINDOW="$((${4%x*} * $5))x$((${4#*x} * $5))" QUEENS_POINT_SCALE="$5" QUEENS_SAFE_AREA="$6" QUEENS_QUALITY=mobile \
+		client "touch-$2" 200 touch_audit --first-launch=1 --name=Alice --server="ws://127.0.0.1:$1" --port="$1"
 }
 
 start_server() {
@@ -86,12 +124,18 @@ online() {
 	local pids=() bot="--server=$SERVER --act-delay=0.3 --queens-after=4"
 	export QUEENS_GAME_SPEED=4
 
-	client lobby 60 lobby_test --server="$SERVER" --name=Tester & pids+=($!)
 	client table 60 table_test --server="$SERVER" --name=Tester & pids+=($!)
 	python3 "$PROJECT/tools/protocol_smoke.py" "$SERVER/ws" > "$LOG_DIR/smoke.log" 2>&1 \
 		&& echo "exit 0" >> "$LOG_DIR/smoke.log" || echo "exit 1" >> "$LOG_DIR/smoke.log" & pids+=($!)
 	client bots 180 table_bot $bot --bot=host --room=bots --name=Solo --players=4 --ai=3 & pids+=($!)
-	client quick 180 table_bot $bot --bot=host --quick=1 --name=Quick & pids+=($!)
+	# The lobby test waits at a Quick Play table too: one after the other, or they meet.
+	{
+		client lobby 60 lobby_test --server="$SERVER" --name=Tester
+		# Two people at one table: a whole game, then the lobby without a host.
+		client quick1 180 table_bot $bot --bot=host --quick=1 --name=Quick --rematch=first &
+		client quick2 180 table_bot $bot --bot=guest --quick=1 --name=Quack --rematch=second &
+		wait
+	} & pids+=($!)
 	client pad 100 pad_test --server="$SERVER" --name=Tester & pids+=($!)
 	rm -rf "$LOG_DIR/home/howto"   # the first-launch offer shows once per user folder
 	client howto 150 howto_test --server="$SERVER" --name=Tester --first-launch=1 & pids+=($!)
@@ -99,11 +143,24 @@ online() {
 	client two2 180 table_bot $bot --bot=guest --room=two --name=Guest & pids+=($!)
 	client auto1 180 autoplay --server="$SERVER" --autoplay=host --room=auto --name=Host --players=2 & pids+=($!)
 	client auto2 180 autoplay --server="$SERVER" --autoplay=guest --room=auto --name=Guest & pids+=($!)
+	# The Queen variants: three people play until somebody used the Queen, then to the end.
+	bot="--server=$SERVER --act-delay=0.15"
+	client draw2a 180 table_bot $bot --until=queen_pick --bot=host --room=draw2 --name=Ana --players=3 \
+		--options='{"queen_mode":"draw2","target_score":100}' & pids+=($!)
+	client draw2b 180 table_bot $bot --until=queen_pick --bot=guest --room=draw2 --name=Bob & pids+=($!)
+	client draw2c 180 table_bot $bot --until=queen_pick --bot=guest --room=draw2 --name=Cleo & pids+=($!)
+	client swap2a 180 table_bot $bot --until=queen_swap --bot=host --room=swap2 --name=Ana --players=3 \
+		--options='{"queen_mode":"double_swap"}' & pids+=($!)
+	client swap2b 180 table_bot $bot --until=queen_swap --bot=guest --room=swap2 --name=Bob & pids+=($!)
+	client swap2c 180 table_bot $bot --until=queen_swap --bot=guest --room=swap2 --name=Cleo & pids+=($!)
+	rm -rf "$LOG_DIR/home/privacyroom"  # it refuses to erase settings it did not write
+	client privacyroom 60 privacy_room_test --server="$SERVER" & pids+=($!)
 	wait "${pids[@]}"
 
-	for t in lobby table pad howto; do verdict "$t" "checks, 0 failed"; done
+	for t in lobby table pad howto privacyroom; do verdict "$t" "checks, 0 failed"; done
 	verdict smoke "."
-	for t in bots quick two1 two2 auto1 auto2; do verdict "$t" "RESULT"; done
+	for t in bots two1 two2 auto1 auto2 draw2a draw2b draw2c swap2a swap2b swap2c; do verdict "$t" "RESULT"; done
+	for t in quick1 quick2; do verdict "$t" "REMATCH ok"; done
 }
 
 # Imports the assets and registers the scripts; the first run of a fresh clone needs it.

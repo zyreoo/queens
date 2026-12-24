@@ -1,5 +1,7 @@
 extends Control
-## Room lobby: players, ready toggle, host starts the game, leave.
+## Room lobby: players, ready toggle, leave. The server starts the game when
+## everyone is ready. A room may have no host (a table that Quick Play opened):
+## then nobody gets the options, the bot buttons, Kick or the crown.
 ## Layout lives in scenes/screens/lobby_screen.tscn; this script fills the
 ## code chip and the player plaques and keeps the GameState.room_changed
 ## driven _refresh() and the Protocol.set_ready() call of the old screen.
@@ -46,6 +48,7 @@ const COPIED_SECONDS := 1.2
 var _options_box: HFlowContainer
 var _option_controls: Dictionary = {}   # option key -> OptionButton / CheckBox (host only)
 var _options_sig := ""
+var _match_line: Label                   # totals of a match (room option target_score)
 var _queue_secs := -1
 var _add_bot_btn: Button
 var _code_chip: PanelContainer
@@ -82,6 +85,11 @@ func _ready() -> void:
 	_options_box.add_theme_constant_override("h_separation", 24)
 	_ready_btn.get_parent().add_sibling(_options_box)
 	_options_box.get_parent().move_child(_options_box, _ready_btn.get_parent().get_index())
+	_match_line = UI.label("", UI.FS_SMALL, UI.COLOR_GOLD_LIGHT)
+	_match_line.name = "MatchTotals"
+	_match_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_match_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_info.add_sibling(_match_line)
 	GameState.room_changed.connect(_refresh)
 	GameState.server_error.connect(func(_c: String, text: String, _t: String) -> void: _set_status(text, true))
 	_refresh()
@@ -143,7 +151,7 @@ func _chosen_bot_level() -> String:
 ## so an open drop-down survives other people's changes.
 func _refresh_options(editable: bool) -> void:
 	var options := Protocol.room_options(GameState.room)
-	var specs := Protocol.ROOM_OPTIONS.filter(func(s: Dictionary) -> bool: return options.has(s.key))
+	var specs := Protocol.ROOM_OPTIONS.filter(func(s: Dictionary) -> bool: return Protocol.option_shown(s, options))
 	var sig := "%s|%s" % [editable, specs.map(func(s: Dictionary) -> String: return s.key)]
 	if sig != _options_sig:
 		_options_sig = sig
@@ -179,7 +187,7 @@ func _option_index(spec: Dictionary, value: Variant) -> int:
 
 func _make_option(spec: Dictionary, editable: bool) -> Control:
 	var key: String = spec.key
-	if not editable:
+	if not editable or Protocol.option_read_only(spec):
 		var text := UI.label("", UI.FS_SMALL, UI.COLOR_TEXT)
 		_option_controls[key] = text
 		return text
@@ -295,6 +303,9 @@ func _refresh() -> void:
 		players.size(), Protocol.room_max_players(room),
 		"no games yet" if games == 0 else "%d game(s) played" % games])
 
+	_match_line.text = GameState.match_text()
+	_match_line.visible = not _match_line.text.is_empty()
+
 	var me_ready := false
 	var all_ready := true
 	var seen: Dictionary = {}
@@ -308,7 +319,7 @@ func _refresh() -> void:
 		if id == GameState.player_id:
 			me_ready = is_ready
 		seen[id] = true
-		var is_host := Protocol.player_is_host(p) or id == Protocol.room_host(room)
+		var is_host: bool = GameState.has_host() and (Protocol.player_is_host(p) or id == Protocol.room_host(room))
 		_upsert_plaque(id, p, is_host, index)
 		index += 1
 	for id in _plaques.keys():

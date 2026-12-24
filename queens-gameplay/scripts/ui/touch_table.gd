@@ -15,6 +15,7 @@ extends Control
 
 const Device = preload("res://scripts/device.gd")
 const UI = preload("res://scripts/ui/ui.gd")
+const Protocol = preload("res://scripts/protocol.gd")
 const HandView = preload("res://scripts/ui/hand_view.gd")
 
 const EDGE := 12.0
@@ -38,6 +39,8 @@ var _zoom: Control
 var _zoom_seat: PanelContainer
 var _laid_out_for := -1          # rivals the phone layout was made for
 var _dismissed := false          # closed by hand: do not reopen by itself this turn
+var _pickable: Array = []        # player ids whose cards I may choose from now
+var _zoom_ids: Array = []        # the cards shown in the zoom
 
 
 static func create(screen: Control) -> Control:
@@ -189,9 +192,10 @@ static func _place(c: Control, r: Rect2) -> void:
 
 # --- rivals and the zoom ------------------------------------------------------------
 
-## game_screen.gd, after every update of the plaques. `picking`: I chose my card
-## for the Jack swap and must now choose a rival's.
-func seats_changed(seats: Dictionary, picking: bool) -> void:
+## game_screen.gd, after every update of the plaques. `pickable`: the players
+## whose cards I may choose from now (Jack or Queen swap); `undo`: the player whose
+## card I chose first for the Queen, "" when none: a tap there takes it back.
+func seats_changed(seats: Dictionary, pickable: Array, undo := "") -> void:
 	for id in _hits.keys():
 		if not seats.has(id):
 			_hits[id].queue_free()
@@ -210,20 +214,26 @@ func seats_changed(seats: Dictionary, picking: bool) -> void:
 			hit.focus_mode = Control.FOCUS_NONE
 			for state in ["normal", "hover", "pressed", "focus"]:
 				hit.add_theme_stylebox_override(state, StyleBoxEmpty.new())
-			hit.pressed.connect(func() -> void: open_zoom(seat))
+			hit.pressed.connect(func() -> void:
+				if _pickable.has(seat.player_id):
+					open_zoom(seat)
+				else:
+					_screen.call("_step_back"))
 			add_child(hit)
 			_hits[id] = hit
-		_hits[id].visible = picking
+		_hits[id].visible = pickable.has(id) or id == undo
 	if Device.is_phone() and seats.size() != _laid_out_for:
 		_laid_out_for = seats.size()
 		apply_phone_layout()
-	if not picking:
+	if pickable != _pickable:
+		_pickable = pickable.duplicate()
 		_dismissed = false
+	if _zoom != null and (not is_instance_valid(_zoom_seat) or not pickable.has(_zoom_seat.player_id)):
 		close_zoom()
-	elif _zoom == null and seats.size() == 1 and not _dismissed:
-		open_zoom(seats.values()[0])
-	elif _zoom != null and not is_instance_valid(_zoom_seat):
-		close_zoom()
+	elif _zoom != null and _zoom_ids != _seat_ids(_zoom_seat):
+		open_zoom(_zoom_seat)  # a card came or went meanwhile
+	if _zoom == null and pickable.size() == 1 and seats.has(pickable[0]) and not _dismissed:
+		open_zoom(seats[pickable[0]])
 
 
 ## Take the holder's size again: the plaque grew to the desktop minimum first.
@@ -242,6 +252,10 @@ func _process(_delta: float) -> void:
 			_hits[id].size = r.size
 
 
+func _seat_ids(seat: PanelContainer) -> Array:
+	return seat.hand_view.cards().map(func(c: Control) -> String: return c.card_id)
+
+
 func is_zoomed() -> bool:
 	return _zoom != null
 
@@ -249,6 +263,7 @@ func is_zoomed() -> bool:
 func open_zoom(seat: PanelContainer) -> void:
 	close_zoom()
 	_zoom_seat = seat
+	_zoom_ids = _seat_ids(seat)
 	_zoom = Control.new()
 	_zoom.name = "Zoom"
 	_zoom.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -287,7 +302,8 @@ func open_zoom(seat: PanelContainer) -> void:
 	center.add_child(panel)
 	var col := UI.vbox(8)
 	panel.add_child(col)
-	var title := UI.label("Swap with one of %s's cards" % GameState.player_name(seat.player_id), UI.FS_BODY, UI.COLOR_GOLD)
+	var title := UI.label(("Swap with one of %s's cards" if GameState.my_step_is(Protocol.STEP_JACK_SWAP) \
+		else "Queen: pick one of %s's cards") % GameState.player_name(seat.player_id), UI.FS_BODY, UI.COLOR_GOLD)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(title)
 	col.add_child(hand)

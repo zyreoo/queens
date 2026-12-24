@@ -36,6 +36,7 @@ var _toast_tween: Tween
 var _presence := ""
 var _invite_code := ""                  # accepted Steam invite, not joined yet
 var _invite_dialog: ConfirmationDialog
+var _guest_noted := false
 
 
 func _ready() -> void:
@@ -85,6 +86,7 @@ func _ready() -> void:
 	Network.server_restarting.connect(func(msg: Dictionary) -> void:
 		var minutes := maxi(1, ceili(float(msg.get("eta_seconds", 60)) / 60.0))
 		show_toast("The server restarts within %d min. Running games are kept; new ones have to wait." % minutes, 12.0))
+	Network.hello_ok.connect(_on_hello_ok)
 	Network.session_lost.connect(_update_input_block)
 	Network.session_ready.connect(func(_in_room: bool) -> void: _update_input_block())
 	GameState.room_changed.connect(_update_input_block)
@@ -107,6 +109,14 @@ func _ready() -> void:
 		_tutorial.offer_once()
 	# CRT post-process over everything (settings are loaded by the Effects autoload).
 	Effects.install_crt(self)
+
+
+## Steam sign-in failed: say it once. Guests can play everything.
+func _on_hello_ok(msg: Dictionary) -> void:
+	if Protocol.hello_ok_auth_error(msg).is_empty() or _guest_noted:
+		return
+	_guest_noted = true
+	show_toast("Steam sign-in did not work, so you play as a guest.", 6.0)
 
 
 func _route() -> void:

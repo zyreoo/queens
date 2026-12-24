@@ -90,8 +90,14 @@ func queue_seconds_left() -> float:
 	return maxf(0.0, (Protocol.room_starts_at(room) - server_now_msec()) / 1000.0)
 
 
+## A table that Quick Play opened has no host (room.host_id is empty): nobody may
+## change the rules, seat bots or kick there, and everyone just marks ready.
+func has_host() -> bool:
+	return in_room() and not Protocol.room_host(room).is_empty()
+
+
 func is_host() -> bool:
-	return in_room() and Protocol.room_host(room) == player_id
+	return has_host() and Protocol.room_host(room) == player_id
 
 
 func player_name(id: String) -> String:
@@ -116,12 +122,32 @@ func turn_seconds_left() -> float:
 	return maxf(0.0, (_turn_deadline_tick - Time.get_ticks_msec()) / 1000.0)
 
 
-## The server is playing my seat because I missed two turns.
-## A card just landed in the centre and I may throw in one of the same rank.
+## A card just landed in the centre and somebody may still throw in one of the
+## same rank. Whether I may is snap_open().
+func snap_window_open() -> bool:
+	return Time.get_ticks_msec() < _snap_deadline_tick and Protocol.snap_window(game)
+
+
+## The window is open, the server lets me use it (game.snap.can_snap) and I have
+## a card to throw in.
 func snap_open() -> bool:
-	return Time.get_ticks_msec() < _snap_deadline_tick and Protocol.can_snap(game)
+	return snap_window_open() and Protocol.can_snap(game) and not Protocol.hand_cards(hand_of(player_id)).is_empty()
 
 
+## Why I cannot snap while the window is open: an error code (hand_locked,
+## hand_full, snap_used), "" when I can or when no window is open.
+func snap_blocked() -> String:
+	if not snap_window_open() or Protocol.can_snap(game):
+		return ""
+	var mine := hand_of(player_id)
+	if Protocol.hand_locked(mine):
+		return Protocol.ERR_HAND_LOCKED
+	if Protocol.hand_cards(mine).size() >= Protocol.MAX_SNAP_HAND:
+		return Protocol.ERR_HAND_FULL
+	return Protocol.ERR_SNAP_USED
+
+
+## The server is playing my seat because I missed two turns.
 func am_auto() -> bool:
 	return Protocol.player_auto(player_info(player_id))
 
@@ -131,6 +157,21 @@ func player_info(id: String) -> Dictionary:
 		if p is Dictionary and Protocol.player_id_of(p) == id:
 			return p
 	return {}
+
+
+## The match this room plays (room option target_score) in one line, "" without
+## one: "Match to 100 after 3 games: Alice 45 · Bob 30".
+func match_text() -> String:
+	var m := Protocol.room_match(room)
+	if m.is_empty():
+		return ""
+	var totals := Protocol.match_totals(m).map(func(t: Array) -> String: return "%s %d" % [player_name(t[0]), t[1]])
+	var rounds := Protocol.match_rounds(m)
+	if Protocol.match_over(m):
+		var winners := Protocol.match_winners(m).map(func(id: String) -> String: return player_name(id))
+		return "Match over, won by %s: %s" % [" and ".join(winners), " · ".join(totals)]
+	return "Match to %d after %d %s, lowest total wins: %s" % [
+		Protocol.match_target(m), rounds, "game" if rounds == 1 else "games", " · ".join(totals)]
 
 
 func phase() -> String:
