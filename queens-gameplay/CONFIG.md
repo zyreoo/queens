@@ -17,13 +17,14 @@ An address without a path gets `/ws`. An address without a scheme gets `ws://`.
 
 ### Before you ship
 
-Replace the placeholder in `project.godot`:
+Release builds use the live server, set in `project.godot`:
 
 ```ini
-config/server_url.release="wss://REPLACE-ME.example/ws"
+config/server_url.release="wss://queens-server.fly.dev/ws"
 ```
 
-A release build that still has the placeholder, or points to localhost, logs
+The menu and the reconnect panel call it "the server"; only an address set by
+hand (1 or 2 above) is shown to the player. A release build with a placeholder, or points to localhost, logs
 an error at startup. To check a build, start it from a terminal and read the
 `[Network] server_url=...` line.
 
