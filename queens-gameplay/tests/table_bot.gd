@@ -351,15 +351,15 @@ func _game(screen: Node, gs: Node) -> void:
 				_log("FAIL: nothing to jack-swap")
 				_finish(1)
 				return
-			var seat = seats.values()[0]
-			var their: Array = seat.hand_view.cards()
-			if their.is_empty():
-				_log("FAIL: opponent has no cards")
+			screen.call("_on_hand_card_clicked", hand_view.cards()[0])
+			# Never the locked hand of the QUEENS caller, nor an empty one.
+			var open: Array = seats.values().filter(func(s: Control) -> bool: return s.is_target())
+			if open.is_empty():
+				_log("FAIL: no rival to choose for the Jack")
 				_finish(1)
 				return
-			_log("jack swap with %s" % seat.player_id)
-			screen.call("_on_hand_card_clicked", hand_view.cards()[0])
-			screen.call("_on_seat_card_clicked", seat, their[0])
+			_log("jack swap with %s" % open[0].player_id)
+			screen.call("_on_seat_card_clicked", open[0], open[0].hand_view.cards()[0])
 		Protocol.STEP_QUEEN_PICK:
 			var choice = screen.get("_choice")
 			if choice.cards().is_empty() or choice.cards().any(func(c: Control) -> bool: return not c.clickable or c.rank == 0):

@@ -9,11 +9,15 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
+## How far the background's clock moves per second. Per second and not per
+## frame: on a busy computer the frames do not all take the same time.
 func _advance(bg: Control, frames: int) -> float:
 	var t0: float = bg.get("_mat").get_shader_parameter("t")
+	var seconds := 0.0
 	for i in frames:
 		await process_frame
-	return float(bg.get("_mat").get_shader_parameter("t")) - t0
+		seconds += root.get_process_delta_time()
+	return (float(bg.get("_mat").get_shader_parameter("t")) - t0) / seconds
 
 
 func _run() -> void:
