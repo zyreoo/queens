@@ -9,7 +9,7 @@ extends SceneTree
 ##   QUEENS_DEVICE=phone QUEENS_POINT_SCALE=2 QUEENS_WINDOW=1688x780 \
 ##   QUEENS_SAFE_AREA=47,0,47,21 QUEENS_QUALITY=mobile QUEENS_SHOT_DIR=/tmp/shots \
 ##   Godot --path queens-gameplay --windowed -s res://tests/touch_audit.gd -- \
-##       --profile=audit --name=Alice --server=ws://127.0.0.1:18557 --port=18557 --shots=1
+##       --profile=audit --first-launch=1 --name=Alice --server=ws://127.0.0.1:18557 --port=18557 --shots=1
 ##
 ## tools/touch_audit.sh runs it at all the sizes we support.
 ## Exits 0 when every check passes, 1 otherwise.
@@ -17,6 +17,7 @@ extends SceneTree
 const Protocol = preload("res://scripts/protocol.gd")
 const Device = preload("res://scripts/device.gd")
 const AppConfig = preload("res://scripts/app_config.gd")
+const TutorialText = preload("res://scripts/tutorial/tutorial_text.gd")
 const MIN_TEXT_PT := 11.95       # 22 px is 12.0 pt up to rounding
 const ROOMS := [
 	{"code": "ABC123", "name": "A room with a rather long name", "players": 1, "max_players": 4},
@@ -85,6 +86,7 @@ func _run() -> void:
 	print("[audit] window %s, logical %s, target %d px, %s" % [root.size, main.size, Device.min_target(),
 		"phone" if Device.is_phone() else "tablet"])
 
+	await _first_launch()
 	await _audit("menu_offline")
 	_check(tcp.listen(int(AppConfig.cmdline_value("port")), "127.0.0.1") == OK, "fake server listens")
 	net.retry_now()
@@ -92,6 +94,7 @@ func _run() -> void:
 	_check(net.is_connected_to_server(), "connected to the fake server")
 	await _audit("menu")
 	await _keyboard()
+	await _how_to_play()
 	await _tap(_middle((main.get("_current") as Control).find_child("SettingsBtn", true, false)))
 	await _wait(0.3)
 	_check((main.get("_settings") as Control).visible, "Settings opens from the menu")
@@ -144,6 +147,12 @@ func _run() -> void:
 		await _audit("table_%d_draw" % n)
 		_check_overlaps("table_%d_draw" % n)
 		var table: Control = main.get("_current")
+		await _tap(_middle(table.find_child("RulesBtn", true, false)))
+		_check(tutorial().is_open(), "the rules open at the table")
+		await _audit("table_%d_rules" % n)
+		root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+		await _wait(0.1)
+		_check(not tutorial().is_open() and main.find_child("LeaveDialog", true, false) == null, "back closes the rules, not the game")
 		await _tap(_middle(table.get("_emote_btn")))
 		await _wait(0.3)
 		_check((table.get("_emote_popup") as Control).visible, "Emote opens its list")
@@ -151,6 +160,10 @@ func _run() -> void:
 		root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 		await _wait(0.1)
 		_check(not (table.get("_emote_popup") as Control).visible and main.find_child("LeaveDialog", true, false) == null, "back closes the emotes, not the game")
+		table.get("_status").set_text_juicy(TutorialText.t("coach.jack.mine"), Color.GREEN)  # a long one
+		await _wait(0.7)
+		await _audit("table_%d_coach" % n)
+		_check_overlaps("table_%d_coach" % n)
 		table.set("_snap_armed", true)
 		table.get("_status").set_text_juicy(Device.hint("", "Snap: tap your card that matches the centre card"), Color.GREEN)
 		await _wait(0.7)  # the text pops in
@@ -177,6 +190,42 @@ func _run() -> void:
 
 	print("[audit] %d checks, %d failed" % [checks, failures])
 	quit(1 if failures > 0 else 0)
+
+
+# --- the tutorial --------------------------------------------------------------------
+
+func tutorial() -> Control:
+	return main.get("_tutorial")
+
+
+func _first_launch() -> void:
+	_check(tutorial().has_node("FirstLaunch"), "the first launch offers to teach (--first-launch=1)")
+	await _audit("first_launch")
+	root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await _wait(0.1)
+	_check(not tutorial().is_open(), "back skips the offer")
+	tutorial().start_practice()  # still offline: it waits
+	await _audit("practice_wait")
+	root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await _wait(0.1)
+	_check(not tutorial().is_open(), "back gives up the practice game")
+
+
+func _how_to_play() -> void:
+	await _tap(_middle((main.get("_current") as Control).find_child("RulesBtn", true, false)))
+	var rules: Control = tutorial().get("_rules")
+	_check(rules != null, "How to play opens from the menu")
+	if rules == null:
+		return
+	for id in rules.PAGES:
+		await _wait(0.3)
+		_check(rules.page_id() == id, "Next goes to %s, on %s" % [id, rules.page_id()])
+		await _audit("rules_" + id)
+		if id != rules.PAGES.back():
+			await _tap(_middle(rules.get("_next_btn")))
+	root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await _wait(0.1)
+	_check(not tutorial().is_open(), "back closes How to play")
 
 
 # --- the audit itself -------------------------------------------------------------

@@ -46,6 +46,8 @@ const CardSlot = preload("res://scripts/ui/card_slot.gd")
 const CARD_SCENE := preload("res://scenes/card.tscn")
 const Device = preload("res://scripts/device.gd")
 const TouchTable = preload("res://scripts/ui/touch_table.gd")
+const Coach = preload("res://scripts/tutorial/coach.gd")
+const TutorialText = preload("res://scripts/tutorial/tutorial_text.gd")
 
 const HAND_CARD := Vector2(150, 225)
 const HAND_CARD_COMPACT := Vector2(124, 186)
@@ -255,6 +257,11 @@ func _build_panels() -> void:
 	# The left panel is the theme's felt plaque (scene default, no override).
 	_room_chip = UI.chip("------", UI.COLOR_GOLD, 22)
 	_room_row.add_child(_room_chip)
+	var rules_btn := UI.button(TutorialText.t("table.button"), func() -> void: get_tree().call_group("app", "open_how_to_play"), 22, "ghost")
+	rules_btn.name = "RulesBtn"
+	rules_btn.tooltip_text = TutorialText.t("table.button.tip")
+	rules_btn.size_flags_horizontal = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
+	_room_row.add_child(rules_btn)
 	_last_round_chip = UI.chip("LAST ROUND", UI.COLOR_RED, 22)
 	_last_round_chip.visible = false
 	_chip_row.add_child(_last_round_chip)
@@ -1239,6 +1246,7 @@ func _render_status(phase: String, step: String, turn: String, my_turn: bool, pe
 					color = UI.COLOR_ERROR
 	elif phase == Protocol.PHASE_FINISHED:
 		text = "Game over"
+	text = Coach.line(text, _selection.size(), _swap_pick, _jack_pick, _queens_armed)
 	if _snap_armed:
 		text = Device.hint("Snap: click your card with the same rank as the centre card", "Snap: tap your card that matches the centre card")
 		color = UI.COLOR_LIME

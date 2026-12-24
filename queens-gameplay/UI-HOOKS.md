@@ -160,6 +160,22 @@ The actions are in `project.godot`:
 `back_handler`. All values live in `Effects.settings` (section `[fx]` of
 `user://settings.cfg`); music players go on the audio bus `Music`.
 
+### Tutorial (`scripts/tutorial/`)
+
+`tutorial.gd` is one overlay in `app.gd`; the screen behind it is blocked while
+`is_open()`.
+
+| Part | What it does |
+|---|---|
+| `how_to_play.gd` | The rules pages. Open them with `get_tree().call_group("app", "open_how_to_play")`. |
+| `rule_picture.gd` | The picture of each page, made of `card.tscn` nodes. |
+| `tutorial.gd` | Also the first-launch offer (once, kept in `user://settings.cfg` `[tutorial] offered`) and `start_practice()`: a private room with two easy bots that starts by itself. |
+| `coach.gd` | The table's status line during the practice game. It only reads `GameState`. |
+| `tutorial_text.gd` | **All** the text, one table. The rules in it follow the server's `RULES.md`; change both together. |
+
+A run with `--profile=...` never gets the first-launch offer, so tests start in
+the menu. `--first-launch=1` brings it back.
+
 ### Snap, emotes, points
 
 - SNAP (or S) arms, the next hand card clicked is thrown in. A wrong card costs

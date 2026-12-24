@@ -91,13 +91,15 @@ online() {
 	client bots 180 table_bot $bot --bot=host --room=bots --name=Solo --players=4 --ai=3 & pids+=($!)
 	client quick 180 table_bot $bot --bot=host --quick=1 --name=Quick & pids+=($!)
 	client pad 100 pad_test --server="$SERVER" --name=Tester & pids+=($!)
+	rm -rf "$LOG_DIR/home/howto"   # the first-launch offer shows once per user folder
+	client howto 150 howto_test --server="$SERVER" --name=Tester --first-launch=1 & pids+=($!)
 	client two1 180 table_bot $bot --bot=host --room=two --name=Host --players=2 & pids+=($!)
 	client two2 180 table_bot $bot --bot=guest --room=two --name=Guest & pids+=($!)
 	client auto1 180 autoplay --server="$SERVER" --autoplay=host --room=auto --name=Host --players=2 & pids+=($!)
 	client auto2 180 autoplay --server="$SERVER" --autoplay=guest --room=auto --name=Guest & pids+=($!)
 	wait "${pids[@]}"
 
-	for t in lobby table pad; do verdict "$t" "checks, 0 failed"; done
+	for t in lobby table pad howto; do verdict "$t" "checks, 0 failed"; done
 	verdict smoke "."
 	for t in bots quick two1 two2 auto1 auto2; do verdict "$t" "RESULT"; done
 }
