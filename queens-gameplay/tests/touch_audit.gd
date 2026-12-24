@@ -17,6 +17,7 @@ extends SceneTree
 const Protocol = preload("res://scripts/protocol.gd")
 const Device = preload("res://scripts/device.gd")
 const AppConfig = preload("res://scripts/app_config.gd")
+const TutorialText = preload("res://scripts/tutorial/tutorial_text.gd")
 const MIN_TEXT_PT := 11.95       # 22 px is 12.0 pt up to rounding
 const ROOMS := [
 	{"code": "ABC123", "name": "A room with a rather long name", "players": 1, "max_players": 4},
@@ -159,6 +160,10 @@ func _run() -> void:
 		root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 		await _wait(0.1)
 		_check(not (table.get("_emote_popup") as Control).visible and main.find_child("LeaveDialog", true, false) == null, "back closes the emotes, not the game")
+		table.get("_status").set_text_juicy(TutorialText.t("coach.jack.mine"), Color.GREEN)  # a long one
+		await _wait(0.7)
+		await _audit("table_%d_coach" % n)
+		_check_overlaps("table_%d_coach" % n)
 		table.set("_snap_armed", true)
 		table.get("_status").set_text_juicy(Device.hint("", "Snap: tap your card that matches the centre card"), Color.GREEN)
 		await _wait(0.7)  # the text pops in

@@ -19,6 +19,7 @@ Build the server in its own repository with `go build -o queens-server
 | `lobby_test.gd` | Quick Play, room options, bots, kick | yes |
 | `table_test.gd` | errors, leaving, snap, emotes, invites at the table | yes |
 | `pad_test.gd` | a whole game with controller events only | yes |
+| `howto_test.gd` | first-launch offer, every "How to play" page, a whole practice game, with a pad only | yes |
 | `table_bot.gd` | whole games: with server bots, Quick Play, 2 to 4 clients | yes |
 | `autoplay.gd` | two clients, a whole game, then "Play again" | yes |
 | `../tools/protocol_smoke.py` | the messages alone, without Godot | yes |
