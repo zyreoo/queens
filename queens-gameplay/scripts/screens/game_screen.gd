@@ -65,6 +65,11 @@ const EMOTE_TEXT := {
 	"thinking": "Hmm…", "laugh": "Ha ha!", "cry": "Oh no…", "angry": "Grrr!", "queens": "QUEENS!",
 }
 const DROP_MARGIN := 40.0
+const SNAP_HINT := "Throw in a card with the same rank as the centre card (S). Wrong: a penalty card."
+## SNAP while the window is open for the others but not for me: the reason on
+## the button; its hint is the error text of that code.
+const SNAP_BLOCKED := {Protocol.ERR_HAND_FULL: "FULL", Protocol.ERR_SNAP_USED: "MISSED", Protocol.ERR_HAND_LOCKED: "LOCKED"}
+const SNAP_LOCKED_HINT := "Your hand is locked since you called QUEENS: no snapping."
 ## Floating "+N"/"-N" texts use the brief's semantic colours.
 const COLOR_VALUE := UI.COLOR_INFO
 
@@ -128,6 +133,7 @@ var _arm_timer: Timer
 ## SNAP pressed: the next hand card I click is thrown in on this centre card.
 var _snap_armed := false
 var _snap_shown := false
+var _snap_blocked := ""                 # why SNAP is off during an open window ("" = it is not)
 var _snap_btn: Button
 var _emote_btn: Button
 var _emote_popup: PanelContainer
@@ -303,7 +309,7 @@ func _apply_layout() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
-	if GameState.snap_open() != _snap_shown:
+	if GameState.snap_open() != _snap_shown or GameState.snap_blocked() != _snap_blocked:
 		_render()  # the window closes by itself, no state comes
 	if not _pending_rid.is_empty() and Time.get_ticks_msec() - _pending_since_msec > PENDING_TIMEOUT_MSEC:
 		_retry_pending()
@@ -1018,12 +1024,18 @@ func _render() -> void:
 	_resume_btn.visible = GameState.am_auto() and phase == Protocol.PHASE_PLAYING
 	_queens_btn.visible = phase == Protocol.PHASE_PLAYING
 	_snap_shown = GameState.snap_open()
+	_snap_blocked = GameState.snap_blocked()
 	if not _snap_shown:
 		_snap_armed = false
 	# Always there when the room has the rule, so the row does not jump.
 	_snap_btn.visible = phase == Protocol.PHASE_PLAYING and Protocol.room_options(room).get("snap") == true
 	_snap_btn.disabled = not _snap_shown or pending
 	_snap_btn.text = "WHICH?" if _snap_armed else InputDevice.labelled("SNAP", "snap")
+	_snap_btn.tooltip_text = SNAP_HINT
+	if SNAP_BLOCKED.has(_snap_blocked):
+		_snap_btn.text = SNAP_BLOCKED[_snap_blocked]
+		_snap_btn.tooltip_text = SNAP_LOCKED_HINT if _snap_blocked == Protocol.ERR_HAND_LOCKED \
+			else Protocol.ERROR_TEXT[_snap_blocked]
 	_discard_btn.text = InputDevice.labelled("Discard", "discard")
 	_emote_btn.text = InputDevice.labelled("Emote", "emote")
 	_snap_btn.theme_type_variation = &"ButtonRed" if _snap_armed else &"ButtonCyan"
@@ -1335,7 +1347,7 @@ func _build_snap_and_emotes() -> void:
 	_snap_btn.name = "SnapButton"
 	_snap_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_snap_btn.custom_minimum_size = Vector2(150, 0)
-	_snap_btn.tooltip_text = "Throw in a card with the same rank as the centre card (S). Wrong: a penalty card."
+	_snap_btn.tooltip_text = SNAP_HINT
 	_queens_btn.add_sibling(_snap_btn)
 	_queens_btn.get_parent().move_child(_snap_btn, _queens_btn.get_index())
 	_emote_btn = UI.button("Emote", _open_emotes, 22, "ghost")

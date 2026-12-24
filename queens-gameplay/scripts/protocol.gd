@@ -127,6 +127,9 @@ const LEFT_DELETED := "deleted"
 const ERR_INVALID_SESSION_TOKEN := "invalid_session_token"
 const ERR_ALREADY_IN_ROOM := "already_in_room"
 const ERR_NOT_QUEUED := "not_queued"
+const ERR_HAND_FULL := "hand_full"
+const ERR_HAND_LOCKED := "hand_locked"
+const ERR_SNAP_USED := "snap_used"
 
 ## WebSocket close code: we were in no room and idle. Do not auto-reconnect.
 const CLOSE_IDLE := 4001
@@ -151,6 +154,9 @@ const ROOM_OPTIONS := [
 const MIN_PLAYERS := 2
 const MAX_PLAYERS := 4
 const INITIAL_PEEKS := 2
+## From this many cards on the server refuses a snap (hand_full). Only used to
+## say why SNAP is off: whether it is off comes from game.snap.can_snap.
+const MAX_SNAP_HAND := 12
 const MAX_PLAYER_NAME := 20
 const MAX_ROOM_NAME := 32
 const MAX_STEAM_TICKET := 5120   # hex characters
@@ -194,6 +200,11 @@ const ERROR_TEXT := {
 	"hand_locked": "That hand is locked: its owner called QUEENS.",
 	"snap_closed": "Too late to snap.",
 	"snap_used": "You already missed on this card.",
+	"hand_full": "Your hand is full: with 12 cards or more you cannot snap.",
+	"invalid_emote": "The server does not know that emote.",
+	"invalid_config": "The server could not start a game with these room options.",
+	"unknown_move": "The server does not know that move.",
+	"unknown_player": "You are not a player in this game.",
 	"player_not_found": "That player is not here any more.",
 	"bot_not_found": "That bot has already left.",
 	"too_many_rooms_from_ip": "Too many open rooms from your network.",
@@ -633,12 +644,23 @@ static func hand_selection_done(hand: Dictionary) -> bool:
 	return _bool(hand, "selection_done")
 
 
+## The hand of the player who called QUEENS: nothing may change it any more.
+static func hand_locked(hand: Dictionary) -> bool:
+	return _bool(hand, "locked")
+
+
 ## Unix ms when the snap window closes; 0 = no window.
 static func state_snap_deadline(msg: Dictionary) -> int:
 	return _int(msg, "snap_deadline")
 
 
-## The snap window is mine to use: not missed on this card yet, hand not locked.
+## The centre card can be snapped by somebody (game.snap is there).
+static func snap_window(game: Dictionary) -> bool:
+	return not _dict(game, "snap").is_empty()
+
+
+## The snap window is mine to use: not missed on this card yet, hand not locked,
+## fewer than 12 cards.
 static func can_snap(game: Dictionary) -> bool:
 	return _bool(_dict(game, "snap"), "can_snap")
 

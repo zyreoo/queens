@@ -122,12 +122,31 @@ func turn_seconds_left() -> float:
 	return maxf(0.0, (_turn_deadline_tick - Time.get_ticks_msec()) / 1000.0)
 
 
-## The server is playing my seat because I missed two turns.
-## A card just landed in the centre and I may throw in one of the same rank.
+## A card just landed in the centre and somebody may still throw in one of the
+## same rank. Whether I may is snap_open().
+func snap_window_open() -> bool:
+	return Time.get_ticks_msec() < _snap_deadline_tick and Protocol.snap_window(game)
+
+
+## The window is open and the server lets me use it (game.snap.can_snap).
 func snap_open() -> bool:
-	return Time.get_ticks_msec() < _snap_deadline_tick and Protocol.can_snap(game)
+	return snap_window_open() and Protocol.can_snap(game)
 
 
+## Why I cannot snap while the window is open: an error code (hand_locked,
+## hand_full, snap_used), "" when I can or when no window is open.
+func snap_blocked() -> String:
+	if not snap_window_open() or Protocol.can_snap(game):
+		return ""
+	var mine := hand_of(player_id)
+	if Protocol.hand_locked(mine):
+		return Protocol.ERR_HAND_LOCKED
+	if Protocol.hand_cards(mine).size() >= Protocol.MAX_SNAP_HAND:
+		return Protocol.ERR_HAND_FULL
+	return Protocol.ERR_SNAP_USED
+
+
+## The server is playing my seat because I missed two turns.
 func am_auto() -> bool:
 	return Protocol.player_auto(player_info(player_id))
 

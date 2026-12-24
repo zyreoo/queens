@@ -18,6 +18,7 @@ func _initialize() -> void:
 func _run() -> void:
 	_test_config()
 	_test_prompts()
+	_test_error_texts()
 	await _test_advanced_menu()
 	await _test_settings()
 	await _test_float_text()
@@ -219,3 +220,53 @@ func _test_lobby_host_controls() -> void:
 	net.set("_features", features)
 	lobby.queue_free()
 	await process_frame
+
+
+## Every error code has a text of its own: the "Error codes" table of the server's
+## PROTOCOL.md (as of queens-server-go 611e87f), plus the codes of its game engine
+## that the table leaves out. With PROTOCOL_MD=<path to that file> the table is
+## read from the file as well, so a code added there fails here.
+const SERVER_ERROR_CODES := ["bad_message", "unknown_type", "rate_limited", "already_in_room", "not_in_room",
+	"room_not_found", "kicked", "player_not_found", "room_full", "game_in_progress", "no_game",
+	"invalid_player_name", "name_taken", "invalid_room_name", "invalid_turn_seconds", "invalid_max_players",
+	"invalid_room_code", "invalid_session_token", "server_restarting", "too_many_rooms", "not_host",
+	"invalid_bot_level", "invalid_options", "in_queue", "not_queued", "bot_not_found", "too_many_rooms_from_ip",
+	"name_not_allowed", "wrong_phase", "not_your_turn", "wrong_step", "invalid_target", "queens_too_early",
+	"hand_locked", "snap_closed", "snap_used", "hand_full", "invalid_emote", "queens_already_called",
+	"card_not_in_hand", "invalid_selection", "already_selected", "internal_error"]
+const ENGINE_ERROR_CODES := ["invalid_config", "unknown_move", "unknown_player"]
+
+
+func _test_error_texts() -> void:
+	var codes: Array = SERVER_ERROR_CODES + ENGINE_ERROR_CODES
+	var file := OS.get_environment("PROTOCOL_MD")
+	if not file.is_empty():
+		var listed := _error_codes_in(FileAccess.get_file_as_string(file))
+		check(listed.size() >= 40, "PROTOCOL_MD has an error table (%d codes in %s)" % [listed.size(), file])
+		for code in listed:
+			check(SERVER_ERROR_CODES.has(code), "'%s' is in the server's table but not in this test's list" % code)
+			if not codes.has(code):
+				codes.append(code)
+	var missing := codes.filter(func(c: String) -> bool: return not Protocol.ERROR_TEXT.has(c))
+	check(missing.is_empty(), "error codes without a player text: %s" % [missing])
+	var texts := {}
+	for code in Protocol.ERROR_TEXT:
+		var text: String = Protocol.ERROR_TEXT[code]
+		check(text.length() >= 12 and not text.contains("_") and text.ends_with("."), "'%s' reads as a sentence: %s" % [code, text])
+		check(not texts.has(text), "'%s' and '%s' share a text" % [code, texts.get(text, "")])
+		texts[text] = code
+	eq(Protocol.error_text({"code": "hand_full", "message": "you hold too many cards to snap"}),
+		Protocol.ERROR_TEXT.get("hand_full", ""), "hand_full shows the client's text, not the server's")
+	eq(Protocol.error_text({"code": "brand_new_code", "message": "something new"}), "something new", "an unknown code falls back to the message")
+
+
+## The first column of the table under "## Error codes".
+func _error_codes_in(markdown: String) -> Array:
+	var out: Array = []
+	var in_table := false
+	for line in markdown.split("\n"):
+		if line.begins_with("## "):
+			in_table = line.strip_edges() == "## Error codes"
+		elif in_table and line.begins_with("| `"):
+			out.append(line.get_slice("`", 1))
+	return out
