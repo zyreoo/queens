@@ -128,6 +128,8 @@ func _test_files() -> void:
 			continue
 		check(stream.loop, "music '%s' is imported with loop on" % track)
 		check(stream.get_length() >= MUSIC_MIN_SECONDS, "music '%s' is a track: %.1f s" % [track, stream.get_length()])
+	for track in am.MUSIC_FILES:
+		check(am.MUSIC_DB.has(track), "music '%s' has a level" % track)
 	for screen in am.SCREEN_MUSIC:
 		check(am.MUSIC_FILES.has(am.SCREEN_MUSIC[screen]), "screen '%s' has a track that exists" % screen)
 	for screen in ["menu", "lobby", "game", "result"]:
@@ -269,7 +271,7 @@ func _test_music() -> void:
 	var menu: AudioStreamPlayer = players[live]
 	check(started[live] and not menu.stream_paused, "the menu track plays")
 	check(menu.stream == am.get("_music_streams")["menu"], "it is the menu file")
-	near(menu.volume_db, am.MUSIC_DB, "full level after the fade")
+	near(menu.volume_db, am.MUSIC_DB["menu"], "full level after the fade")
 	check(not started[1 - live], "the other player is idle")
 
 	am.set_screen("lobby")
@@ -281,11 +283,11 @@ func _test_music() -> void:
 	check(am.get("_music_live") == 1 - live, "the other player takes the new track")
 	await _advance(am.MUSIC_FADE * 0.5)
 	check(started[live] and started[1 - live], "both tracks sound during the crossfade")
-	check(menu.volume_db < am.MUSIC_DB - 1.0 and table.volume_db < am.MUSIC_DB - 1.0, "one fades out, one fades in")
+	check(menu.volume_db < am.MUSIC_DB["menu"] - 1.0 and table.volume_db < am.MUSIC_DB["table"] - 1.0, "one fades out, one fades in")
 	await _advance(am.MUSIC_FADE)
 	await _advance(0.1)
 	check(not started[live] and not menu.playing, "the old track is stopped after the fade")
-	near(table.volume_db, am.MUSIC_DB, "the new track is at full level")
+	near(table.volume_db, am.MUSIC_DB["table"], "the new track is at full level")
 	am.set_screen("result")
 	check(am.music_track == "table", "the result keeps the table track")
 	am.set_screen("some_new_screen")

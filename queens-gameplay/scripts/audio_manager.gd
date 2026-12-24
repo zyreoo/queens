@@ -70,8 +70,9 @@ const MIX_RATE := 22050
 const BASE_DB := -12.0
 ## Level of the files, which are normalised louder than the blips.
 const FILE_DB := -6.0
-## Music sits well under the effects.
-const MUSIC_DB := -11.0
+## Level of each track. The files are as their author mastered them (-8.1 and
+## -10.4 LUFS); this brings both to about -28 LUFS, well under the effects.
+const MUSIC_DB := {"menu": -20.0, "table": -17.5}
 ## Seconds of crossfade between two tracks.
 const MUSIC_FADE := 1.5
 ## The same event twice within this many milliseconds plays once (a stack of
@@ -79,6 +80,9 @@ const MUSIC_FADE := 1.5
 const REPEAT_GUARD_MSEC := 25
 ## Longer for the jingles: with a shared win the result screen asks once per winner.
 const REPEAT_GUARDS := {"win": 2500, "lose": 2500}
+
+## Short melodies: always at their own pitch, whatever pitch_var the caller gives.
+const MELODIC := ["your_turn", "queens", "king", "jack", "win", "lose", "snap_hit", "player_join"]
 
 var muted := false
 ## event name -> the AudioStream it plays now (file, variations or blip; never null for EVENTS)
@@ -102,6 +106,7 @@ var _last_play_msec: Dictionary = {}
 ## Two players so one track can fade out while the next fades in.
 var _music: Array[AudioStreamPlayer] = []
 var _music_gain: Array[float] = [0.0, 0.0]   # linear, 0..1
+var _music_db: Array[float] = [0.0, 0.0]     # level of the track each one holds
 var _music_started: Array[bool] = [false, false]
 var _music_live := 0
 var _music_fade := MUSIC_FADE
@@ -148,6 +153,8 @@ func play(event_name: String, pitch_var := 0.05, pitch := 1.0) -> void:
 	_last_play_msec[event_name] = now
 	var p := _free_player()
 	p.stream = stream
+	if event_name in MELODIC:
+		pitch_var = 0.0
 	p.pitch_scale = maxf(0.05, pitch + randf_range(-pitch_var, pitch_var))
 	p.volume_db = (FILE_DB if _from_files.get(event_name, false) else BASE_DB) + float(event_db.get(event_name, 0.0))
 	p.play()
@@ -247,6 +254,7 @@ func play_music(track: String, fade := MUSIC_FADE) -> void:
 	p.stop()
 	p.stream_paused = false
 	p.stream = stream
+	_music_db[_music_live] = MUSIC_DB[track]
 	_music_gain[_music_live] = 0.0
 	_music_started[_music_live] = false
 
@@ -284,7 +292,7 @@ func _process(delta: float) -> void:
 				_music_started[i] = false
 			continue
 		# Square root: the two tracks keep the same total power through the fade.
-		p.volume_db = MUSIC_DB + linear_to_db(maxf(sqrt(_music_gain[i]), 0.0001))
+		p.volume_db = _music_db[i] + linear_to_db(maxf(sqrt(_music_gain[i]), 0.0001))
 		if hold:
 			if _music_started[i]:
 				p.stream_paused = true
