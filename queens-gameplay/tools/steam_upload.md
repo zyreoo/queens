@@ -119,6 +119,6 @@ steamcmd +login BUILDER_ACCOUNT +run_app_build "$HOME/steam_upload/scripts/app_b
 
 ## Before the first upload
 
-- Set `APP_ID` in `queens-gameplay/scripts/steam_manager.gd` and the number in `steam_appid.txt` to the real App ID.
-- Optional: set `RELAUNCH_THROUGH_STEAM = true` so a copy started outside Steam restarts through Steam.
+- Put the real App ID in `queens-gameplay/steam_appid.txt`. `steam_manager.gd` reads it from there; there is no second place.
+- A copy started outside Steam restarts through Steam (`RELAUNCH_THROUGH_STEAM` in `steam_manager.gd`). Set it to `false` for a build without that.
 - macOS: sign with a Developer ID and notarize. Godot handles this through `codesign/*` and `notarization/*` in the macOS preset. Without it, Gatekeeper may block the app for some players. Ad-hoc signing (the current preset) only works for local testing.
