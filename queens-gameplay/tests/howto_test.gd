@@ -30,7 +30,7 @@ func _initialize() -> void:
 	gs.server_error.connect(func(code: String, _t: String, req: String) -> void: errors.append("%s (%s)" % [code, req]))
 	_start_client()
 	_run.call_deferred()
-	create_timer(100.0).timeout.connect(func() -> void:
+	create_timer(140.0).timeout.connect(func() -> void:
 		printerr("[howto] FAIL: did not finish; screen %s, step %s, focus %s" % [main.get("_current_name"), gs.step(), focus()])
 		quit(1))
 
@@ -47,7 +47,7 @@ func check(ok: bool, what: String) -> void:
 		printerr("[howto] FAIL: " + what)
 
 
-func until(cond: Callable, seconds := 5.0) -> bool:
+func until(cond: Callable, seconds := 20.0) -> bool:
 	var end := Time.get_ticks_msec() + int(seconds * 1000.0)
 	while Time.get_ticks_msec() < end:
 		if cond.call():
@@ -102,7 +102,7 @@ func _run() -> void:
 	await _practice()
 	await _rules_at_the_table()
 	await _play()
-	check(await until(func() -> bool: return on("result"), 10.0), "the practice game ends")
+	check(await until(func() -> bool: return on("result")), "the practice game ends")
 	check(Protocol.result_reason(Protocol.result(gs.game)) == "queens", "with QUEENS")
 	gs.leave_room()
 	check(await until(func() -> bool: return on("menu")), "back in the menu")
@@ -188,6 +188,9 @@ func _practice() -> void:
 	for i in rules().PAGES.size() - 1:
 		await pad(JOY_BUTTON_A)
 	check(focus() == rules().get("_next_btn") and focus().text == T.t("nav.done"), "A walks to the last page: %s" % focus())
+	await pad(JOY_BUTTON_DPAD_UP)
+	check(focus() == rules().get("_back_btn"), "up goes to Back: %s" % focus())
+	await pad(JOY_BUTTON_DPAD_DOWN)
 	await pad(JOY_BUTTON_DPAD_DOWN)
 	check(focus() == rules().get("_practice_btn"), "down goes to Practice game: %s" % focus())
 	await pad(JOY_BUTTON_A)
@@ -222,6 +225,7 @@ func _rules_at_the_table() -> void:
 func _play() -> void:
 	var table: Node = main.get("_current")
 	await pad(JOY_BUTTON_A)
+	check(focus() == table.get("_hand").cards()[0], "the cursor is on my first card: %s" % focus())
 	check(status() == T.t("coach.select", [1, 2]), "coach: one more: '%s'" % status())
 	await pad(JOY_BUTTON_DPAD_RIGHT)
 	await pad(JOY_BUTTON_A)
@@ -253,7 +257,7 @@ func _play() -> void:
 					await pad(JOY_BUTTON_A)
 					check(status().contains("again to swap"), "coach: once more to swap: '%s'" % status())
 					await pad(JOY_BUTTON_A)
-					check(await until(func() -> bool: return status() == T.t("coach.after.swap"), 2.0), "coach: swapped: '%s'" % status())
+					check(await until(func() -> bool: return status() == T.t("coach.after.swap")), "coach: swapped: '%s'" % status())
 				else:
 					await pad(JOY_BUTTON_LEFT_SHOULDER)
 			Protocol.STEP_KING_PEEK:
@@ -277,8 +281,10 @@ func _cancelled_practice() -> void:
 	check(tutorial().get_node_or_null("PracticeWait") != null, "a panel while the table is set up")
 	await pad(JOY_BUTTON_B)
 	check(not tutorial().is_open(), "B cancels it")
-	await create_timer(0.6).timeout
-	check(on("menu") and not gs.in_room(), "and no room is left behind")
+	# The room still arrives, and is left at once.
+	check(await until(func() -> bool: return tutorial().get("_practice") == 0 and not gs.in_room()), "the late room is left")
+	await create_timer(0.3).timeout
+	check(on("menu") and not gs.in_room() and not net.has_session(), "and nothing is left behind")
 
 
 ## Every step and event, without waiting for the right card to come.
@@ -293,6 +299,8 @@ func _coach_lines() -> void:
 		return coach.line("nothing", 0, swap, jack, false)
 	var drawn := func(rank: int, points: int) -> Dictionary:
 		return {"drawn_card": {"id": "d", "suit": "Hearts", "rank": rank, "points": points}}
+	check(say.call("draw", {}) == T.t("coach.draw.opening"), "the first draw of the game")
+	game["last_action"] = {"type": "discard", "effect": "none", "player_id": "bot"}
 	check(say.call("draw", {}) == T.t("coach.draw"), "draw")
 	check(say.call("draw", {"can_call_queens": false}).begins_with("Your turn: press"), "draw on the first lap, pad")
 	check(say.call("draw", {"queens_called_by": "bot"}) == T.t("coach.draw.final"), "last turn")

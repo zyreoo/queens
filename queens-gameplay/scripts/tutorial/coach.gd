@@ -68,6 +68,8 @@ static func _my_step(game: Dictionary, me: String, swap_pick: String, jack_pick:
 			var caller := Protocol.queens_called_by(game)
 			if not caller.is_empty() and caller != me:
 				return T.t("coach.draw.final")
+			if a.is_empty():
+				return T.t("coach.draw.opening")
 			if _queen_came_to(a, me):
 				return T.t("coach.draw.got_queen")
 			if _was_swapped(a, me):
@@ -136,6 +138,8 @@ static func _while_waiting(game: Dictionary, me: String) -> String:
 
 
 static func _event_line(a: Dictionary, me: String) -> String:
+	if a.is_empty():
+		return T.t("coach.selected")
 	if Protocol.action_player(a) == me:
 		match Protocol.action_type(a):
 			Protocol.ACTION_SWAP:

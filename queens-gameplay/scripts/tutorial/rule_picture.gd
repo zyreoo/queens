@@ -3,8 +3,10 @@ extends Control
 ## (scenes/card.tscn), chips and a few arrows. Fixed size, no input.
 ##
 ##   const RulePicture = preload("res://scripts/tutorial/rule_picture.gd")
-##   var pic := RulePicture.create("snap")     # a page id of how_to_play.gd
+##   var pic := RulePicture.create("snap", 1.5)   # a page id of how_to_play.gd
 ##
+## The pages below are written in px of the phone size (SIZE); the helpers
+## multiply every place, size and font by `zoom`, so the pixel font stays sharp.
 ## Only the start page moves (two cards turn over and back); with "Reduce
 ## motion" it stands still.
 
@@ -21,6 +23,7 @@ const ARROW_HEAD := 16.0
 const LOOK_SECONDS := 2.4
 
 var page := ""
+var zoom := 1.0
 var _arrows: Array = []          # [from, to]
 var _ink: Control
 var _look_cards: Array = []      # [card node, face] of the start page
@@ -28,16 +31,17 @@ var _look_chip: PanelContainer
 var _looking := true
 
 
-static func create(page_id: String) -> Control:
+static func create(page_id: String, times: float) -> Control:
 	var p: Control = (load("res://scripts/tutorial/rule_picture.gd") as GDScript).new()
 	p.set("page", page_id)
+	p.set("zoom", times)
 	p.name = "Picture"
 	return p
 
 
 func _ready() -> void:
-	custom_minimum_size = SIZE
-	size = SIZE
+	custom_minimum_size = SIZE * zoom
+	size = SIZE * zoom
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	match page:
 		"goal":
@@ -155,7 +159,7 @@ func _snap() -> void:
 
 func _queens() -> void:
 	var faces := [["Hearts", 12], ["Clubs", 1], ["Spades", 2], ["Diamonds", 3]]
-	var shout := UI.heading(T.t("pic.queens.shout"), UI.FS_HEADING, UI.COLOR_GOLD)
+	var shout := UI.heading(T.t("pic.queens.shout"), int(UI.FS_HEADING * zoom), UI.COLOR_GOLD)
 	add_child(shout)
 	_center(shout, Vector2(SIZE.x / 2.0, 38))
 	for i in faces.size():
@@ -182,26 +186,26 @@ func _clock() -> void:
 func _card(at: Vector2, suit: String, rank: int, card_size: Vector2) -> Control:
 	var c: Control = CARD_SCENE.instantiate()
 	add_child(c)
-	c.setup(card_size)
+	c.setup(card_size * zoom)
 	var data := {"id": "%s%d" % [page, get_child_count()]}
 	if rank > 0:
 		data["suit"] = suit
 		data["rank"] = rank
 	c.set_card(data)
-	c.home_position = at
+	c.home_position = at * zoom
 	c.snap_home()
 	return c
 
 
 func _tag(text: String, color: Color, middle: Vector2, font_size: int = UI.FS_SMALL) -> PanelContainer:
-	var chip := UI.chip(text, color, font_size)
+	var chip := UI.chip(text, color, int(font_size * zoom))
 	add_child(chip)
 	_center(chip, middle)
 	return chip
 
 
 func _text(text: String, middle: Vector2, color: Color = UI.COLOR_MUTED) -> Label:
-	var l := UI.label(text, UI.FS_SMALL, color)
+	var l := UI.label(text, int(UI.FS_SMALL * zoom), color)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(l)
 	_center(l, middle)
@@ -210,11 +214,11 @@ func _text(text: String, middle: Vector2, color: Color = UI.COLOR_MUTED) -> Labe
 
 func _center(c: Control, middle: Vector2) -> void:
 	c.size = c.get_combined_minimum_size()
-	c.position = (middle - c.size / 2.0).round()
+	c.position = (middle * zoom - c.size / 2.0).round()
 
 
 func _arrow(from: Vector2, to: Vector2) -> void:
-	_arrows.append([from, to])
+	_arrows.append([from * zoom, to * zoom])
 
 
 func _draw_arrows() -> void:
@@ -222,10 +226,11 @@ func _draw_arrows() -> void:
 		var from: Vector2 = a[0]
 		var to: Vector2 = a[1]
 		var dir := (to - from).normalized()
-		var side := dir.orthogonal() * ARROW_HEAD * 0.6
-		var neck := to - dir * ARROW_HEAD
+		var head := ARROW_HEAD * zoom
+		var side := dir.orthogonal() * head * 0.6
+		var neck := to - dir * head
 		for pass_ in [[UI.COLOR_INK, 4.0], [UI.COLOR_GOLD_LIGHT, 0.0]]:
 			var grow: float = pass_[1]
-			_ink.draw_line(from - dir * grow * 0.5, neck, pass_[0], ARROW_WIDTH + grow)
-			_ink.draw_colored_polygon(PackedVector2Array([to + dir * grow, neck + side * (1.0 + grow / ARROW_HEAD) - dir * grow * 0.5,
-				neck - side * (1.0 + grow / ARROW_HEAD) - dir * grow * 0.5]), pass_[0])
+			_ink.draw_line(from - dir * grow * 0.5, neck, pass_[0], ARROW_WIDTH * zoom + grow)
+			_ink.draw_colored_polygon(PackedVector2Array([to + dir * grow, neck + side * (1.0 + grow / head) - dir * grow * 0.5,
+				neck - side * (1.0 + grow / head) - dir * grow * 0.5]), pass_[0])

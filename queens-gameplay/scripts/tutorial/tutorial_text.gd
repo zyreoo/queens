@@ -106,6 +106,7 @@ const TEXT := {
 	# --- coach lines (practice game) ----------------------------------------------
 	"coach.select": "Pick 2 cards to look at and remember them (%d/%d)",
 	"coach.selected": "Remember those two! They turn face down again",
+	"coach.draw.opening": "Remember your two cards, then draw one from the deck",
 	"coach.draw.first": "Your turn: click the deck to draw a card",
 	"coach.draw.first.touch": "Your turn: tap the deck to draw a card",
 	"coach.draw.first.keys": "Your turn: press %s to draw a card from the deck",

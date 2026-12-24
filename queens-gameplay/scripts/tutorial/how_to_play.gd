@@ -18,7 +18,8 @@ const T = preload("res://scripts/tutorial/tutorial_text.gd")
 const RulePicture = preload("res://scripts/tutorial/rule_picture.gd")
 
 const PAGES := ["goal", "start", "turn", "specials", "snap", "queens", "clock"]
-const TEXT_WIDTH := 540.0
+const TEXT_WIDTH := 540.0        # on a phone; bigger screens show it all at 1.5
+const BIG_SCREEN := 1.5
 const FADE_SECONDS := 0.14
 const STICK_ON := 0.5            # one tilt of the stick is one page: it must
 const STICK_OFF := 0.3           # come back this far before the next
@@ -35,6 +36,7 @@ var _next_btn: Button
 var _close_btn: Button
 var _practice_btn: Button
 var _body: Control
+var _zoom := 1.0
 var _stick_held := false
 
 
@@ -53,6 +55,7 @@ func _ready() -> void:
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(dim)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_zoom = 1.0 if Device.is_phone() else BIG_SCREEN
 	var col := UI.centered_column(self, 0.0)
 	col.add_theme_constant_override("separation", 12)
 
@@ -65,15 +68,15 @@ func _ready() -> void:
 	head.add_child(_counter)
 	col.add_child(head)
 
-	_body = UI.hbox(28)
+	_body = UI.hbox(int(28 * _zoom))
 	_picture_slot = Control.new()
-	_picture_slot.custom_minimum_size = RulePicture.SIZE
+	_picture_slot.custom_minimum_size = RulePicture.SIZE * _zoom
 	_picture_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_body.add_child(_picture_slot)
 	var text := UI.vbox(12)
-	text.custom_minimum_size = Vector2(TEXT_WIDTH, RulePicture.SIZE.y)
+	text.custom_minimum_size = Vector2(TEXT_WIDTH, RulePicture.SIZE.y) * _zoom
 	text.alignment = BoxContainer.ALIGNMENT_CENTER
-	_lead = UI.label("", UI.FS_BODY, UI.COLOR_GOLD_LIGHT)
+	_lead = UI.label("", UI.FS_BODY if Device.is_phone() else UI.FS_HEADING, UI.COLOR_GOLD_LIGHT)
 	_lead.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	text.add_child(_lead)
 	_lines = UI.vbox(10)
@@ -89,12 +92,13 @@ func _ready() -> void:
 	_next_btn.custom_minimum_size.x = 170.0
 	_practice_btn = UI.button(T.t("nav.practice"), _on_practice, UI.FS_BODY, "red")
 	_practice_btn.name = "PracticeBtn"
+	_practice_btn.visible = not GameState.in_room()  # it needs a room of its own
 	_close_btn = UI.button(T.t("nav.close"), close, UI.FS_BODY, "ghost")
 	_close_btn.name = "CloseBtn"
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for c in [_back_btn, _next_btn, _practice_btn, gap, _close_btn]:
+	for c in [_back_btn, _next_btn, gap, _practice_btn, _close_btn]:
 		foot.add_child(c)
 	col.add_child(foot)
 	show_page(page, false)
@@ -128,23 +132,21 @@ func show_page(index: int, animate := true) -> void:
 		_lines.remove_child(c)
 		c.queue_free()
 	for line in T.lines(id):
-		var l := UI.label(line, UI.FS_SMALL, UI.COLOR_TEXT)
+		var l := UI.label(line, int(UI.FS_SMALL * _zoom), UI.COLOR_TEXT)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_lines.add_child(l)
 	if _picture != null:
 		_picture_slot.remove_child(_picture)
 		_picture.queue_free()
-	_picture = RulePicture.create(id)
+	_picture = RulePicture.create(id, _zoom)
 	_picture_slot.add_child(_picture)
 
 	var focus := get_viewport().gui_get_focus_owner()
 	var last := page == PAGES.size() - 1
 	_back_btn.disabled = page == 0
 	_next_btn.text = T.t("nav.done" if last else "nav.next")
-	# A practice game needs a free seat: not from inside a room.
-	_practice_btn.visible = last and not GameState.in_room()
-	# The cursor cannot stay on a button that just went away.
-	if (focus == _back_btn and _back_btn.disabled) or (focus == _practice_btn and not _practice_btn.visible):
+	# The cursor cannot stay on a button that no longer works.
+	if focus == _back_btn and _back_btn.disabled:
 		_next_btn.grab_focus()
 	_link_buttons()
 	if animate and not bool(Effects.setting("reduce_motion")):
