@@ -69,9 +69,9 @@ const MIX_RATE := 22050
 ## Level of the synthesized blips: quiet, never annoying.
 const BASE_DB := -12.0
 ## Level of the files, which are normalised louder than the blips.
-const FILE_DB := -6.0
+const FILE_DB := -2.0
 ## Level of each track. The files are as their author mastered them (-8.1 and
-## -10.4 LUFS); this brings both to about -28 LUFS, well under the effects.
+## -10.4 LUFS); this brings both to about -28 LUFS, 5 to 15 dB under the effects.
 const MUSIC_DB := {"menu": -20.0, "table": -17.5}
 ## Seconds of crossfade between two tracks.
 const MUSIC_FADE := 1.5
@@ -91,8 +91,8 @@ var streams: Dictionary = {}
 var fallbacks: Dictionary = {}
 ## event name -> extra dB for that event (the mix is balanced here)
 var event_db: Dictionary = {
-	"button_hover": -10.0, "button_press": -3.0, "score_tick": -6.0, "timer_low": -3.0,
-	"card_slide": -4.0, "card_pick": -3.0, "emote": -3.0,
+	"button_hover": -13.0, "button_press": -3.0, "score_tick": -6.0, "timer_low": -3.0,
+	"card_slide": -2.0, "shuffle": 2.0, "emote": -3.0,
 }
 ## The track that should be playing ("" = none).
 var music_track := ""

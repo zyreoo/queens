@@ -53,8 +53,8 @@ offline() {
 	[ "$FAILED" = 0 ] || return  # nothing else can work
 	client logic 50 logic_test &
 	client net 50 net_test &
-	client audio 40 audio_test &
 	wait
+	client audio 40 audio_test  # alone: net_test is sensitive to load
 	verdict logic "checks, 0 failed"
 	verdict net "checks, 0 failed"
 	verdict audio "checks, 0 failed"
