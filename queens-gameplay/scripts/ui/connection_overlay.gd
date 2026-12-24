@@ -35,6 +35,7 @@ var _detail: Label
 var _countdown: Label
 var _retry_btn: Button
 var _store_btn: Button
+var _menu_btn: Button              # touch devices only: they have no Quit
 var _not_connected_for := 0.0
 var _ever_connected := false
 var _shown := false
@@ -91,6 +92,9 @@ func _ready() -> void:
 	_store_btn = UI.button("Get the update", func() -> void: OS.shell_open(AppConfig.release_url("store_url")), UI.FS_BODY, "gold")
 	_store_btn.visible = false
 	buttons.add_child(_store_btn)
+	_menu_btn = UI.button("Back to menu", func() -> void: GameState.leave_room(), UI.FS_BODY, "ghost")
+	_menu_btn.visible = false
+	buttons.add_child(_menu_btn)
 	if not Device.is_touch():  # phones close apps themselves
 		buttons.add_child(UI.button("Quit", func() -> void: get_tree().quit(), UI.FS_BODY, "ghost"))
 	col.add_child(buttons)
@@ -122,6 +126,7 @@ func _process(delta: float) -> void:
 		_panel.scale = Vector2.ONE * (1.0 + 0.008 * sin(_border_time * 2.0))
 	_title.position.y = sin(_border_time * 3.0) * 2.0
 
+	_menu_btn.visible = Device.is_touch() and GameState.in_room() and not Network.incompatible
 	if Network.incompatible:
 		_title.text = "Update required"
 		_title.add_theme_color_override("font_color", UI.COLOR_GOLD)
