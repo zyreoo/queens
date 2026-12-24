@@ -16,7 +16,8 @@ assembles it (docs/CARD-ART-STUDY.md):
     then pasted again rotated 180 deg, so the figure is a true mirror;
     Queens get a gold double frame;
   * aces: the Canva pip, cropped tight; the small pips of 2..10, the corner
-    pips are derived from the same ace pip (shrunk, ink mask, holes filled);
+    pips are derived from the same ace pip (shrunk, ink mask, holes filled),
+    except the spades, which are drawn by hand (SPADE_SMALL, SPADE_MED);
   * cream #F3EAD3 stock, 1 art-px ink edge, rounded alpha corners, serif rank
     index top-left and rotated bottom-right; no shadow in the sprite (the card
     scene draws the hard black shadow).
@@ -237,6 +238,33 @@ BBBB.BBB
 }
 GLYPHS["9"] = rot180(GLYPHS["6"])
 
+# The spade's point is thinner than one art pixel at these sizes, so shrinking
+# the ace pip rounds it off and leaves a club (at 7x7 the very same bitmap).
+# These keep the size of the shrunk pips: 7x7 in the corners, 11x12 on 2..10.
+SPADE_SMALL = """
+...B...
+..BBB..
+.BBBBB.
+BBBBBBB
+BBBBBBB
+...B...
+..BBB..
+"""
+SPADE_MED = """
+.....B.....
+....BBB....
+...BBBBB...
+..BBBBBBB..
+.BBBBBBBBB.
+BBBBBBBBBBB
+BBBBBBBBBBB
+BBBBBBBBBBB
+.BBB.B.BBB.
+.....B.....
+....BBB....
+...BBBBB...
+"""
+
 def size_of(bitmap: str) -> tuple[int, int]:
     r = rows(bitmap)
     return len(r[0]), len(r)
@@ -411,6 +439,9 @@ def load_raw() -> None:
         ACES[suit] = src
         PIP_SMALL[suit] = pip_bitmap(src, suit, *_fit(*src.size, 7, 7))
         PIP_MED[suit] = pip_bitmap(src, suit, *_fit(*src.size, 11, 12))
+    for pips, spade in ((PIP_SMALL, SPADE_SMALL), (PIP_MED, SPADE_MED)):
+        assert size_of(spade) == size_of(pips["Spades"]), "a hand-drawn spade must keep the pip size"
+        pips["Spades"] = spade
     for suit in SUITS:
         for key, panel in zip("JQK", panels(os.path.join(RAW, f"courts_{suit.lower()}.png"))):
             COURTS[(key, suit)] = court_top_half(panel)

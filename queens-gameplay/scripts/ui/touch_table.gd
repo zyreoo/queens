@@ -98,7 +98,8 @@ func apply_phone_layout() -> void:
 	# The band between the rivals and my hand: status, cards, last action.
 	var band_top := top + SEAT_H
 	var band_bottom := bottom - HAND_H - 16.0  # room for a raised card
-	_place(s.get_node("StatusLabel"), Rect2(left, band_top + 2.0, right - left, 40.0))
+	# The plaques reach a little into the band, and a long line runs under them.
+	_place(s.get_node("StatusLabel"), Rect2(left, band_top + 14.0, right - left, 30.0))
 	_place(s.get_node("ActionLabel"), Rect2(left, band_bottom - 28.0, right - left, 28.0))
 	var mid_top := band_top + 42.0
 	var mid_h := band_bottom - 26.0 - mid_top

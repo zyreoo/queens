@@ -160,7 +160,7 @@ func _phone_menu(s: Control) -> void:
 		logo_slot.custom_minimum_size = logo.size * logo.scale
 	logo.minimum_size_changed.connect(fit_logo)
 	fit_logo.call()
-	for part in ["Status", "ChipBox", "SettingsBtn", "PrivacyBtn"]:
+	for part in ["Status", "ChipBox", "RulesBtn", "SettingsBtn", "PrivacyBtn"]:
 		var c := footer.get_node_or_null(part) as Control
 		if c == null:
 			continue

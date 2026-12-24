@@ -17,9 +17,11 @@ Build the server in its own repository with `go build -o queens-server
 | `logic_test.gd` | config, protocol, settings, prompts | no |
 | `net_test.gd` | connection, heartbeat, reconnect, hello, Steam ticket, against a small server inside the test | no |
 | `audio_test.gd` | every event has a sound, the listed files exist, the volume sliders, the music player | no |
+| `credits_test.gd` | Settings > Credits: every credit and licence text is shown, and every export preset packs them | no |
 | `lobby_test.gd` | Quick Play, room options, bots, kick | yes |
 | `table_test.gd` | errors, leaving, snap, emotes, invites at the table | yes |
 | `pad_test.gd` | a whole game with controller events only | yes |
+| `howto_test.gd` | first-launch offer, every "How to play" page, a whole practice game, with a pad only | yes |
 | `table_bot.gd` | whole games: with server bots, Quick Play, 2 to 4 clients | yes |
 | `autoplay.gd` | two clients, a whole game, then "Play again" | yes |
 | `../tools/protocol_smoke.py` | the messages alone, without Godot | yes |
