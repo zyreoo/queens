@@ -47,7 +47,9 @@ Valve testează jocul singur ([cerințe](https://partner.steamgames.com/doc/stea
 
 ## Verificare locală, cu Steam deschis
 
-1. `queens-gameplay/tools/export_all.sh macOS`
+1. `ALLOW_INSECURE=1 queens-gameplay/tools/export_all.sh macOS`. Fără `ALLOW_INSECURE=1`
+   scriptul refuză exportul cât timp adresa serverului, App ID-ul 480 sau bundle ID-ul sunt
+   provizorii.
 2. Deschizi Steam și te loghezi.
 3. Rulezi `build/macos/Queens.app/Contents/MacOS/Queens` din Terminal.
 4. Aștepți `[SteamManager] Steam ready: <nume> (<SteamID>), app 480`. Steam arată „Spacewar”.

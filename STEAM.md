@@ -149,7 +149,7 @@ separat lângă joc în depot; e deja înăuntru.
 |---|---|---|
 | Descrieri, taguri, cerințe | [`STORE-TEXT.md`](queens-gameplay/docs/store/STORE-TEXT.md) | gata, le citești o dată |
 | Chestionarul de conținut (vârstă, AI) | [`CONTENT-SURVEY.md`](queens-gameplay/docs/store/CONTENT-SURVEY.md) | gata; e declarația ta |
-| Capturi 1920×1080 | [`ASSETS.md`](queens-gameplay/docs/store/ASSETS.md) | bune; se refac după logo, sunet și tutorial |
+| Capturi 1920×1080 | [`ASSETS.md`](queens-gameplay/docs/store/ASSETS.md) | bune; se refac dacă se schimbă masa, meniul sau cărțile |
 | Capsule | [`ASSETS.md`](queens-gameplay/docs/store/ASSETS.md) | ciorne: merită un designer |
 | Trailer | [`TRAILER.md`](queens-gameplay/docs/store/TRAILER.md) | **îl filmezi tu**; Valve îl cere |
 | Preț | Steamworks → Pricing | tu hotărăști; auditul sugera 3–5 USD. Verificat de Valve în 1–2 zile lucrătoare |
@@ -170,7 +170,10 @@ Până acum l-au jucat numai boți și scripturi.
 ## 9. Build-ul
 
 - [ ] În Godot 4.8: **Editor → Manage Export Templates → Download**. Acum ai numai șablonul de macOS.
-- [ ] `queens-gameplay/tools/export_all.sh`, apoi pașii din
+- [ ] `queens-gameplay/tools/export_all.sh`. Se oprește singur cât timp adresa serverului, App
+  ID-ul 480 sau `CHANGEME` din bundle ID nu sunt înlocuite. Pentru un build de probă, numai
+  la tine pe calculator, pui `ALLOW_INSECURE=1` în față; pe acela nu îl încărca pe Steam.
+- [ ] Apoi pașii din
   [`steam_upload.md`](queens-gameplay/tools/steam_upload.md): trei depot-uri, un cont Steam
   separat pentru upload, întâi pe un branch privat `beta`.
 - [ ] Trimiți build-ul la verificare **după** pagină
