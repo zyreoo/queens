@@ -95,8 +95,9 @@ states() {
 
 # touch_size <port> <a line of TOUCH_SIZES>
 touch_size() {
+	rm -rf "$LOG_DIR/home/touch-$2"  # the first-launch offer shows once per user folder
 	QUEENS_DEVICE="$3" QUEENS_WINDOW="$((${4%x*} * $5))x$((${4#*x} * $5))" QUEENS_POINT_SCALE="$5" QUEENS_SAFE_AREA="$6" QUEENS_QUALITY=mobile \
-		client "touch-$2" 200 touch_audit --name=Alice --server="ws://127.0.0.1:$1" --port="$1"
+		client "touch-$2" 200 touch_audit --first-launch=1 --name=Alice --server="ws://127.0.0.1:$1" --port="$1"
 }
 
 start_server() {
