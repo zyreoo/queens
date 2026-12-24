@@ -54,7 +54,7 @@ var shots := false
 var act_delay := 1.2
 var main: Node
 var acted_version := -2
-var ready_sent := false
+var ready_at_msec := 0           # the last press of READY
 var started := 0
 var errors := 0
 var finishing := false
@@ -226,7 +226,8 @@ func _lobby(screen: Node, gs: Node) -> void:
 	if results > 0 and not rematch.is_empty():
 		_lobby_again(screen, gs)
 		return
-	if ready_sent or gs.is_queued():
+	# The host changing an option clears READY for everybody: then press it again.
+	if gs.is_queued() or (ready_at_msec > 0 and Time.get_ticks_msec() < ready_at_msec + 2000):
 		return
 	if fill and Protocol.room_options(gs.room).get("fill_with_bots") != true:
 		var box: CheckBox = screen.get("_option_controls")["fill_with_bots"]
@@ -257,7 +258,7 @@ func _lobby(screen: Node, gs: Node) -> void:
 		return
 	if role == "host" and not fill and gs.players().size() < players:
 		return
-	ready_sent = true
+	ready_at_msec = Time.get_ticks_msec()
 	_log("ready (%d players)" % gs.players().size())
 	screen.call("_toggle_ready")
 
