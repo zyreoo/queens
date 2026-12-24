@@ -15,6 +15,7 @@ const InputDevice = preload("res://scripts/input_device.gd")
 const SettingsPanel = preload("res://scripts/ui/settings_panel.gd")
 const BackHandler = preload("res://scripts/ui/back_handler.gd")
 const TouchLayout = preload("res://scripts/ui/touch_layout.gd")
+const Tutorial = preload("res://scripts/tutorial/tutorial.gd")
 
 const SCREENS := {
 	"menu": preload("res://scenes/screens/menu_screen.tscn"),
@@ -29,6 +30,7 @@ var _current_name := ""
 var _current: Node = null
 var _toast: Label
 var _settings: SettingsPanel
+var _tutorial: Tutorial
 var _overlay: ConnectionOverlay
 var _toast_tween: Tween
 var _presence := ""
@@ -69,6 +71,9 @@ func _ready() -> void:
 	add_child(_settings)
 	_touch.fit_settings(_settings)
 	_settings.visibility_changed.connect(_update_input_block)
+	_tutorial = Tutorial.create(show_toast)
+	_tutorial.changed.connect(_update_input_block)
+	add_child(_tutorial)
 	add_child(FocusCursor.new())
 	get_viewport().gui_focus_changed.connect(_on_focus_changed)
 	add_child(BackHandler.new())
@@ -100,6 +105,8 @@ func _ready() -> void:
 	_route()
 	_on_invite(SteamManager.take_pending_room_code())
 	Network.connect_to_server()
+	if _invite_code.is_empty() and not Network.has_session():
+		_tutorial.offer_once()
 	# CRT post-process over everything (settings are loaded by the Effects autoload).
 	Effects.install_crt(self)
 
@@ -128,6 +135,7 @@ func _route() -> void:
 		_current.queue_free()
 	_current_name = target
 	AppLifecycle.set_screen(target)
+	AudioManager.set_screen(target)
 	_current = SCREENS[target].instantiate()
 	_screen_host.add_child(_current)
 	_touch.screen_added(target, _current)
@@ -146,7 +154,7 @@ func _played_in_last_game() -> bool:
 ## The overlay stops the mouse; this stops keyboard and gamepad focus from
 ## reaching the screen under it while we are in a room but offline.
 func _update_input_block() -> void:
-	var blocked: bool = _settings.visible or (GameState.in_room() and not Network.is_connected_to_server())
+	var blocked: bool = _settings.visible or _tutorial.is_open() or (GameState.in_room() and not Network.is_connected_to_server())
 	_screen_host.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED if blocked \
 		else Control.FOCUS_BEHAVIOR_INHERITED
 
@@ -197,6 +205,10 @@ func open_settings() -> void:
 	_settings.open()
 
 
+func open_how_to_play() -> void:
+	_tutorial.open_rules()
+
+
 ## Before the screens and the focused control: Alt+Enter must not press a button.
 func _input(event: InputEvent) -> void:
 	if InputDevice.feed(event):
@@ -222,7 +234,7 @@ func _is_navigation(event: InputEvent) -> bool:
 ## Give the focus to the sensible start of whatever is on top.
 func _focus_something() -> bool:
 	var start: Control = null
-	for host in [_settings if _settings.visible else null, _overlay, _current]:
+	for host in [_tutorial if _tutorial.is_open() else null, _settings if _settings.visible else null, _overlay, _current]:
 		if host == null or not is_instance_valid(host) or not host.is_visible_in_tree():
 			continue
 		if host.has_method("default_focus"):

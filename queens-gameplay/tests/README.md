@@ -24,9 +24,12 @@ Build the server in its own repository with `go build -o queens-server
 | `table_states_test.gd` | the table and the result fed with states made here: SNAP, hands of 0 to 12 cards, Queen modes, locked hands, match totals, at 1920x1080, 1280x800 and on a phone | no |
 | `touch_audit.gd` | 44 pt targets, safe areas and overlaps at the sizes in `touch_sizes.sh`; `../tools/touch_audit.sh [folder]` runs it in windows and takes pictures | no |
 | `export_guard_test.sh` | `tools/export_all.sh` refuses a release build with placeholders | no |
+| `audio_test.gd` | every event has a sound, the listed files exist, the volume sliders, the music player | no |
+| `credits_test.gd` | Settings > Credits: every credit and licence text is shown, and every export preset packs them | no |
 | `lobby_test.gd` | Quick Play, room options, bots, kick | yes |
 | `table_test.gd` | errors, leaving, snap, emotes, invites at the table | yes |
 | `pad_test.gd` | a whole game with controller events only | yes |
+| `howto_test.gd` | first-launch offer, every "How to play" page, a whole practice game, with a pad only | yes |
 | `privacy_room_test.gd` | "Delete my data" from the lobby and the menu; erases settings, so it needs an empty HOME | yes |
 | `table_bot.gd` | whole games: with server bots, Quick Play and its lobby without a host, both Queen modes, 2 to 4 clients | yes |
 | `autoplay.gd` | two clients, a whole game, then "Play again" | yes |

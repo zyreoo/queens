@@ -47,6 +47,8 @@ const HandView = preload("res://scripts/ui/hand_view.gd")
 const CARD_SCENE := preload("res://scenes/card.tscn")
 const Device = preload("res://scripts/device.gd")
 const TouchTable = preload("res://scripts/ui/touch_table.gd")
+const Coach = preload("res://scripts/tutorial/coach.gd")
+const TutorialText = preload("res://scripts/tutorial/tutorial_text.gd")
 
 const HAND_CARD := Vector2(150, 225)
 const HAND_CARD_COMPACT := Vector2(124, 186)
@@ -285,6 +287,11 @@ func _build_panels() -> void:
 	# The left panel is the theme's felt plaque (scene default, no override).
 	_room_chip = UI.chip("------", UI.COLOR_GOLD, 22)
 	_room_row.add_child(_room_chip)
+	var rules_btn := UI.button(TutorialText.t("table.button"), func() -> void: get_tree().call_group("app", "open_how_to_play"), 22, "ghost")
+	rules_btn.name = "RulesBtn"
+	rules_btn.tooltip_text = TutorialText.t("table.button.tip")
+	rules_btn.size_flags_horizontal = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
+	_room_row.add_child(rules_btn)
 	_last_round_chip = UI.chip("LAST ROUND", UI.COLOR_RED, 22)
 	_last_round_chip.visible = false
 	_chip_row.add_child(_last_round_chip)
@@ -822,14 +829,14 @@ func _animate_snap(action: Dictionary) -> void:
 	var centre := from + _hand_card_size(actor) / 2.0
 	if Protocol.action_correct(action):
 		_fly_to_pile(temp, card)
-		AudioManager.play("card_slide")
+		AudioManager.play("snap_hit")
 		Effects.float_text(centre + Vector2(0, -40), "SNAP!", UI.COLOR_LIME, 52)
 		return
 	temp.set_glow(UI.COLOR_RED)
 	temp.play_shake()
 	Effects.float_text(centre + Vector2(0, -40), "MISS +1", UI.COLOR_RED, 44)
 	if actor == GameState.player_id:
-		AudioManager.play("error")
+		AudioManager.play("snap_miss")
 	var tw := temp.create_tween()
 	tw.tween_interval(1.4)
 	tw.tween_callback(temp.queue_free)
@@ -1392,6 +1399,7 @@ func _render_status(phase: String, step: String, turn: String, my_turn: bool, pe
 					text = "%s is playing…" % who
 	elif phase == Protocol.PHASE_FINISHED:
 		text = "Game over"
+	text = Coach.line(text, _selection.size(), _swap_pick, _jack_pick, _queens_armed)
 	if _snap_armed:
 		text = Device.hint("Snap: click your card with the same rank as the centre card", "Snap: tap your card that matches the centre card")
 		color = UI.COLOR_LIME
@@ -1582,6 +1590,7 @@ func _on_emote(msg: Dictionary) -> void:
 	var text: String = EMOTE_TEXT.get(str(msg.get("id", "")), "")
 	if not text.is_empty():
 		Effects.float_text(_plaque_center_of(str(msg.get("player_id", ""))), text, UI.COLOR_GOLD, 40)
+		AudioManager.play("emote")
 
 
 ## Leaving a running game forfeits it, so it takes two presses like QUEENS.

@@ -20,7 +20,7 @@ run_one() {
 	HOME="$home" QUEENS_DEVICE=$device QUEENS_POINT_SCALE=$scale QUEENS_WINDOW=$px QUEENS_SAFE_AREA=$safe \
 	QUEENS_QUALITY=mobile QUEENS_SHOT_DIR="${shots:-/dev/null}/$name" \
 		"$GODOT" --path . --windowed -s res://tests/touch_audit.gd -- \
-		--profile="audit-$name" --name=Alice --server="ws://127.0.0.1:$port" --port="$port" ${extra[@]+"${extra[@]}"} >"$log" 2>&1
+		--profile="audit-$name" --first-launch=1 --name=Alice --server="ws://127.0.0.1:$port" --port="$port" ${extra[@]+"${extra[@]}"} >"$log" 2>&1
 	local code=$?
 	echo "== $name: exit $code"
 	grep -E '^\[audit\]|^SCRIPT ERROR|^          at: .*(scripts|tests)/' "$log" | sort | uniq -c | sort -rn | head -"${AUDIT_LINES:-40}"

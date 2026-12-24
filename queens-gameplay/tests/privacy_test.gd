@@ -88,6 +88,13 @@ func _run() -> void:
 	check(request.is_empty(), "no request to a server without accounts")
 	check(not FileAccess.file_exists(AppConfig.session_path()) and AppConfig.player_name() == "", "still erased here")
 
+	# The policy button: active once config/privacy_url is a real https address.
+	var policy_dialog: Control = dialog_script.open(_host())
+	var policy := policy_dialog.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text == "Privacy policy")
+	check(policy.size() == 1 and not policy[0].disabled, "the privacy policy button is active")
+	check(AppConfig.release_url("privacy_url").begins_with("https://"), "the privacy policy has an https address")
+	policy_dialog.free()
+
 	# Keys and pads: the focus moves in, stays in, and Esc or B closes only this panel.
 	var field := LineEdit.new()
 	root.add_child(field)

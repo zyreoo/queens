@@ -61,10 +61,12 @@ servește la depanare și abuz, nu la localizare.
    utilizatori: filtru, raportare, blocarea celor abuzivi, contact public. Avem filtrul
    de nume pe server și `kick` pentru gazdă. **Lipsesc raportarea și blocarea.**
    Alternativa mai simplă: pe mobil, nume alese dintr-o listă.
-2. **Pagina de confidențialitate.** De completat parantezele, publicat și pus în `config/privacy_url`.
-3. **Păstrarea logurilor.** De ales un termen și de configurat la gazdă; altfel
-   politica promite ceva ce nu se întâmplă.
-4. **Adresă de contact publică** și o pagină web pentru cereri de ștergere.
+2. **Pagina de confidențialitate.** Generată în `docs/` la rădăcina repo-ului, iar adresa e în
+   `config/privacy_url`. De completat datele și de pornit GitHub Pages: `STEAM.md`, pașii 3 și 4.
+3. **Păstrarea logurilor.** Fly.io le ține acum 7 zile. Dacă le trimiți în altă parte,
+   termenul din politică trebuie schimbat.
+4. **Adresă de contact publică.** Pagina pentru cereri de ștergere există
+   (`docs/DELETE-DATA.md`, publicată ca `delete-data.html`); îi lipsește doar emailul.
 5. **Identitate:** bundle ID, Team ID, serverul `wss://`, linkurile de store (`CONFIG.md`).
 
 ## Checklist App Store Connect

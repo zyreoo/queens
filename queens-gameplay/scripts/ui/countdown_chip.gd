@@ -46,4 +46,4 @@ func _process(_delta: float) -> void:
 	if urgent:
 		Effects.punch_scale(self, 1.2, 0.25)
 		if ticks and secs > 0:
-			AudioManager.play("score_tick")
+			AudioManager.play("timer_low")

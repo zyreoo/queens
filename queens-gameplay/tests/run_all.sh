@@ -2,7 +2,7 @@
 # Every headless check of the client. CI runs exactly this.
 #
 #   tests/run_all.sh offline                        everything that needs no server: logic,
-#                                                   network, the table in every state and
+#                                                   network, sound, the table in every state and
 #                                                   screen size, the release export guard
 #   SERVER_BIN=path/to/queens-server tests/run_all.sh online
 #                                                   the screens and whole games against a real
@@ -55,6 +55,7 @@ offline() {
 	[ "$FAILED" = 0 ] || return  # nothing else can work
 	client logic 50 logic_test &
 	client net 50 net_test &
+	client credits 50 credits_test &
 	client lifecycle 60 lifecycle_test --server=ws://127.0.0.1:18556 &
 	client privacy 60 privacy_test --server=ws://127.0.0.1:18558 &
 	client quality 60 quality_test &
@@ -76,8 +77,9 @@ offline() {
 		touch_size $port $size &
 	done
 	wait  # all of them mostly sleep, so they can run at once
+	client audio 40 audio_test  # alone: net_test is sensitive to load
 
-	for t in logic net lifecycle privacy quality exportguard states-1080 states-800 states-phone; do
+	for t in logic net audio credits lifecycle privacy quality exportguard states-1080 states-800 states-phone; do
 		verdict "$t" "checks, 0 failed"
 	done
 	verdict bgmotion "BG_MOTION PASS"
@@ -134,6 +136,8 @@ online() {
 		wait
 	} & pids+=($!)
 	client pad 100 pad_test --server="$SERVER" --name=Tester & pids+=($!)
+	rm -rf "$LOG_DIR/home/howto"   # the first-launch offer shows once per user folder
+	client howto 150 howto_test --server="$SERVER" --name=Tester --first-launch=1 & pids+=($!)
 	client two1 180 table_bot $bot --bot=host --room=two --name=Host --players=2 & pids+=($!)
 	client two2 180 table_bot $bot --bot=guest --room=two --name=Guest & pids+=($!)
 	client auto1 180 autoplay --server="$SERVER" --autoplay=host --room=auto --name=Host --players=2 & pids+=($!)
@@ -152,7 +156,7 @@ online() {
 	client privacyroom 60 privacy_room_test --server="$SERVER" & pids+=($!)
 	wait "${pids[@]}"
 
-	for t in lobby table pad privacyroom; do verdict "$t" "checks, 0 failed"; done
+	for t in lobby table pad howto privacyroom; do verdict "$t" "checks, 0 failed"; done
 	verdict smoke "."
 	for t in bots two1 two2 auto1 auto2 draw2a draw2b draw2c swap2a swap2b swap2c; do verdict "$t" "RESULT"; done
 	for t in quick1 quick2; do verdict "$t" "REMATCH ok"; done
