@@ -22,6 +22,7 @@ const SEAT_SIZE := Vector2(340, 196)
 const OPP_CARD_SIZE := Vector2(58, 87)
 const PULSE_SPEED := 4.2
 const NAME_MIN_W := 70.0
+const LOCKED_TINT := Color(0.55, 0.55, 0.62)
 
 var player_id := ""
 var hand_view  # HandView
@@ -31,6 +32,7 @@ var _count_chip: PanelContainer
 var _turn_chip: PanelContainer
 var _dc_chip: PanelContainer
 var _tag_chip: PanelContainer      # BOT / AUTO
+var _lock_chip: PanelContainer     # LOCKED: called QUEENS, nothing may touch the hand
 var _timer_chip: PanelContainer    # countdown_chip.gd
 var _status_label: Label
 var _style: StyleBoxFlat
@@ -73,6 +75,9 @@ func _init() -> void:
 	_tag_chip = UI.chip("BOT", UI.COLOR_MUTED, 22)
 	_tag_chip.visible = false
 	row.add_child(_tag_chip)
+	_lock_chip = UI.chip("LOCKED", UI.COLOR_GOLD, 22)
+	_lock_chip.visible = false
+	row.add_child(_lock_chip)
 	_timer_chip = UI.countdown_chip(UI.COLOR_CYAN, 22)
 	row.add_child(_timer_chip)
 	_timer_chip.visibility_changed.connect(_fit_name)
@@ -109,6 +114,8 @@ func update_seat(id: String, display_name: String, hand: Dictionary, info: Dicti
 	# AWAY says enough: the server plays for them.
 	_tag_chip.visible = bot or (Protocol.player_auto(info) and not gone and connected)
 	_set_chip_text(_tag_chip, "BOT" if bot else "AUTO", false)
+	_lock_chip.visible = Protocol.hand_locked(hand)
+	hand_view.modulate = LOCKED_TINT if _lock_chip.visible else Color.WHITE
 	_timer_chip.active = is_turn
 	_disconnected_until = 0.0 if connected else float(Protocol.player_disconnected_until(info))
 	_dc_chip.visible = not connected
@@ -152,6 +159,10 @@ func set_target(on: bool) -> void:
 		c.set_interaction(false, on)
 		c.set_glow(Color(UI.COLOR_RED, 0.9) if on else Color(0, 0, 0, 0))
 	_apply_border()
+
+
+func is_locked() -> bool:
+	return _lock_chip.visible
 
 
 ## UI-HOOKS.md name for set_target().

@@ -159,6 +159,21 @@ func player_info(id: String) -> Dictionary:
 	return {}
 
 
+## The match this room plays (room option target_score) in one line, "" without
+## one: "Match to 100 after 3 games: Alice 45 · Bob 30".
+func match_text() -> String:
+	var m := Protocol.room_match(room)
+	if m.is_empty():
+		return ""
+	var totals := Protocol.match_totals(m).map(func(t: Array) -> String: return "%s %d" % [player_name(t[0]), t[1]])
+	var rounds := Protocol.match_rounds(m)
+	if Protocol.match_over(m):
+		var winners := Protocol.match_winners(m).map(func(id: String) -> String: return player_name(id))
+		return "Match over, won by %s: %s" % [" and ".join(winners), " · ".join(totals)]
+	return "Match to %d after %d %s, lowest total wins: %s" % [
+		Protocol.match_target(m), rounds, "game" if rounds == 1 else "games", " · ".join(totals)]
+
+
 func phase() -> String:
 	return Protocol.phase(game)
 

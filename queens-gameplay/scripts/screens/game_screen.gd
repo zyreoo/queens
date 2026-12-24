@@ -43,6 +43,7 @@ const TableBackground = preload("res://scripts/ui/table_background.gd")
 const DeckStack = preload("res://scripts/ui/deck_stack.gd")
 const DiscardPile = preload("res://scripts/ui/discard_pile.gd")
 const CardSlot = preload("res://scripts/ui/card_slot.gd")
+const HandView = preload("res://scripts/ui/hand_view.gd")
 const CARD_SCENE := preload("res://scenes/card.tscn")
 const Device = preload("res://scripts/device.gd")
 const TouchTable = preload("res://scripts/ui/touch_table.gd")
@@ -133,6 +134,10 @@ var _pending_since_msec := 0
 var _last_state_rid := ""
 var _jack_pick := ""
 var _swap_pick := ""
+## Queen swap (queen_mode double_swap): the rival and card I chose first.
+var _queen_player := ""
+var _queen_card := ""
+var _choice: Control                    # HandView: the two cards of step queen_pick
 var _queens_armed := false
 var _arm_timer: Timer
 ## SNAP pressed: the next hand card I click is thrown in on this centre card.
@@ -259,6 +264,16 @@ func _build_center() -> void:
 	_discard_btn.tooltip_text = "Put the drawn card on the pile (its effect applies)."
 	_slot_column.add_child(_discard_btn)
 
+	_choice = HandView.new()
+	_choice.name = "QueenChoice"
+	_choice.card_size = _center_card
+	_choice.spacing = 12.0
+	_choice.custom_minimum_size = Vector2(_center_card.x * 2.0 + 12.0, _center_card.y)
+	_choice.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_choice.visible = false
+	_choice.card_clicked.connect(_on_choice_clicked)
+	_center_row.add_child(_choice)
+
 	_pile = DiscardPile.new()
 	_pile.name = "Discard"
 	_center_row.add_child(_pile)
@@ -375,9 +390,10 @@ func _unhandled_input(event: InputEvent) -> void:
 func _step_back() -> bool:
 	if _emote_popup.visible:
 		_close_emotes()
-	elif _snap_armed or not _jack_pick.is_empty() or not _swap_pick.is_empty() or _queens_armed or not _leave_timer.is_stopped():
+	elif _snap_armed or not _jack_pick.is_empty() or not _queen_player.is_empty() or not _swap_pick.is_empty() \
+			or _queens_armed or not _leave_timer.is_stopped():
 		_snap_armed = false
-		_jack_pick = ""
+		_clear_picks()
 		_swap_pick = ""
 		_queens_armed = false
 		_arm_timer.stop()
@@ -398,6 +414,10 @@ func refresh_prompts() -> void:
 func default_focus() -> Control:
 	if _can_draw() and not _snap_armed:
 		return _deck
+	if not _snap_armed:
+		for card in _choice.cards():
+			if card.clickable:
+				return card
 	for card in _hand.cards():
 		if card.clickable:
 			return card
@@ -468,7 +488,7 @@ func _reset_input() -> void:
 	_clear_pending()
 	_selection.clear()
 	_selection_sent = false
-	_jack_pick = ""
+	_clear_picks()
 	_swap_pick = ""
 	_snap_armed = false
 	_queens_armed = false
@@ -505,14 +525,13 @@ func _on_game_changed() -> void:
 	_prev = next
 	if not GameState.is_my_turn():
 		_queens_armed = false
-		_jack_pick = ""
+		_clear_picks()
 		_banner.cancel("YOUR TURN")  # queued or already playing: the turn has passed
 	if Protocol.step(game) != Protocol.STEP_DECIDE:
 		_swap_pick = ""
 	if Protocol.step(game) != Protocol.STEP_DRAW:
 		_queens_armed = false  # the server may have moved for us
-	if Protocol.step(game) != Protocol.STEP_JACK_SWAP:
-		_jack_pick = ""
+	_drop_stale_picks(next)
 	if next.phase != Protocol.PHASE_SELECTING and not _selection.is_empty():
 		_selection.clear()  # the initial picks must not stay raised all game
 	_render()
@@ -520,11 +539,29 @@ func _on_game_changed() -> void:
 		_deal_in()
 
 
+## The card I chose for a Jack, or the rival's for a Queen.
+func _clear_picks() -> void:
+	_jack_pick = ""
+	_queen_player = ""
+	_queen_card = ""
+
+
+## A pick outlives neither its step nor its card: a snap may take it meanwhile.
+func _drop_stale_picks(next: Dictionary) -> void:
+	if next.step != Protocol.STEP_JACK_SWAP or not next.hands.get(GameState.player_id, []).has(_jack_pick):
+		_jack_pick = ""
+	if next.step != Protocol.STEP_QUEEN_SWAP or not next.hands.get(_queen_player, []).has(_queen_card):
+		_queen_player = ""
+		_queen_card = ""
+	if not next.hands.get(GameState.player_id, []).has(_swap_pick):
+		_swap_pick = ""
+
+
 func _new_game() -> void:
 	_discards.clear()
 	_selection.clear()
 	_selection_sent = false
-	_jack_pick = ""
+	_clear_picks()
 	_peek_glow.clear()
 	_pile.set_cards([])
 	if _drawn_card != null:
@@ -576,17 +613,24 @@ func _diff_and_animate(prev: Dictionary, next: Dictionary) -> void:
 	if action_changed and Protocol.action_type(action) == Protocol.ACTION_SNAP:
 		_animate_snap(action)
 	if action_changed and Protocol.action_type(action) == Protocol.ACTION_JACK_SWAP:
-		_animate_jack_swap(action)
+		_animate_card_swap(Protocol.action_player(action), Protocol.action_card_id(action),
+			Protocol.action_to_player(action), Protocol.action_target_card_id(action), UI.COLOR_RED)
+	if action_changed and Protocol.action_type(action) == Protocol.ACTION_QUEEN_SWAP:
+		_animate_card_swap(Protocol.action_to_player(action), Protocol.action_target_card_id(action),
+			Protocol.action_second_player(action), Protocol.action_second_card_id(action), UI.COLOR_GOLD)
+	if action_changed and Protocol.action_type(action) == Protocol.ACTION_QUEEN_PICK:
+		_animate_queen_pick(action)
 
 	if prev.queens_by.is_empty() and not next.queens_by.is_empty():
 		_queue_queens_called(next.queens_by != me, GameState.player_name(next.queens_by), next.queens_by)
 
-	# Turn passed to me (phase playing, fresh step draw): banner -> pop the
+	# Turn passed to me (phase playing, at its first step): banner -> pop the
 	# things I can click -> sound, sequenced so they read as one beat.
-	if next.phase == Protocol.PHASE_PLAYING and next.turn == me and prev.turn != me and next.step == Protocol.STEP_DRAW:
+	if next.phase == Protocol.PHASE_PLAYING and next.turn == me and prev.turn != me \
+			and next.step in [Protocol.STEP_DRAW, Protocol.STEP_QUEEN_PICK]:
 		var turn_version: int = GameState.version
 		var still_my_turn := func() -> bool:
-			return GameState.is_my_turn() and Protocol.step(GameState.game) == Protocol.STEP_DRAW
+			return GameState.is_my_turn() and GameState.step() in [Protocol.STEP_DRAW, Protocol.STEP_QUEEN_PICK]
 		var q := Effects.queue()
 		q.then(func() -> void:
 			# Announce only while it is still true: the banner queue may be busy
@@ -672,7 +716,7 @@ func _animate_decision(prev: Dictionary, next: Dictionary, action: Dictionary) -
 			var effect := Protocol.action_effect(action)
 			var played := Protocol.action_card(action)
 			card.set_card(played if not played.is_empty() else {"id": prev.drawn_id})
-			if effect == Protocol.EFFECT_QUEEN:
+			if effect == Protocol.EFFECT_QUEEN and Protocol.queen_was_passed(GameState.game):
 				_animate_queen(card, Protocol.action_to_player(action))
 			else:
 				_fly_to_pile(card, played)
@@ -681,6 +725,8 @@ func _animate_decision(prev: Dictionary, next: Dictionary, action: Dictionary) -
 					_queue_float(_hand_center_of(Protocol.action_player(action)), "PEEK", UI.COLOR_INFO, 0.3)
 				elif effect == Protocol.EFFECT_JACK:
 					_queue_effect_banner("JACK", UI.COLOR_ERROR, "jack")
+				elif next.step in [Protocol.STEP_QUEEN_PICK, Protocol.STEP_QUEEN_SWAP]:
+					_queue_effect_banner("QUEEN", UI.COLOR_GOLD, "king")
 				else:
 					_queue_float(_pile_center(), _value_text(played, ""), COLOR_VALUE, 0.3)
 		Protocol.ACTION_SWAP:
@@ -789,11 +835,21 @@ func _animate_snap(action: Dictionary) -> void:
 	tw.tween_callback(temp.queue_free)
 
 
-func _animate_jack_swap(action: Dictionary) -> void:
-	var actor := Protocol.action_player(action)
-	var target := Protocol.action_to_player(action)
-	var a_id := Protocol.action_card_id(action)
-	var b_id := Protocol.action_target_card_id(action)
+## draw2: the kept card glides into the hand, the other one flies to the pile.
+func _animate_queen_pick(action: Dictionary) -> void:
+	var other := Protocol.action_card(action)
+	var kept: Vector2 = _choice.card_global_center(Protocol.action_card_id(action))
+	var hv = _hand_view_of(Protocol.action_player(action))
+	if hv != null:
+		hv.spawn_global = kept - _hand_card_size(Protocol.action_player(action)) / 2.0
+	AudioManager.play("card_slide")
+	if not other.is_empty():
+		var from: Vector2 = _choice.card_global_center(Protocol.card_id(other)) - _center_card / 2.0
+		_fly_to_pile(_temp_card(other, from, _center_card), other)
+
+
+## Jack: the actor's card and a rival's. Queen (double_swap): cards of two rivals.
+func _animate_card_swap(actor: String, a_id: String, target: String, b_id: String, color: Color) -> void:
 	# Nodes are still where the ids were before the swap (render runs after).
 	var a_from := _card_global_position(actor, a_id)
 	var b_from := _card_global_position(target, b_id)
@@ -809,8 +865,8 @@ func _animate_jack_swap(action: Dictionary) -> void:
 	# ...while two face-down ghosts with trails cross in the middle.
 	var ta := _temp_card({"id": a_id}, a_from, a_size)
 	var tb := _temp_card({"id": b_id}, b_from, b_size)
-	ta.set_glow(UI.COLOR_RED)
-	tb.set_glow(UI.COLOR_RED)
+	ta.set_glow(color)
+	tb.set_glow(color)
 	ta.play_fly_to(b_from + (b_size - a_size) / 2.0, func() -> void:
 		if is_instance_valid(ta):
 			ta.queue_free())
@@ -821,7 +877,7 @@ func _animate_jack_swap(action: Dictionary) -> void:
 	AudioManager.play("card_slide")
 	var q := Effects.queue()
 	q.add(0.15, func() -> void:
-		Effects.burst(mid, UI.COLOR_RED, 14)
+		Effects.burst(mid, color, 14)
 		Effects.float_text(mid + Vector2(0, -30), "SWAP", UI.COLOR_ERROR, 40))
 	q.add(0.2, func() -> void:
 		if hv_a != null:
@@ -1099,7 +1155,7 @@ func _render() -> void:
 ## The cursor goes where the next decision is made, once per decision.
 func _follow_decision() -> void:
 	var game: Dictionary = GameState.game
-	var now := "%s|%s|%s" % [_snap_armed, not _jack_pick.is_empty(), not _pending_rid.is_empty()]
+	var now := "%s|%s|%s|%s" % [_snap_armed, not _jack_pick.is_empty(), not _queen_player.is_empty(), not _pending_rid.is_empty()]
 	if GameState.is_my_turn():
 		now += "|%s|%s" % [Protocol.step(game), Protocol.turn_player(game)]
 	elif Protocol.phase(game) == Protocol.PHASE_SELECTING:
@@ -1122,7 +1178,20 @@ func _can_draw() -> bool:
 		and Protocol.phase(GameState.game) == Protocol.PHASE_PLAYING
 
 
-func _layout_seats(_game: Dictionary, turn: String, phase: String, step: String, my_turn: bool) -> void:
+## Whether I may choose a card of this rival right now: the second half of a Jack
+## swap, or either half of a Queen swap. Never from the locked hand of the player
+## who called QUEENS (the server answers hand_locked) or from an empty one.
+func _can_pick_from(id: String) -> bool:
+	var hand: Dictionary = GameState.hand_of(id)
+	if not _pending_rid.is_empty() or id == GameState.player_id \
+			or Protocol.hand_locked(hand) or Protocol.hand_cards(hand).is_empty():
+		return false
+	if GameState.my_step_is(Protocol.STEP_JACK_SWAP):
+		return not _jack_pick.is_empty()
+	return GameState.my_step_is(Protocol.STEP_QUEEN_SWAP) and id != _queen_player
+
+
+func _layout_seats(_game: Dictionary, turn: String, phase: String, _step: String, _my_turn: bool) -> void:
 	var order: Array = GameState.seat_order()
 	var me: String = GameState.player_id
 	var my_index := order.find(me)
@@ -1141,7 +1210,7 @@ func _layout_seats(_game: Dictionary, turn: String, phase: String, step: String,
 			slots = ["left", "right"]
 		_:
 			slots = ["left", "top", "right"]
-	var jack_targeting := my_turn and step == Protocol.STEP_JACK_SWAP and not _jack_pick.is_empty() and _pending_rid.is_empty()
+	var pickable: Array = opponents.filter(_can_pick_from)
 	for i in opponents.size():
 		var id: String = opponents[i]
 		var seat = _seats.get(id)
@@ -1168,10 +1237,19 @@ func _layout_seats(_game: Dictionary, turn: String, phase: String, step: String,
 			hv.spawn_global = _deck.top_global_position()
 		seat.update_seat(id, GameState.player_name(id), hand, GameState.player_info(id), id == turn, status_text)
 		hv.spawn_global = _deck.top_global_position()
-		if seat.is_target() != jack_targeting:
-			seat.set_target(jack_targeting)
+		if seat.is_target() != pickable.has(id):
+			seat.set_target(pickable.has(id))
+		for card in hv.cards():
+			var first: bool = id == _queen_player and card.card_id == _queen_card
+			card.selected = first
+			if first:  # a click on it takes the pick back
+				card.set_interaction(false, _pending_rid.is_empty())
+				card.set_glow(UI.COLOR_GOLD)
+			elif not pickable.has(id):
+				card.set_interaction(false, false)
+				card.set_glow(Color(0, 0, 0, 0))
 	if _touch != null:
-		_touch.seats_changed(_seats, jack_targeting)
+		_touch.seats_changed(_seats, pickable, _queen_player if _pending_rid.is_empty() else "")
 
 
 func _render_center(game: Dictionary, phase: String, step: String, my_turn: bool, pending: bool) -> void:
@@ -1199,6 +1277,18 @@ func _render_center(game: Dictionary, phase: String, step: String, my_turn: bool
 	_discard_btn.disabled = pending
 	if _pile_flights == 0:
 		_apply_center(_snapshot(game), false)
+	# Queen, draw2: two cards take the place of the drawn one. Everybody sees the
+	# backs, only the player who chooses sees the faces.
+	var choosing := step == Protocol.STEP_QUEEN_PICK and phase == Protocol.PHASE_PLAYING
+	_choice.visible = choosing
+	_slot_column.visible = not choosing
+	if _choice.spawn_global == null:
+		_choice.spawn_global = _deck.top_global_position()
+	_choice.set_cards(Protocol.queen_cards(game) if choosing else [])
+	for card in _choice.cards():
+		card.set_interaction(false, my_turn and not pending)
+		card.pending = pending and card.card_id == _pending_card
+		card.set_glow(Color(UI.COLOR_GOLD, 0.7) if my_turn and not pending else Color(0, 0, 0, 0))
 
 
 func _render_hand(game: Dictionary, phase: String, step: String, my_turn: bool, pending: bool) -> void:
@@ -1275,6 +1365,13 @@ func _render_status(phase: String, step: String, turn: String, my_turn: bool, pe
 				Protocol.STEP_JACK_SWAP:
 					text = "Jack! Pick one of your cards to swap" if _jack_pick.is_empty() else "Now pick a rival's card"
 					color = UI.COLOR_ERROR
+				Protocol.STEP_QUEEN_PICK:
+					text = "Queen! Keep one of these two cards" if _choice.count() > 1 else "Queen! Take this card"
+				Protocol.STEP_QUEEN_SWAP:
+					text = "Queen! Pick a card of one rival" if _queen_player.is_empty() \
+						else "Now pick a card of another rival to swap it with"
+				_:
+					text = "This version does not know this step. The server plays it when the time is up."
 		else:
 			match step:
 				Protocol.STEP_DRAW:
@@ -1287,6 +1384,12 @@ func _render_status(phase: String, step: String, turn: String, my_turn: bool, pe
 				Protocol.STEP_JACK_SWAP:
 					text = "%s is swapping a card (Jack)…" % who
 					color = UI.COLOR_ERROR
+				Protocol.STEP_QUEEN_PICK:
+					text = "%s keeps one of two cards (Queen)…" % who
+				Protocol.STEP_QUEEN_SWAP:
+					text = "%s is swapping two rivals' cards (Queen)…" % who
+				_:
+					text = "%s is playing…" % who
 	elif phase == Protocol.PHASE_FINISHED:
 		text = "Game over"
 	if _snap_armed:
@@ -1314,7 +1417,15 @@ func _describe_action(a: Dictionary) -> String:
 			match Protocol.action_effect(a):
 				Protocol.EFFECT_QUEEN:
 					var to := Protocol.action_to_player(a)
-					text = "%s passed the %s to %s" % [who, card_text, "you" if to == GameState.player_id else GameState.player_name(to)]
+					var whom: String = "you" if to == GameState.player_id else GameState.player_name(to)
+					if Protocol.queen_was_passed(GameState.game):
+						text = "%s passed the %s to %s" % [who, card_text, whom]
+					elif not to.is_empty():
+						text = "%s discarded the %s: two cards for %s" % [who, card_text, whom]
+					elif GameState.step() == Protocol.STEP_QUEEN_SWAP:
+						text = "%s discarded the %s: a blind swap between two rivals" % [who, card_text]
+					else:
+						text = "%s discarded the %s: no effect" % [who, card_text]
 				Protocol.EFFECT_KING:
 					text = "%s discarded the %s: a peek" % [who, card_text]
 				Protocol.EFFECT_JACK:
@@ -1332,6 +1443,14 @@ func _describe_action(a: Dictionary) -> String:
 		Protocol.ACTION_JACK_SWAP:
 			var to := Protocol.action_to_player(a)
 			text = "%s swapped a card with %s" % [who, "you" if to == GameState.player_id else GameState.player_name(to)]
+		Protocol.ACTION_QUEEN_PICK:
+			var refused := Protocol.action_card(a)
+			text = "%s kept a card" % who if refused.is_empty() \
+				else "%s kept a card and refused the %s" % [who, Protocol.card_name(refused)]
+		Protocol.ACTION_QUEEN_SWAP:
+			var pair := [Protocol.action_to_player(a), Protocol.action_second_player(a)].map(func(id: String) -> String:
+				return "you" if id == GameState.player_id else GameState.player_name(id))
+			text = "%s swapped a card between %s and %s" % [who, pair[0], pair[1]]
 	if Protocol.action_reshuffled(a):
 		text += "  (deck reshuffled)"
 	return text
@@ -1537,15 +1656,37 @@ func _on_hand_card_clicked(card: Control) -> void:
 			_render()
 
 
+## Step queen_pick: this one stays with me.
+func _on_choice_clicked(card: Control) -> void:
+	if not GameState.my_step_is(Protocol.STEP_QUEEN_PICK) or not _can_act():
+		return
+	Effects.juice_up(card, 0.25, 0.06, 0.35)
+	AudioManager.play("card_pick")
+	_send(Protocol.queen_pick(card.card_id), card.card_id)
+
+
 func _on_seat_card_clicked(seat: PanelContainer, card: Control) -> void:
 	Effects.juice_up(card, 0.3, 0.08, 0.35)
-	if _jack_pick.is_empty() or not _can_act():
+	if not _can_act():
 		return
-	if not (GameState.is_my_turn() and Protocol.step(GameState.game) == Protocol.STEP_JACK_SWAP):
+	if seat.player_id == _queen_player and card.card_id == _queen_card:
+		_clear_picks()  # the first card of a Queen swap, clicked again
+		_render()
+		return
+	if not _can_pick_from(seat.player_id):
+		return
+	if GameState.my_step_is(Protocol.STEP_QUEEN_SWAP) and _queen_player.is_empty():
+		_queen_player = seat.player_id
+		_queen_card = card.card_id
+		AudioManager.play("card_pick")
+		_render()
 		return
 	for s in _seats.values():
 		s.set_target(false)
-	_send(Protocol.jack_swap(_jack_pick, seat.player_id, card.card_id), _jack_pick)
+	if GameState.my_step_is(Protocol.STEP_QUEEN_SWAP):
+		_send(Protocol.queen_swap(_queen_player, _queen_card, seat.player_id, card.card_id), _queen_card)
+	else:
+		_send(Protocol.jack_swap(_jack_pick, seat.player_id, card.card_id), _jack_pick)
 
 
 func _on_drawn_drag_moved(_card: Control, global_pos: Vector2) -> void:
@@ -1638,7 +1779,7 @@ func _on_server_error(msg: Dictionary) -> void:
 	if _selection_sent:
 		_selection.clear()
 		_selection_sent = false
-	_jack_pick = ""
+	_clear_picks()
 	_queens_armed = false
 	for s in _seats.values():
 		s.set_target(false)

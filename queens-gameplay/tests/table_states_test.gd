@@ -199,7 +199,12 @@ func _run() -> void:
 
 	await _test_snap()
 	await _test_hands()
+	await _test_queen_pick()
+	await _test_queen_swap()
+	await _test_queen_to_center()
+	await _test_locked_hands()
 	await _test_result_hands()
+	await _test_match()
 
 	print("[states] %d checks, %d failed" % [checks, failures])
 	quit(1 if failures > 0 else 0)
@@ -272,6 +277,12 @@ func _test_snap() -> void:
 
 # --- hands of every size --------------------------------------------------------------------
 
+## --shots=1: a picture of what is on the screen (needs a window).
+func _shot(label: String) -> void:
+	if AppConfig.cmdline_value("shots") == "1":
+		root.get_node("Effects").save_screenshot(label)
+
+
 ## The box around a control on the screen, its rotation and scale included.
 func _box(c: Control) -> Rect2:
 	return c.get_global_transform() * Rect2(Vector2.ZERO, c.size)
@@ -312,8 +323,7 @@ func _check_table(label: String) -> void:
 	await _settled(hand)
 	for seat in table.get("_seats").values():
 		await _settled(seat.hand_view)
-	if AppConfig.cmdline_value("shots") == "1":
-		root.get_node("Effects").save_screenshot(label.replace(" ", "_").replace(",", ""))
+	_shot(label.replace(" ", "_").replace(",", ""))
 	var parts := _parts()
 	for a in parts:
 		check(screen.encloses(parts[a]), "%s: %s %s leaves the screen" % [label, a, parts[a]])
@@ -384,6 +394,259 @@ func _wide(n: int) -> void:
 		await _check_table("%d cards, wide, turn of %s" % [n, turn])
 
 
+# --- queen_mode ---------------------------------------------------------------------------
+
+## The last action in words, as the table tells it.
+func _log_text() -> String:
+	return str(table.call("_describe_action", Protocol.last_action(gs.game)))
+
+
+func _status_text() -> String:
+	return table.get("_status").text
+
+
+func _clickable(hand: Control) -> Array:
+	return hand.cards().filter(func(c: Control) -> bool: return c.clickable).map(func(c: Control) -> String: return c.card_id)
+
+
+## Which rivals' cards I can click, by player.
+func _open_seats() -> Array:
+	var out: Array = []
+	for id in table.get("_seats"):
+		if not _clickable(table.get("_seats")[id].hand_view).is_empty():
+			out.append(id)
+	out.sort()
+	return out
+
+
+## Clicks a rival's card the way this device does it.
+func _tap_rival(id: String, index := 0) -> void:
+	var touch = table.get("_touch")
+	if Device.is_phone():
+		if not touch.is_zoomed():
+			check(touch.get("_hits")[id].visible, "the seat of %s can be tapped" % id)
+			touch.get("_hits")[id].pressed.emit()
+		check(touch.is_zoomed(), "the cards of %s open large" % id)
+	var seat: Control = table.get("_seats")[id]
+	seat.hand_view.card_clicked.emit(seat.hand_view.cards()[index])
+	await wait(0.1)
+
+
+func _test_queen_pick() -> void:
+	var faces := [{"id": "q1", "suit": "Clubs", "rank": 3, "points": 3}, {"id": "q2", "suit": "Hearts", "rank": 8, "points": 8}]
+	var queen := {"type": "discard", "player_id": "p3", "to_player_id": "p0", "effect": "queen",
+		"card": {"id": "x1", "suit": "Hearts", "rank": 12, "points": 0}}
+	var center := {"id": "x1", "suit": "Hearts", "rank": 12, "points": 0}
+	await show(_game([4, 4, 4, 4], "decide", "p3", {}), 4)
+	var choice: Control = table.get("_choice")
+	check(not choice.is_visible_in_tree(), "no choice outside the step")
+	await show(_game([4, 4, 4, 4], "queen_pick", "p0", {"queen_cards": faces, "last_action": queen, "center_card": center}), 4)
+	await _settled(choice)
+	check(choice.is_visible_in_tree(), "the two cards are shown")
+	eq(choice.cards().map(func(c: Control) -> int: return c.rank), [3, 8], "with their faces")
+	eq(_clickable(choice), ["q1", "q2"], "both can be chosen")
+	eq(_clickable(table.get("_hand")), [], "my hand cannot")
+	check(_status_text().contains("Keep one"), "the status says what to do: '%s'" % _status_text())
+	check(choice.cards().has(table.default_focus()), "keys and pads start on the two cards")
+	for part in ["_deck", "_pile", "_hand"]:
+		for card in choice.cards():
+			check(not _box(card).grow(-3.0).intersects(_box(table.get(part)).grow(-1.0)), "choice %s does not lie on %s" % [_box(card), part])
+	for card in choice.cards():
+		check(Rect2(Vector2.ZERO, main.size).encloses(_box(card)), "the choice is on the screen")
+	await wait(0.6)
+	_shot("queen_pick")
+	received.clear()
+	choice.card_clicked.emit(choice.cards()[1])
+	check(await until(func() -> bool: return sent("queen_pick").size() == 1), "the choice is sent")
+	eq(sent("queen_pick").map(func(m: Dictionary) -> String: return m.card_id), ["q2"], "with the card I keep")
+	choice.card_clicked.emit(choice.cards()[0])
+	await wait(0.1)
+	eq(sent("queen_pick").size(), 1, "once")
+
+	# The kept card is in my hand, the other on the pile, and I play my turn.
+	var after := _game([4, 4, 4, 4], "draw", "p0", {"center_card": faces[0],
+		"last_action": {"type": "queen_pick", "player_id": "p0", "card_id": "q2", "card": faces[0]}})
+	after.hands[0].cards.append({"id": "q2"})
+	_state(after, 4, sent("queen_pick")[0].request_id)
+	check(await until(func() -> bool: return not choice.is_visible_in_tree()), "the choice goes away")
+	eq(table.get("_hand").count(), 5, "my hand grew by the card")
+	eq(table.get("_pending_rid"), "", "and I can play on")
+	check(table.call("_can_draw"), "by drawing")
+
+	# One card left in the deck, and somebody else's choice.
+	await show(_game([4, 4, 4, 4], "queen_pick", "p0", {"queen_cards": [faces[0]]}), 4)
+	eq(_clickable(choice), ["q1"], "a single card can be taken")
+	await show(_game([4, 4, 4, 4], "queen_pick", "p1", {"queen_cards": [{"id": "q1"}, {"id": "q2"}]}), 4)
+	eq([choice.count(), _clickable(choice)], [2, []], "a rival's two cards are face down and not mine to click")
+	check(not choice.cards()[0].face_up, "face down")
+	check(_status_text().contains("Maximiliana"), "the status names who chooses: '%s'" % _status_text())
+	received.clear()
+
+
+func _test_queen_swap() -> void:
+	# p2 has no cards, p3 is locked in the second half.
+	await show(_game([4, 4, 0, 4], "queen_swap", "p0"), 4)
+	eq(_open_seats(), ["p1", "p3"], "every rival with cards can be chosen first")
+	eq(_clickable(table.get("_hand")), [], "my own cards cannot")
+	check(_status_text().contains("one rival"), "the status asks for the first card: '%s'" % _status_text())
+	check(table.default_focus() != null and table.default_focus().is_visible_in_tree(), "keys and pads start somewhere")
+	received.clear()
+	await _tap_rival("p1", 2)
+	eq(sent("queen_swap").size(), 0, "one card is not a swap yet")
+	await wait(0.4)
+	_shot("queen_swap")
+	check(_status_text().contains("another rival"), "the status asks for the second: '%s'" % _status_text())
+	eq(_open_seats().has("p3"), true, "another rival can follow")
+	eq(_clickable(table.get("_seats")["p1"].hand_view), ["c1_2"], "of the first one only the chosen card, to take it back")
+	check(table.get("_seats")["p1"].hand_view.cards()[2].selected, "which is marked")
+
+	# Take it back, then choose again.
+	if Device.is_phone():
+		table.get("_touch").close_zoom()
+	check(table.call("_step_back"), "back undoes the first choice")
+	await wait(0.1)
+	eq(_open_seats(), ["p1", "p3"], "and both are open again")
+	await _tap_rival("p1", 1)
+	await _tap_rival("p3", 0)
+	check(await until(func() -> bool: return sent("queen_swap").size() == 1), "two cards are a swap")
+	if sent("queen_swap").size() == 1:
+		var m: Dictionary = sent("queen_swap")[0]
+		eq([m.target_player_id, m.target_card_id, m.second_player_id, m.second_card_id], ["p1", "c1_1", "p3", "c3_0"], "of these two")
+		eq(_open_seats(), [], "nothing can be clicked while it is under way")
+		var after := _game([4, 4, 0, 4], "draw", "p1", {"last_action": {"type": "queen_swap", "player_id": "p0",
+			"to_player_id": "p1", "target_card_id": "c1_1", "second_player_id": "p3", "second_card_id": "c3_0"}})
+		after.hands[1].cards[1] = {"id": "c3_0"}
+		after.hands[3].cards[0] = {"id": "c1_1"}
+		_state(after, 4, m.request_id)
+		check(await until(func() -> bool: return table.get("_pending_rid") == ""), "the swap is done")
+		check(_log_text().contains("Maximiliana") and _log_text().contains("Wilhelmina"),
+			"the log names both: '%s'" % _log_text())
+	await wait(0.8)
+
+	# A snap takes the card I chose first: choose again.
+	await show(_game([4, 4, 4, 4], "queen_swap", "p0"), 4)
+	await _tap_rival("p1", 3)
+	eq(table.get("_queen_card"), "c1_3", "chosen")
+	await show(_game([4, 3, 4, 4], "queen_swap", "p0"), 4)
+	eq([table.get("_queen_card"), _open_seats()], ["", ["p1", "p2", "p3"]], "a card that is gone is no longer chosen")
+
+	await show(_game([4, 4, 4, 4], "queen_swap", "p2"), 4)
+	eq(_open_seats(), [], "a rival's swap is not mine to click")
+	check(_status_text().contains("Bob"), "the status names them: '%s'" % _status_text())
+	received.clear()
+
+
+## A Queen that stays in the center: the other two modes, or no hand to take it.
+func _test_queen_to_center() -> void:
+	var card := {"id": "x9", "suit": "Spades", "rank": 12, "points": 0}
+	var action := {"type": "discard", "player_id": "p1", "effect": "queen", "card": card}
+	await show(_game([4, 4, 4, 4], "decide", "p1"), 4)
+	await show(_game([4, 4, 4, 4], "draw", "p2", {"center_card": card, "last_action": action}), 4)
+	await wait(1.2)
+	check(_log_text().contains("no effect"), "it is not passed to nobody: '%s'" % _log_text())
+	eq(table.get("_pile").get("_order").back(), "x9", "it lies on the pile")
+
+	# classic: it goes into the next hand.
+	var passed := action.duplicate()
+	passed["to_player_id"] = "p2"
+	passed["card"] = {"id": "y9", "suit": "Clubs", "rank": 12, "points": 0}
+	await show(_game([4, 4, 5, 4], "draw", "p2", {"center_card": card, "last_action": passed}), 4)
+	check(_log_text().contains("passed the") and _log_text().contains("Bob"),
+		"classic still passes it on: '%s'" % _log_text())
+
+
+# --- locked hands --------------------------------------------------------------------------
+
+## p1 called QUEENS: their hand is locked and answers hand_locked.
+func _locked_game(step: String, extra := {}) -> Dictionary:
+	var game := _game([4, 4, 4, 4], step, "p0", extra)
+	game["queens_called_by"] = "p1"
+	game["final_turns_left"] = 2
+	game["hands"][1]["locked"] = true
+	return game
+
+
+func _test_locked_hands() -> void:
+	await show(_locked_game("draw"), 4)
+	var seats: Dictionary = table.get("_seats")
+	for id in seats:
+		eq(seats[id].get("_lock_chip").is_visible_in_tree(), id == "p1", "LOCKED on the plaque of %s" % id)
+	await _check_table("locked")
+
+	await show(_locked_game("jack_swap"), 4)
+	table.get("_hand").card_clicked.emit(table.get("_hand").cards()[0])
+	await wait(0.1)
+	eq(_open_seats(), ["p2", "p3"], "a Jack cannot aim at the locked hand")
+	check(not seats["p1"].is_target(), "which has no red frame")
+	received.clear()
+	seats["p1"].hand_view.card_clicked.emit(seats["p1"].hand_view.cards()[0])
+	await wait(0.2)
+	eq(sent("jack_swap").size(), 0, "and a click there sends nothing")
+	await _tap_rival("p2")
+	check(await until(func() -> bool: return sent("jack_swap").size() == 1), "another rival works")
+	table.call("_clear_pending")
+
+	await show(_locked_game("queen_swap"), 4)
+	eq(_open_seats(), ["p2", "p3"], "a Queen cannot either")
+	await show(_game([4, 4, 4, 4], "draw", "p0"), 4)
+	check(not seats["p1"].get("_lock_chip").visible, "the chip goes with the next game")
+	received.clear()
+
+
+## The totals of a match, on the result screen and in the lobby.
+func _test_match() -> void:
+	var totals := [{"player_id": "p0", "total": 45}, {"player_id": "p1", "total": 130}, {"player_id": "p2", "total": 118}, {"player_id": "p3", "total": 99}]
+	var running := {"target_score": 200, "rounds": 3, "totals": totals, "over": false, "winners": null}
+	var players: Array = []
+	for i in 4:
+		players.append({"player_id": "p%d" % i, "score": 9, "hand_points": 9, "hand": [{"id": "c%d" % i, "suit": "Hearts", "rank": 9, "points": 9}]})
+	var options := {"target_score": 200, "queen_mode": "draw2"}
+	gs.acknowledge_result()
+	check(await until(func() -> bool: return main.get("_current_name") == "lobby"), "back in the lobby")
+	var in_match := func(m: Dictionary) -> void:
+		_state(_game([1, 1, 1, 1], "draw"), 4, "", options, 0, {"match": m})
+		check(await until(func() -> bool: return main.get("_current_name") == "game"), "a game of the match")
+		_state(_finished(players), 4, "", options, 0, {"match": m})
+		check(await until(func() -> bool: return main.get("_current_name") == "result"), "its result")
+	await in_match.call(running)
+	_check_match_line("after 3 games", ["45", "130", "118", "99", "200"])
+	var over := running.duplicate()
+	over.merge({"over": true, "winners": ["p0"], "rounds": 4}, true)
+	gs.acknowledge_result()
+	await in_match.call(over)
+	await wait(0.3)
+	main.get("_current").call("skip")
+	await wait(1.0)
+	_check_match_line("Match over", ["Bartholomew", "45"])
+	_shot("match_result")
+	check(Rect2(Vector2.ZERO, main.size).encloses(_box(main.get("_current").get("_again_btn"))), "Play again is still on the screen")
+
+	gs.acknowledge_result()
+	check(await until(func() -> bool: return main.get("_current_name") == "lobby"), "the lobby after the match")
+	await wait(1.2)
+	_check_match_line("Match over", ["130"])
+	var shown: Dictionary = main.get("_current").get("_option_controls")
+	check(shown.get("target_score") is Label and (shown.get("target_score") as Label).text.contains("200"), "the host reads the target")
+	check(shown.get("queen_mode") is Label and (shown.get("queen_mode") as Label).text.contains("keeps 1 of 2"), "and the Queen rule")
+	_shot("match_lobby")
+	for b in ["_ready_btn", "_leave_btn"]:
+		check(Rect2(Vector2.ZERO, main.size).encloses(_box(main.get("_current").get(b))), "lobby: %s is on the screen" % b)
+	# Standard rules: nothing more is shown than before.
+	_state({}, 4, "", {"target_score": 0, "queen_mode": "classic"})
+	check(await until(func() -> bool: return not main.get("_current").get("_option_controls").has("queen_mode")), "standard values are not listed")
+	check(not main.get("_current").get("_option_controls").has("target_score"), "nor is a target of 0")
+	check(not main.get("_current").find_child("MatchTotals", true, false).visible, "nor a match line")
+
+
+func _check_match_line(start: String, parts: Array) -> void:
+	var line := main.get("_current").find_child("MatchTotals", true, false) as Label
+	check(line != null and line.is_visible_in_tree() and line.text.contains(start), "the match line says '%s': %s" % [start, line.text if line != null else "missing"])
+	for part in parts:
+		check(line != null and line.text.contains(part), "the match line has %s" % part)
+	if line != null:
+		check(Rect2(Vector2.ZERO, main.size).encloses(_box(line).grow(-2.0)), "the match line fits: %s" % _box(line))
+
+
 ## The result screen with an empty hand and with 12 cards.
 func _test_result_hands() -> void:
 	var players: Array = []
@@ -408,8 +671,7 @@ func _test_result_hands() -> void:
 			check(_box(panel).grow(2.0).encloses(_box(card).grow(-3.0)), "result: %s %s is inside its plaque %s" % [card.card_id, _box(card), _box(panel)])
 		if plaques[i]["hand"].count() > 1:
 			check(_strip(plaques[i]["hand"]) >= 18.0, "result: plaque %d shows %.0f px of each card" % [i, _strip(plaques[i]["hand"])])
-	if AppConfig.cmdline_value("shots") == "1":
-		root.get_node("Effects").save_screenshot("result")
+	_shot("result")
 	check(screen.encloses(_box(result.get("_again_btn"))), "result: Play again %s is on the screen" % _box(result.get("_again_btn")))
 
 

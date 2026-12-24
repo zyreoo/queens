@@ -21,6 +21,9 @@ extends SceneTree
 ## both go back to the lobby of the Quick Play table, which has no host, check
 ## that nobody is offered a host control, and start the next game with Ready.
 ## Prints "REMATCH ok" when that game starts.
+## --options=JSON (host) sets room options in the lobby, e.g. {"queen_mode":"draw2"}.
+## --until=ACTION plays without calling QUEENS until somebody did that
+## (last_action.type, e.g. queen_pick), then calls it; fails if it never came.
 ## --shots=1 saves a screenshot (Effects.save_screenshot) ~0.7 s after every
 ## state change and after the final animations, named by phase/step.
 ## --act-delay=S waits S seconds before acting (lets animations play).
@@ -38,6 +41,10 @@ var ai := 0
 var quick := false
 var fill := false
 var rematch := ""
+var options := {}
+var options_sent := false
+var until_action := ""
+var actions_seen := {}
 var results := 0
 var again_sent := false
 var lobby_checked := false
@@ -75,6 +82,12 @@ func _initialize() -> void:
 	quick = AppConfig.cmdline_value("quick") == "1"
 	fill = AppConfig.cmdline_value("fill") == "1"
 	rematch = AppConfig.cmdline_value("rematch")
+	until_action = AppConfig.cmdline_value("until")
+	var o: Variant = JSON.parse_string(AppConfig.cmdline_value("options")) if not AppConfig.cmdline_value("options").is_empty() else {}
+	options = o if o is Dictionary else {}
+	for key in options:  # JSON numbers are floats here, the server wants whole ones
+		if options[key] is float:
+			options[key] = int(options[key])
 	ai = int(AppConfig.cmdline_value("ai"))
 	shots = AppConfig.cmdline_value("shots") == "1"
 	var d := AppConfig.cmdline_value("act-delay")
@@ -96,6 +109,7 @@ func _on_game_changed() -> void:
 		return
 	var game: Dictionary = gs.game
 	var a := Protocol.last_action(game)
+	actions_seen[Protocol.action_type(a)] = true
 	var tag := "%s_%s" % [Protocol.phase(game), Protocol.step(game)]
 	if Protocol.action_type(a) == Protocol.ACTION_DISCARD and Protocol.action_effect(a) != Protocol.EFFECT_NONE:
 		tag += "_" + Protocol.action_effect(a)
@@ -220,6 +234,17 @@ func _lobby(screen: Node, gs: Node) -> void:
 			_log("turn on fill with bots")
 			box.button_pressed = true
 		return
+	if role == "host" and not options.is_empty():
+		var now := Protocol.room_options(gs.room)
+		if not options_sent:
+			options_sent = true
+			_log("set options %s" % options)
+			root.get_node("Network").send(Protocol.set_options(options))
+		if errors > 0:
+			_finish(1)
+			return
+		if options.keys().any(func(k: String) -> bool: return now.get(k) != options[k]):
+			return
 	var me: Dictionary = gs.player_info(gs.player_id)
 	if me.is_empty() or Protocol.player_ready(me):
 		return
@@ -289,7 +314,8 @@ func _game(screen: Node, gs: Node) -> void:
 	match step:
 		Protocol.STEP_DRAW:
 			draws += 1
-			if queens_after > 0 and draws >= queens_after and Protocol.queens_called_by(game).is_empty():
+			if (actions_seen.has(until_action) if not until_action.is_empty() else queens_after > 0 and draws >= queens_after) \
+					and Protocol.can_call_queens(game) and Protocol.queens_called_by(game).is_empty():
 				_log("call QUEENS (press twice)")
 				screen.call("_on_queens_pressed")
 				screen.call("_on_queens_pressed")
@@ -333,6 +359,23 @@ func _game(screen: Node, gs: Node) -> void:
 			_log("jack swap with %s" % seat.player_id)
 			screen.call("_on_hand_card_clicked", hand_view.cards()[0])
 			screen.call("_on_seat_card_clicked", seat, their[0])
+		Protocol.STEP_QUEEN_PICK:
+			var choice = screen.get("_choice")
+			if choice.cards().is_empty() or choice.cards().any(func(c: Control) -> bool: return not c.clickable or c.rank == 0):
+				_log("FAIL: the Queen's two cards cannot be chosen")
+				_finish(1)
+				return
+			_log("queen pick: keep %s" % _cname(choice.cards()[0]))
+			choice.card_clicked.emit(choice.cards()[0])
+		Protocol.STEP_QUEEN_SWAP:
+			for i in 2:
+				var open: Array = (screen.get("_seats") as Dictionary).values().filter(func(s: Control) -> bool: return s.is_target())
+				if open.is_empty():
+					_log("FAIL: no rival to choose for the Queen swap")
+					_finish(1)
+					return
+				_log("queen swap: a card of %s" % open[0].player_id)
+				open[0].hand_view.card_clicked.emit(open[0].hand_view.cards()[0])
 
 
 ## "first" plays again at once and waits in the lobby; "second" follows when it
@@ -365,6 +408,17 @@ func _result(screen: Node, gs: Node) -> void:
 		", ".join(scores), seen_effects.keys()])
 	if shots:
 		_shot("result")
+	if not until_action.is_empty() and not actions_seen.has(until_action):
+		_log("FAIL: nobody played %s" % until_action)
+		_finish(1)
+		return
+	if not Protocol.room_match(gs.room).is_empty():
+		var line := screen.find_child("MatchTotals", true, false) as Label
+		if line == null or not line.is_visible_in_tree():
+			_log("FAIL: the match totals are not shown")
+			_finish(1)
+			return
+		_log("match: %s" % line.text)
 	if not rematch.is_empty() and Protocol.result_reason(res) != Protocol.REASON_ABANDONED:
 		return
 	gs.leave_room()

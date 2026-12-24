@@ -111,6 +111,13 @@ func _ready() -> void:
 	_reason.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_reason.modulate.a = 0.0
 	_col.add_child(_reason)
+	var match_text: String = GameState.match_text()
+	if not match_text.is_empty():
+		var line := UI.label(match_text, UI.FS_SMALL + 4, UI.COLOR_GOLD_LIGHT)
+		line.name = "MatchTotals"
+		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_col.add_child(line)
 
 	if _two_columns():
 		var grid := GridContainer.new()

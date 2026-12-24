@@ -41,6 +41,8 @@ const C_DISCARD_DRAWN := "discard_drawn"
 const C_SWAP_DRAWN := "swap_drawn"
 const C_KING_PEEK := "king_peek"
 const C_JACK_SWAP := "jack_swap"
+const C_QUEEN_PICK := "queen_pick"
+const C_QUEEN_SWAP := "queen_swap"
 const C_PING := "ping"
 const C_ADD_BOT := "add_bot"
 const C_REMOVE_BOT := "remove_bot"
@@ -99,6 +101,8 @@ const STEP_DRAW := "draw"
 const STEP_DECIDE := "decide"
 const STEP_KING_PEEK := "king_peek"
 const STEP_JACK_SWAP := "jack_swap"
+const STEP_QUEEN_PICK := "queen_pick"   # room option queen_mode: draw2
+const STEP_QUEEN_SWAP := "queen_swap"   # room option queen_mode: double_swap
 const REASON_QUEENS := "queens"
 const REASON_DECK_EMPTY := "deck_empty"
 const REASON_ABANDONED := "abandoned"
@@ -112,6 +116,8 @@ const ACTION_SWAP := "swap"
 const ACTION_SNAP := "snap"
 const ACTION_KING_PEEK := "king_peek"
 const ACTION_JACK_SWAP := "jack_swap"
+const ACTION_QUEEN_PICK := "queen_pick"
+const ACTION_QUEEN_SWAP := "queen_swap"
 const EFFECT_NONE := "none"
 const EFFECT_KING := "king"
 const EFFECT_JACK := "jack"
@@ -141,6 +147,8 @@ const DEFAULT_BOT_LEVEL := "medium"
 ## Room options the lobby can edit, in display order. An option is shown only
 ## when the server lists it in room.options, so an entry may be added before the
 ## server has it. No `values` = an on/off option.
+## `default`: read only here, and shown only when the room has another value, so
+## that nobody is surprised by a rule the lobby cannot set.
 const ROOM_OPTIONS := [
 	{"key": "turn_seconds", "label": "Turn", "values": [10, 15, 20, 30, 45, 60, 90, 120], "format": "%d s"},
 	{"key": "fill_with_bots", "label": "Fill with bots"},
@@ -149,6 +157,9 @@ const ROOM_OPTIONS := [
 	{"key": "hand_size", "label": "Cards", "values": [4, 6]},
 	{"key": "failed_call_penalty", "label": "Failed QUEENS", "values": [0, 5, 10, 20], "format": "+%d"},
 	{"key": "no_queens_first_lap", "label": "No QUEENS on lap 1"},
+	{"key": "queen_mode", "label": "Queen", "default": "classic",
+		"names": {"draw2": "next player keeps 1 of 2 cards", "double_swap": "swaps two rivals' cards"}},
+	{"key": "target_score", "label": "Match to", "default": 0, "format": "%d points"},
 ]
 
 const MIN_PLAYERS := 2
@@ -268,6 +279,17 @@ static func king_peek(card_id: String) -> Dictionary:
 static func jack_swap(card_id: String, target_player_id: String, target_card_id: String) -> Dictionary:
 	return {"type": C_JACK_SWAP, "card_id": card_id, "target_player_id": target_player_id,
 		"target_card_id": target_card_id}
+
+
+## Keep card_id of the two cards dealt to me (queen_cards); the other goes to the center.
+static func queen_pick(card_id: String) -> Dictionary:
+	return {"type": C_QUEEN_PICK, "card_id": card_id}
+
+
+## Blind swap between two different rivals after a discarded Queen.
+static func queen_swap(player_a: String, card_a: String, player_b: String, card_b: String) -> Dictionary:
+	return {"type": C_QUEEN_SWAP, "target_player_id": player_a, "target_card_id": card_a,
+		"second_player_id": player_b, "second_card_id": card_b}
 
 
 static func ping() -> Dictionary:
@@ -532,9 +554,54 @@ static func room_starts_at(room: Dictionary) -> int:
 	return _int(room, "starts_at")
 
 
+## An option this client only shows, and whether there is something to show.
+static func option_read_only(spec: Dictionary) -> bool:
+	return spec.has("default")
+
+
+static func option_shown(spec: Dictionary, options: Dictionary) -> bool:
+	if not options.has(spec.key):
+		return false
+	var value: Variant = options[spec.key]
+	return not option_read_only(spec) or str(int(value) if value is float else value) != str(spec.default)
+
+
+## The running totals of a match (room option target_score), {} without one.
+static func room_match(room: Dictionary) -> Dictionary:
+	return _dict(room, "match")
+
+
+static func match_target(m: Dictionary) -> int:
+	return _int(m, "target_score")
+
+
+## Games of this match that are finished.
+static func match_rounds(m: Dictionary) -> int:
+	return _int(m, "rounds")
+
+
+static func match_over(m: Dictionary) -> bool:
+	return _bool(m, "over")
+
+
+static func match_winners(m: Dictionary) -> Array:
+	return _array(m, "winners")
+
+
+## [[player_id, total], ...] in seat order.
+static func match_totals(m: Dictionary) -> Array:
+	var out: Array = []
+	for t in _array(m, "totals"):
+		if t is Dictionary:
+			out.append([_str(t, "player_id"), _int(t, "total")])
+	return out
+
+
 ## "30 s", "Medium", "On": an option value for display.
 static func option_text(spec: Dictionary, value: Variant) -> String:
-	if not spec.has("values"):
+	if spec.has("names"):
+		return str(spec.names.get(value, value))
+	if not spec.has("values") and not spec.has("format"):
 		return "On" if value == true else "Off"
 	if value is float or value is int:
 		return str(spec.get("format", "%d")) % int(value)
@@ -606,6 +673,21 @@ static func turn_player(game: Dictionary) -> String:
 ## The card the current player drew (step decide), {} otherwise. Face only for its owner.
 static func drawn_card(game: Dictionary) -> Dictionary:
 	return _dict(game, "drawn_card")
+
+
+## The cards dealt to the current player in step queen_pick (usually two). Faces
+## only for that player.
+static func queen_cards(game: Dictionary) -> Array:
+	return _array(game, "queen_cards")
+
+
+## Whether the Queen just discarded went into another player's hand (queen_mode
+## classic). Otherwise it lies in the center: the other modes, or nobody could
+## take it.
+static func queen_was_passed(game: Dictionary) -> bool:
+	var a := last_action(game)
+	return action_effect(a) == EFFECT_QUEEN and not action_to_player(a).is_empty() \
+		and card_id(center_card(game)) != card_id(action_card(a))
 
 
 static func queens_called_by(game: Dictionary) -> String:
@@ -707,6 +789,15 @@ static func action_card_id(a: Dictionary) -> String:
 
 static func action_target_card_id(a: Dictionary) -> String:
 	return _str(a, "target_card_id")
+
+
+## queen_swap: the other side of the swap.
+static func action_second_player(a: Dictionary) -> String:
+	return _str(a, "second_player_id")
+
+
+static func action_second_card_id(a: Dictionary) -> String:
+	return _str(a, "second_card_id")
 
 
 static func action_reshuffled(a: Dictionary) -> bool:
