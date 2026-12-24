@@ -8,7 +8,7 @@
                                                # fill in the owner's facts, then rebuild
 
 The facts go into every file that has a [BLANK] for them, the in-game credits
-included. While a blank is left, the pages say DRAFT in red at the top and ask search
+included; give all of them at once or a few at a time. While a blank is left, the pages say DRAFT in red at the top and ask search
 engines to stay away, so a page published too early cannot pass for the real one.
 No dependencies.
 """
@@ -112,6 +112,17 @@ def blanks():
     return found
 
 
+def fill(facts):
+    for path in WITH_BLANKS:
+        text = new = open(path, encoding="utf-8").read()
+        for blank, value in facts.items():
+            if value:
+                new = new.replace(blank, value)
+        if new != text:
+            open(path, "w", encoding="utf-8").write(new)
+            print("filled in", path)
+
+
 def main():
     os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -134,16 +145,9 @@ def main():
 
     facts = {"[DEVELOPER NAME]": a.name, "[COUNTRY]": a.country, "[CONTACT EMAIL]": a.email,
              "[AGE]": a.age, "[LOG RETENTION]": a.logs}
-    if any(facts.values()):
-        facts["[DATE]"] = datetime.date.today().strftime("%-d %B %Y")
-    for path in WITH_BLANKS:
-        text = new = open(path, encoding="utf-8").read()
-        for blank, value in facts.items():
-            if value:
-                new = new.replace(blank, value)
-        if new != text:
-            open(path, "w", encoding="utf-8").write(new)
-            print("filled in", path)
+    fill(facts)
+    if set(blanks()) == {"[DATE]"}:  # the policy is dated on the day its last fact arrives
+        fill({"[DATE]": datetime.date.today().strftime("%-d %B %Y")})
 
     os.makedirs(OUT, exist_ok=True)
     open(f"{OUT}/.nojekyll", "w").close()  # plain files, nothing to build

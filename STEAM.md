@@ -72,14 +72,15 @@ Regulile Valve permit pe capsule numele și „any official subtitle”
   ajunge la 1.000 USD venit brut ajustat ([appfee](https://partner.steamgames.com/doc/gettingstarted/appfee)).
   Nu se poate plăti din Steam Wallet. **De aici curg cele 21 de zile.**
 
-## 3. Trimiți cele cinci date lipsă (gratis, 2 minute)
+## 3. Trimiți cele trei date lipsă (gratis, 2 minute)
 
-Numele de dezvoltator, țara, emailul de contact, vârsta minimă și cât se păstrează
-logurile. Intră în politica de confidențialitate și în creditele din joc printr-o singură
-comandă, rulată din `queens-gameplay/`:
+Numele de dezvoltator, țara și emailul de contact. Vârsta minimă (13 ani) și păstrarea
+logurilor (7 zile) sunt deja puse, cum ai confirmat pe 24 decembrie 2026. Datele intră în
+politica de confidențialitate și în creditele din joc printr-o singură comandă, rulată din
+`queens-gameplay/`:
 
 ```bash
-python3 tools/make_site.py --name "NUMELE" --country "Romania" --email "EMAILUL" --age 13 --logs "7 days"
+python3 tools/make_site.py --name "NUMELE" --country "Romania" --email "EMAILUL"
 ```
 
 - **Numele** e public. Dacă nu ai firmă, poate fi numele tău sau numele cu care apari ca

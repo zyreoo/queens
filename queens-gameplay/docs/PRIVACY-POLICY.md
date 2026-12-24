@@ -26,7 +26,7 @@ Contact: [CONTACT EMAIL].
 | Room names, your moves, cards and emotes | To run the game. Room names and player counts of public rooms are visible to everyone. | As above |
 | A random player id and session token | To give you your seat back after a lost connection | As above |
 | Your IP address | To carry the connection, and to stop abuse (too many connections, rooms or guessed room codes). The address that created a room is kept with it. | In memory while needed, with the room until it closes, and in the server log |
-| Server log: IP address, time and length of connections, game version and platform, room code, random player id | To find faults and abuse. Player names are not logged. | [LOG RETENTION] |
+| Server log: IP address, time and length of connections, game version and platform, room code, random player id | To find faults and abuse. Player names are not logged. | 7 days |
 | **Only if you play through Steam:** your SteamID, name, number of games, wins and forfeits, first and last visit | To show your statistics | Until you delete them |
 
 On your device the game keeps your name, your settings and the session token. They
@@ -65,7 +65,7 @@ Without the game, see [how to ask for deletion](delete-data.html) or write to
 
 ## Children
 
-The game is not directed at children under [AGE]. We do not knowingly collect
+The game is not directed at children under 13. We do not knowingly collect
 personal data from them. Write to us if you think a child gave us such data.
 
 ## Security

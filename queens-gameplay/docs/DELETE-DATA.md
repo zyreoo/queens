@@ -38,6 +38,6 @@ We answer within one month, as data protection law requires.
 ## What is kept, and for how long
 
 The server log has IP addresses, times and random player ids, but no player names. It is
-used to find faults and abuse, and each entry is deleted after [LOG RETENTION].
+used to find faults and abuse, and each entry is deleted after 7 days.
 
 More about how we handle data: [privacy policy](privacy.html).
