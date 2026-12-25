@@ -1,6 +1,6 @@
 # Queens
 
-Queens e un joc de cărți multiplayer pentru 2–4 jucători, online cu prietenii sau contra
+Queens e un joc de cărți multiplayer pentru 2–4 jucători (până la 16 pe un server cu jocuri Custom), online cu prietenii sau contra
 boților. Fiecare primește 4 cărți cu fața în jos, se uită o singură dată la 2 dintre ele și
 încearcă, schimbând cărți, să ajungă la cât mai puține puncte. Cine crede că are cel mai mic
 scor strigă **QUEENS**; ceilalți mai au câte o tură, apoi se numără punctele. Regulile

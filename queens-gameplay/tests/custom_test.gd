@@ -256,6 +256,8 @@ func _test_menu() -> void:
 	check(not create.disabled, "No numbers for 4 players")
 	await wait(0.2)
 	_inside(menu, "menu, custom")
+	for c: Control in [create, list]:
+		check(_safe().encloses(c.get_global_rect()) and (c.get_global_rect().end.y <= (menu.get("_play_panel") as Control).get_global_rect().end.y), "Custom: %s is in sight" % c.name)
 	_shot("menu_custom")
 	players.select(players.get_item_index(10))
 	players.item_selected.emit(8)

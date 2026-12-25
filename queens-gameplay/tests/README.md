@@ -27,6 +27,7 @@ Build the server in its own repository with `go build -o queens-server
 | `export_guard_test.sh` | `tools/export_all.sh` refuses a release build with placeholders | no |
 | `audio_test.gd` | every event has a sound, the listed files exist, the volume sliders, the music player | no |
 | `credits_test.gd` | Settings > Credits: every credit and licence text is shown, and every export preset packs them | no |
+| `custom_room_test.gd` | every preset as a real room and a dealt game, up to 16 seats; on a server without `custom_games`, that nothing of it is offered | yes |
 | `lobby_test.gd` | Quick Play, room options, bots, kick | yes |
 | `table_test.gd` | errors, leaving, snap, emotes, invites at the table | yes |
 | `pad_test.gd` | a whole game with controller events only | yes |

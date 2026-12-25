@@ -195,6 +195,12 @@ func _phone_menu(s: Control) -> void:
 	slot.get_node("PlayPanel").add_child(scroll)
 	play.reparent(scroll, false)
 	play.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Custom adds two rows: keep Create in sight. The new height counts a frame later.
+	(play.get_node("ModeRow/CustomBtn") as Button).pressed.connect(func() -> void:
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if is_instance_valid(scroll):
+			scroll.ensure_control_visible(play.get_node("CreateBtn")))
 
 
 ## Settings are one row each; eight rows of 44 pt need two columns on a phone.

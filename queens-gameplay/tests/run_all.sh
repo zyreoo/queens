@@ -133,6 +133,7 @@ online() {
 	python3 "$PROJECT/tools/protocol_smoke.py" "$SERVER/ws" > "$LOG_DIR/smoke.log" 2>&1 \
 		&& echo "exit 0" >> "$LOG_DIR/smoke.log" || echo "exit 1" >> "$LOG_DIR/smoke.log" & pids+=($!)
 	client bots 180 table_bot $bot --bot=host --room=bots --name=Solo --players=4 --ai=3 & pids+=($!)
+	client customroom 90 custom_room_test --server="$SERVER" --name=Tester & pids+=($!)
 	# The lobby test waits at a Quick Play table too: one after the other, or they meet.
 	{
 		client lobby 60 lobby_test --server="$SERVER" --name=Tester
@@ -162,7 +163,7 @@ online() {
 	client privacyroom 60 privacy_room_test --server="$SERVER" & pids+=($!)
 	wait "${pids[@]}"
 
-	for t in lobby table pad howto privacyroom; do verdict "$t" "checks, 0 failed"; done
+	for t in lobby customroom table pad howto privacyroom; do verdict "$t" "checks, 0 failed"; done
 	verdict smoke "."
 	for t in bots two1 two2 auto1 auto2 draw2a draw2b draw2c swap2a swap2b swap2c; do verdict "$t" "RESULT"; done
 	for t in quick1 quick2; do verdict "$t" "REMATCH ok"; done

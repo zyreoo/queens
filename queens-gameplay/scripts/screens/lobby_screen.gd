@@ -277,6 +277,7 @@ func _make_ranks() -> Control:
 		b.button_pressed = true
 		b.custom_minimum_size.x = 64.0
 		b.toggled.connect(func(_on: bool) -> void: _send_ranks())
+		b.draw.connect(_cross_out.bind(b))
 		_rank_buttons[rank] = b
 		grid.add_child(b)
 	_cards_note = UI.label("", UI.FS_SMALL, UI.COLOR_TEXT)
@@ -286,6 +287,18 @@ func _make_ranks() -> Control:
 	col.add_child(grid)
 	col.add_child(_cards_note)
 	return col
+
+
+## A red cross in the corner of a rank that is left out; the rank stays readable.
+## One that is only greyed out is in the deck and has to stay.
+func _cross_out(b: Button) -> void:
+	if b.button_pressed:
+		return
+	var arm := clampf(minf(b.size.x, b.size.y) * 0.13, 6.0, 11.0)
+	var at := Vector2(b.size.x - arm - 9.0, arm + 8.0)
+	for line in [[UI.COLOR_INK, 9.0], [UI.COLOR_RED_LIGHT, 5.0]]:
+		b.draw_line(at - Vector2(arm, arm), at + Vector2(arm, arm), line[0], line[1])
+		b.draw_line(at - Vector2(arm, -arm), at + Vector2(arm, -arm), line[0], line[1])
 
 
 ## The ranks as the buttons show them, so that a second press right after the
@@ -315,7 +328,7 @@ func _look_of_ranks() -> void:
 		var b: Button = _rank_buttons[rank]
 		var in_deck := b.button_pressed
 		b.theme_type_variation = &"ButtonGreen" if in_deck else &"ButtonGhost"
-		b.self_modulate = Color.WHITE if in_deck else Color(1, 1, 1, 0.55)
+		b.queue_redraw()  # _cross_out
 		b.tooltip_text = "%s: %s" % [Protocol.rank_name(rank), "in the deck" if in_deck else "left out"]
 
 
@@ -349,7 +362,7 @@ func _show_what_fits(options: Dictionary) -> void:
 		blocked = blocked or not ok
 	if _cards_note != null:
 		_cards_note.text = "%s cards in play · %d players need %d.%s" % [Protocol.card_count(decks, excluded), seats,
-			Protocol.cards_needed(seats, hand), " Greyed-out choices leave too few." if blocked else ""]
+			Protocol.cards_needed(seats, hand), " Greyed-out choices would leave too few." if blocked else ""]
 
 
 ## A refused change brings no new state: show what the room really has.
