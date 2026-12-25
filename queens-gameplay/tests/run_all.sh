@@ -77,9 +77,18 @@ offline() {
 		touch_size $port $size &
 	done
 	wait  # all of them mostly sleep, so they can run at once
+	# The result of 2 to 16 players. These keep the processor busy, so after the others.
+	QUEENS_WINDOW=1920x1080 client result-1080 110 result_layout_test --size=1920x1080 &
+	QUEENS_WINDOW=1280x800 client result-800 110 result_layout_test --size=1920x1200 &
+	QUEENS_WINDOW=1688x780 QUEENS_DEVICE=phone QUEENS_POINT_SCALE=2 QUEENS_SAFE_AREA=47,0,47,21 QUEENS_QUALITY=mobile \
+		client result-phone 110 result_layout_test &
+	QUEENS_WINDOW=1334x750 QUEENS_DEVICE=phone QUEENS_POINT_SCALE=2 QUEENS_SAFE_AREA=0,0,0,0 QUEENS_QUALITY=mobile \
+		client result-se 110 result_layout_test &
+	wait
 	client audio 40 audio_test  # alone: net_test is sensitive to load
 
-	for t in logic net audio credits lifecycle privacy quality exportguard states-1080 states-800 states-phone; do
+	for t in logic net audio credits lifecycle privacy quality exportguard states-1080 states-800 states-phone \
+		result-1080 result-800 result-phone result-se; do
 		verdict "$t" "checks, 0 failed"
 	done
 	verdict bgmotion "BG_MOTION PASS"
