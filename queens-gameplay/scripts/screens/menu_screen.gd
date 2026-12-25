@@ -603,18 +603,18 @@ func _refresh_status() -> void:
 	var text := ""
 	var chip_state := "offline"
 	if connected:
-		text = "Connected to %s" % Network.url
+		text = "Connected to %s" % AppConfig.server_label(Network.url)
 		chip_state = "online"
 		if _busy:
 			text = "Waiting for the server…"
 	elif Network.connection_state == Network.State.CONNECTING or Network.connection_state == Network.State.CONNECTED:
-		text = "Connecting to %s…" % Network.url
+		text = "Connecting to %s…" % AppConfig.server_label(Network.url)
 		chip_state = "connecting"
 	elif Network.asleep:
 		text = "Paused while you were away"
 	else:
 		color = UI.COLOR_ERROR
-		text = "Not connected to %s. %s" % [Network.url, Network.last_error]
+		text = "Not connected to %s. %s" % [AppConfig.server_label(Network.url), Network.last_error]
 	_set_status(text, color)
 	_set_chip(chip_state)
 	if connected and not _was_connected:
