@@ -23,6 +23,8 @@ const FEATURE_KICK := "kick"
 const FEATURE_STEAM_AUTH := "steam_auth"
 const FEATURE_SNAP := "snap"
 const FEATURE_EMOTES := "emotes"
+## Up to MAX_PLAYERS players, room options decks and excluded_ranks.
+const FEATURE_CUSTOM_GAMES := "custom_games"
 ## Protocol version that brought each feature. Features not in this table must be
 ## in the `features` list of the server's hello.
 const FEATURE_SINCE := {FEATURE_BOTS: 3, FEATURE_RESUME: 3, FEATURE_QUICK_PLAY: 3}
@@ -136,6 +138,7 @@ const ERR_NOT_QUEUED := "not_queued"
 const ERR_HAND_FULL := "hand_full"
 const ERR_HAND_LOCKED := "hand_locked"
 const ERR_SNAP_USED := "snap_used"
+const ERR_NOT_ENOUGH_CARDS := "not_enough_cards"
 
 ## WebSocket close code: we were in no room and idle. Do not auto-reconnect.
 const CLOSE_IDLE := 4001
@@ -147,6 +150,7 @@ const DEFAULT_BOT_LEVEL := "medium"
 ## Room options the lobby can edit, in display order. An option is shown only
 ## when the server lists it in room.options, so an entry may be added before the
 ## server has it. No `values` = an on/off option.
+## `ranks`: a list of card ranks.
 ## `default`: read only here, and shown only when the room has another value, so
 ## that nobody is surprised by a rule the lobby cannot set.
 const ROOM_OPTIONS := [
@@ -159,11 +163,20 @@ const ROOM_OPTIONS := [
 	{"key": "no_queens_first_lap", "label": "No QUEENS on lap 1"},
 	{"key": "queen_mode", "label": "Queen", "default": "classic",
 		"names": {"draw2": "next player keeps 1 of 2 cards", "double_swap": "swaps two rivals' cards"}},
+	{"key": "decks", "label": "Decks", "values": [1, 2, 3]},
+	{"key": "excluded_ranks", "label": "Cards left out", "ranks": true},
 	{"key": "target_score", "label": "Match to", "default": 0, "format": "%d points"},
 ]
 
 const MIN_PLAYERS := 2
-const MAX_PLAYERS := 4
+const MAX_PLAYERS := 16
+## What a room holds unless somebody asks for more, and the most a server
+## without FEATURE_CUSTOM_GAMES accepts.
+const CLASSIC_MAX_PLAYERS := 4
+const MAX_DECKS := 3
+const RANKS := 13
+const SUITS := 4
+const DEFAULT_HAND_SIZE := 4
 const INITIAL_PEEKS := 2
 ## From this many cards on the server refuses a snap (hand_full). Only used to
 ## say why SNAP is off: whether it is off comes from game.snap.can_snap.
@@ -187,7 +200,8 @@ const ERROR_TEXT := {
 	"invalid_player_name": "Pick a name of 1–20 characters.",
 	"name_taken": "Someone in that room already has this name.",
 	"invalid_room_name": "Pick a room name of 1–32 characters.",
-	"invalid_max_players": "A room holds 2 to 4 players.",
+	"invalid_max_players": "This server does not allow that many players in a room.",
+	"not_enough_cards": "Too few cards for a full table: add a deck, put ranks back or deal fewer cards.",
 	"invalid_room_code": "That is not a valid room code.",
 	"invalid_session_token": "Your previous session has expired.",
 	"too_many_rooms": "The server is full. Try again later.",
@@ -229,9 +243,14 @@ static func list_rooms() -> Dictionary:
 	return {"type": C_LIST_ROOMS}
 
 
-static func create_room(player_name: String, room_name: String, is_public: bool, max_players: int) -> Dictionary:
-	return {"type": C_CREATE_ROOM, "player_name": player_name, "room_name": room_name,
+## options: room options that differ from the defaults; {} = do not send any.
+static func create_room(player_name: String, room_name: String, is_public: bool, max_players: int,
+		options: Dictionary = {}) -> Dictionary:
+	var msg := {"type": C_CREATE_ROOM, "player_name": player_name, "room_name": room_name,
 		"public": is_public, "max_players": max_players}
+	if not options.is_empty():
+		msg["room_options"] = options
+	return msg
 
 
 static func join_room(player_name: String, code: String) -> Dictionary:
@@ -477,7 +496,7 @@ static func listed_players(entry: Dictionary) -> int:
 
 
 static func listed_max_players(entry: Dictionary) -> int:
-	return _int(entry, "max_players", MAX_PLAYERS)
+	return _int(entry, "max_players", CLASSIC_MAX_PLAYERS)
 
 
 static func listed_in_game(entry: Dictionary) -> bool:
@@ -534,7 +553,7 @@ static func room_public(room: Dictionary) -> bool:
 
 
 static func room_max_players(room: Dictionary) -> int:
-	return _int(room, "max_players", MAX_PLAYERS)
+	return _int(room, "max_players", CLASSIC_MAX_PLAYERS)
 
 
 static func room_games_played(room: Dictionary) -> int:
@@ -547,6 +566,59 @@ static func room_players(room: Dictionary) -> Array:
 
 static func room_options(room: Dictionary) -> Dictionary:
 	return _dict(room, "options")
+
+
+# --- decks and ranks (FEATURE_CUSTOM_GAMES) -----------------------------------------------
+
+## Whether these room options come from a server with custom games.
+static func options_custom(options: Dictionary) -> bool:
+	return options.has("decks") and options.has("excluded_ranks")
+
+
+static func options_decks(options: Dictionary) -> int:
+	return clampi(_int(options, "decks", 1), 1, MAX_DECKS)
+
+
+static func options_hand_size(options: Dictionary) -> int:
+	return _int(options, "hand_size", DEFAULT_HAND_SIZE)
+
+
+## The ranks left out, as sorted ints (JSON numbers are floats).
+static func options_excluded(options: Dictionary) -> Array:
+	return rank_list(_array(options, "excluded_ranks"))
+
+
+static func rank_list(values: Array) -> Array:
+	var out: Array = []
+	for v in values:
+		if (v is int or v is float) and int(v) >= 1 and int(v) <= RANKS and not out.has(int(v)):
+			out.append(int(v))
+	out.sort()
+	return out
+
+
+static func card_count(decks: int, excluded: Array) -> int:
+	return decks * SUITS * (RANKS - excluded.size())
+
+
+## What the server asks for before it accepts options: every hand, the centre
+## card and one draw each.
+static func cards_needed(max_players: int, hand_size: int) -> int:
+	return max_players * (hand_size + 1) + 1
+
+
+## The most players these rules can seat.
+static func max_players_for(decks: int, excluded: Array, hand_size: int) -> int:
+	return clampi(floori((card_count(decks, excluded) - 1) / float(hand_size + 1)), 0, MAX_PLAYERS)
+
+
+## How many decks the server takes for a new room when nobody says: the fewest
+## that leave everyone a few draws before the first reshuffle.
+static func default_decks(max_players: int, hand_size: int, excluded: Array) -> int:
+	var decks := 1
+	while decks < MAX_DECKS and card_count(decks, excluded) <= max_players * (hand_size + 4):
+		decks += 1
+	return decks
 
 
 ## Unix ms when a waiting Quick Play table starts at the latest; 0 = not waiting.
@@ -599,6 +671,9 @@ static func match_totals(m: Dictionary) -> Array:
 
 ## "30 s", "Medium", "On": an option value for display.
 static func option_text(spec: Dictionary, value: Variant) -> String:
+	if spec.has("ranks"):
+		var ranks := rank_list(value if value is Array else [])
+		return "none" if ranks.is_empty() else ", ".join(ranks.map(rank_short))
 	if spec.has("names"):
 		return str(spec.names.get(value, value))
 	if not spec.has("values") and not spec.has("format"):
@@ -884,6 +959,11 @@ static func rank_name(rank: int) -> String:
 		13:
 			return "King"
 	return str(rank)
+
+
+## "A", "7", "K": the corner of the card.
+static func rank_short(rank: int) -> String:
+	return rank_name(rank) if rank >= 2 and rank <= 10 else rank_name(rank).left(1)
 
 
 static func card_name(card: Dictionary) -> String:

@@ -6,6 +6,7 @@ extends Control
 ##       R toggle my ready | A everyone ready | D toggle a disconnect
 ##       F fill fake public rooms (menu) | E clear rooms
 ## Env:  QUEENS_LAB_SCREEN=menu|lobby  (default lobby)
+##       QUEENS_LAB_PLAYERS=16          a custom room of that size, full
 ##       QUEENS_LAB_SIZE=1280x800       root content scale (Steam Deck check)
 ##       QUEENS_LAB_DEMO=1              after 1.2 s: a player joins, then
 ##                                      another readies up (for autoshots)
@@ -62,8 +63,20 @@ func _show_lobby() -> void:
 			],
 		}
 		_next_fake = 2
+		_custom_room(int(OS.get_environment("QUEENS_LAB_PLAYERS")))
 	_swap(LOBBY.instantiate())
 	GameState.room_changed.emit()
+
+
+func _custom_room(n: int) -> void:
+	if n < 2:
+		return
+	GameState.room["max_players"] = n
+	GameState.room["options"] = {"turn_seconds": 30, "fill_with_bots": true, "bot_level": "medium", "snap": true,
+		"hand_size": 4, "failed_call_penalty": 5, "no_queens_first_lap": true, "queen_mode": "classic",
+		"decks": 3, "excluded_ranks": [7]}
+	while GameState.room["players"].size() < n:
+		_fake_join()
 
 
 func _swap(n: Node) -> void:

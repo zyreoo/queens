@@ -32,6 +32,7 @@ extends Control
 ## rows are the theme's felt/gold and navy plaques, no colour overrides.
 
 const Protocol = preload("res://scripts/protocol.gd")
+const RoomPresets = preload("res://scripts/room_presets.gd")
 const Device = preload("res://scripts/device.gd")
 const AppConfig = preload("res://scripts/app_config.gd")
 const UI = preload("res://scripts/ui/ui.gd")
@@ -74,6 +75,12 @@ const VERSION_CLICK_GAP_MSEC := 800
 @onready var _room_name_edit: LineEdit = $Body/Column/Columns/PlaySlot/PlayPanel/VBox/RoomNameEdit
 @onready var _public_check: CheckBox = $Body/Column/Columns/PlaySlot/PlayPanel/VBox/Options/PublicCheck
 @onready var _max_players: OptionButton = $Body/Column/Columns/PlaySlot/PlayPanel/VBox/Options/MaxPlayers
+@onready var _tagline: Label = $Body/Column/Tagline
+@onready var _mode_row: HBoxContainer = $Body/Column/Columns/PlaySlot/PlayPanel/VBox/ModeRow
+@onready var _classic_btn: Button = $Body/Column/Columns/PlaySlot/PlayPanel/VBox/ModeRow/ClassicBtn
+@onready var _custom_btn: Button = $Body/Column/Columns/PlaySlot/PlayPanel/VBox/ModeRow/CustomBtn
+@onready var _preset_list: OptionButton = $Body/Column/Columns/PlaySlot/PlayPanel/VBox/PresetList
+@onready var _preset_note: Label = $Body/Column/Columns/PlaySlot/PlayPanel/VBox/PresetNote
 @onready var _create_btn: Button = $Body/Column/Columns/PlaySlot/PlayPanel/VBox/CreateBtn
 @onready var _code_edit: LineEdit = $Body/Column/Columns/PlaySlot/PlayPanel/VBox/JoinRow/CodeEdit
 @onready var _join_btn: Button = $Body/Column/Columns/PlaySlot/PlayPanel/VBox/JoinRow/JoinBtn
@@ -216,9 +223,7 @@ func _build_controls() -> void:
 	# Not clear(): that emits text_changed, which would save a name again.
 	AppLifecycle.data_deleted.connect(func() -> void: _name_edit.text = "")
 	_room_name_edit.max_length = Protocol.MAX_ROOM_NAME
-	for n in range(Protocol.MIN_PLAYERS, Protocol.MAX_PLAYERS + 1):
-		_max_players.add_item(str(n), n)
-	_max_players.select(_max_players.item_count - 1)
+	_build_modes()
 	_code_edit.max_length = Protocol.ROOM_CODE_LENGTH + 4
 	_rooms_hint.text = Device.hint("Click a room to join.", "Tap a room to join.")
 	_code_edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_URL  # no autocorrect on a code
@@ -244,6 +249,68 @@ func _build_controls() -> void:
 	_version.text = _version_text()
 	_version.mouse_filter = Control.MOUSE_FILTER_STOP
 	_version.gui_input.connect(_on_version_input)
+
+
+## Classic or Custom, and which preset. Only for servers with custom games.
+func _build_modes() -> void:
+	var group := ButtonGroup.new()
+	for b in [_classic_btn, _custom_btn]:
+		b.button_group = group
+		_wire_button(b, _refresh_status)
+	for p in RoomPresets.PRESETS:
+		if p.id != RoomPresets.CLASSIC:
+			_preset_list.add_item("")
+			_preset_list.set_item_metadata(_preset_list.item_count - 1, p.id)
+	_preset_list.item_selected.connect(func(_i: int) -> void: _refresh_status())
+	_max_players.item_selected.connect(func(_i: int) -> void: _refresh_status())
+
+
+## The preset the next room gets.
+func _chosen_preset() -> Dictionary:
+	if not _custom_games() or not _custom_btn.button_pressed:
+		return RoomPresets.by_id(RoomPresets.CLASSIC)
+	return RoomPresets.by_id(str(_preset_list.get_selected_metadata()))
+
+
+func _custom_games() -> bool:
+	return Network.supports(Protocol.FEATURE_CUSTOM_GAMES)
+
+
+## Fits the choices to the server and to each other. The server can change while
+## the menu is open; what the player picked stays when it still exists.
+func _refresh_modes() -> void:
+	var custom_games := _custom_games()
+	var most := Protocol.MAX_PLAYERS if custom_games else Protocol.CLASSIC_MAX_PLAYERS
+	if _max_players.item_count != most - Protocol.MIN_PLAYERS + 1:
+		var players := _max_players.get_selected_id() if _max_players.selected >= 0 else Protocol.CLASSIC_MAX_PLAYERS
+		_max_players.clear()
+		for n in range(Protocol.MIN_PLAYERS, most + 1):
+			_max_players.add_item(str(n), n)
+		_max_players.select(_max_players.get_item_index(mini(players, most)))
+		_tagline.text = "a memory card game for %d–%d players" % [Protocol.MIN_PLAYERS, most]
+	var custom := custom_games and _custom_btn.button_pressed
+	_mode_row.visible = custom_games
+	_classic_btn.theme_type_variation = &"ButtonGhost" if custom else &"ButtonGreen"
+	_custom_btn.theme_type_variation = &"ButtonGreen" if custom else &"ButtonGhost"
+	_preset_list.visible = custom
+	_preset_note.visible = custom
+	var max_p := _max_players.get_selected_id()
+	for i in _preset_list.item_count:
+		var p := RoomPresets.by_id(str(_preset_list.get_item_metadata(i)))
+		var fits := RoomPresets.fits(p, max_p)
+		_preset_list.set_item_text(i, RoomPresets.title(p) if fits else _too_many(p))
+		_preset_list.set_item_disabled(i, not fits)
+	var preset := _chosen_preset()
+	if RoomPresets.fits(preset, max_p):
+		_preset_note.text = "%s You can change every rule in the lobby." % preset.about
+		_preset_note.remove_theme_color_override("font_color")
+	else:
+		_preset_note.text = "%s has cards for %d players at most. Pick fewer players or another game." % [preset.name, RoomPresets.seats(preset)]
+		_preset_note.add_theme_color_override("font_color", UI.COLOR_ERROR)
+
+
+func _too_many(preset: Dictionary) -> String:
+	return "%s · up to %d players" % [preset.name, RoomPresets.seats(preset)]
 
 
 ## The panels sit in plain Control slots (laid out by the HBox) and take the
@@ -328,7 +395,8 @@ func _on_create() -> void:
 		room_name = ("%s's room" % n).left(Protocol.MAX_ROOM_NAME)
 	var max_p := _max_players.get_selected_id()
 	_set_busy(true)
-	Network.send(Protocol.create_room(n, room_name, _public_check.button_pressed, max_p))
+	Network.send(Protocol.create_room(n, room_name, _public_check.button_pressed, max_p,
+		RoomPresets.create_options(_chosen_preset())))
 
 
 ## Where keys and pads start on this screen.
@@ -594,7 +662,9 @@ func _set_status(text: String, color: Color) -> void:
 
 func _refresh_status() -> void:
 	var connected: bool = Network.is_connected_to_server()
-	_create_btn.disabled = _busy or not connected
+	_refresh_modes()
+	_create_btn.disabled = _busy or not connected \
+		or not RoomPresets.fits(_chosen_preset(), _max_players.get_selected_id())
 	_quick_btn.disabled = _busy or not connected
 	_quick_btn.visible = not connected or Network.supports(Protocol.FEATURE_QUICK_PLAY)
 	_join_btn.disabled = _busy or not connected

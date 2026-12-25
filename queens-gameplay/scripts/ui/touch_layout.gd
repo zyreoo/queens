@@ -18,6 +18,8 @@ const TouchSheet = preload("res://scripts/ui/touch_sheet.gd")
 const LONG_PRESS_SECONDS := 0.5
 const OFFSCREEN := Vector2(-10000, -10000)
 const DESIGN := Vector2(1920, 1080)
+## What the sheet around the lobby options takes: frame, heading, Done, air.
+const OPTIONS_SHEET_FRAME := 170.0
 const MARGIN_META := &"_touch_margins"
 const HELD_META := &"_touch_held"
 
@@ -232,16 +234,31 @@ func _phone_lobby(s: Control) -> void:
 	column.move_child(line, 0)
 	title.reparent(line, false)
 	column.get_node("CodeBox").reparent(line, false)
-	(column.get_node("Plaques" if column.has_node("Plaques") else "PlaquesBox/Plaques") as Control) \
-		.add_theme_constant_override("separation", 14)
+	s.call("set_plaque_gap", 14)
 	(column.get_node("Buttons") as Control).add_theme_constant_override("separation", 14)
 	(column.get_node("Buttons/ReadyBtn") as Control).custom_minimum_size.x = 260.0
 	(column.get_node("Status") as Label).add_theme_font_size_override("font_size", 28)
-	# Seven options at 44 pt would push everything else off the screen.
+	# The options at 44 pt would push everything else off the screen.
 	var options := s.find_child("Options", true, false) as Control
 	if options == null:
 		return
-	var sheet := TouchSheet.create(s, "Room options", options)
+	# With decks and ranks they are taller than the sheet too: scroll.
+	var scroll := ScrollContainer.new()
+	scroll.name = "OptionsScroll"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.scroll_deadzone = int(Device.drag_threshold())
+	s.add_child(scroll)
+	options.reparent(scroll, false)
+	options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sheet := TouchSheet.create(s, "Room options", scroll)
+	var fit := func() -> void:
+		var insets := Device.safe_insets()
+		var most: float = s.size.y - insets.top - insets.bottom - OPTIONS_SHEET_FRAME
+		scroll.custom_minimum_size.y = minf(options.get_combined_minimum_size().y, most)
+	options.minimum_size_changed.connect(fit)
+	options.resized.connect(fit)
+	s.resized.connect(fit)
+	fit.call()
 	var button := UI.button("Options", func() -> void: sheet.open(), UI.FS_BODY, "ghost")
 	button.name = "OptionsBtn"
 	column.get_node("Buttons").add_child(button)

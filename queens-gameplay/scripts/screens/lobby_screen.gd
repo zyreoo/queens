@@ -26,6 +26,7 @@ extends Control
 ## press), light bars sweep the plaques and pixel sparkles drift.
 
 const Protocol = preload("res://scripts/protocol.gd")
+const RoomPresets = preload("res://scripts/room_presets.gd")
 const Device = preload("res://scripts/device.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 const TableBackground = preload("res://scripts/ui/table_background.gd")
@@ -33,13 +34,19 @@ const TableBackground = preload("res://scripts/ui/table_background.gd")
 const BREATHE_PERIOD := 3.0
 const BREATHE_AMPLITUDE := 0.0075     # 1.0 <-> 1.015
 const PLAQUE_MIN_SIZE := Vector2(250, 170)
+## With more players than this the plaques get small and go in rows of up to
+## COMPACT_COLUMNS, so that 16 of them leave room for the options.
+const ROOMY_PLAQUES := 4
+const COMPACT_COLUMNS := 8
+const COMPACT_GAP := 10
+const COMPACT_MARGIN := 8.0
 const COPIED_SECONDS := 1.2
 
 @onready var _body: MarginContainer = $Body
 @onready var _title: JuicyLabel = $Body/Column/RoomName
 @onready var _code_box: CenterContainer = $Body/Column/CodeBox
 @onready var _info: JuicyLabel = $Body/Column/Info
-@onready var _plaques_box: HBoxContainer = $Body/Column/PlaquesBox/Plaques
+@onready var _plaques_box: GridContainer = $Body/Column/PlaquesBox/Plaques
 @onready var _ready_btn: Button = $Body/Column/Buttons/ReadyBtn
 @onready var _leave_btn: Button = $Body/Column/Buttons/LeaveBtn
 @onready var _invite_btn: Button = $Body/Column/Buttons/InviteBtn
@@ -48,6 +55,10 @@ const COPIED_SECONDS := 1.2
 var _options_box: HFlowContainer
 var _option_controls: Dictionary = {}   # option key -> OptionButton / CheckBox (host only)
 var _options_sig := ""
+var _rank_buttons: Dictionary = {}       # rank -> toggle Button, pressed = in the deck (host only)
+var _ranks_sent: Variant = null          # excluded ranks sent and not yet confirmed
+var _cards_note: Label                   # how many cards there are, how many a full table needs
+var _roomy_gap := 0
 var _match_line: Label                   # totals of a match (room option target_score)
 var _queue_secs := -1
 var _add_bot_btn: Button
@@ -91,7 +102,13 @@ func _ready() -> void:
 	_match_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_info.add_sibling(_match_line)
 	GameState.room_changed.connect(_refresh)
-	GameState.server_error.connect(func(_c: String, text: String, _t: String) -> void: _set_status(text, true))
+	GameState.server_error.connect(_on_server_error)
+	Network.session_ready.connect(func(_in_room: bool) -> void:
+		_ranks_sent = null  # what was on its way when the line dropped is lost
+		_refresh())
+	_roomy_gap = _plaques_box.get_theme_constant("h_separation")
+	_body.resized.connect(_layout_plaques)
+	_plaques_box.child_order_changed.connect(_layout_plaques, CONNECT_DEFERRED)
 	_refresh()
 	_title.pop()
 	_body.modulate.a = 0.0
@@ -152,29 +169,46 @@ func _chosen_bot_level() -> String:
 func _refresh_options(editable: bool) -> void:
 	var options := Protocol.room_options(GameState.room)
 	var specs := Protocol.ROOM_OPTIONS.filter(func(s: Dictionary) -> bool: return Protocol.option_shown(s, options))
-	var sig := "%s|%s" % [editable, specs.map(func(s: Dictionary) -> String: return s.key)]
+	var custom := Protocol.options_custom(options)
+	# To read, "nothing left out" says nothing.
+	if not editable and Protocol.options_excluded(options).is_empty():
+		specs = specs.filter(func(s: Dictionary) -> bool: return not s.has("ranks"))
+	var sig := "%s|%s|%s" % [editable, custom, specs.map(func(s: Dictionary) -> String: return s.key)]
 	if sig != _options_sig:
 		_options_sig = sig
 		_option_controls.clear()
+		_rank_buttons.clear()
+		_ranks_sent = null
+		_cards_note = null
 		for c in _options_box.get_children():
 			_options_box.remove_child(c)
 			c.queue_free()
+		if custom:
+			_options_box.add_child(_make_preset(editable))
 		for spec in specs:
 			_options_box.add_child(_make_option(spec, editable))
 	for spec in specs:
 		var value: Variant = options[spec.key]
 		var control: Control = _option_controls[spec.key]
-		if control is OptionButton:
+		if spec.has("ranks") and editable:
+			_show_ranks(Protocol.options_excluded(options))
+		elif control is OptionButton:
 			var list := control as OptionButton
 			var at := _option_index(spec, value)
-			if at < 0:  # a value we do not offer: show it anyway
-				list.add_item(Protocol.option_text(spec, value))
+			if at < 0:  # a value we do not offer: show it anyway, in one extra line
+				if list.item_count == spec.values.size():
+					list.add_item("")
 				at = list.item_count - 1
+				list.set_item_text(at, Protocol.option_text(spec, value))
 			list.select(at)
 		elif control is CheckBox:
 			(control as CheckBox).set_pressed_no_signal(value == true)
 		else:
 			(control as Label).text = "%s: %s" % [spec.label, Protocol.option_text(spec, value)]
+	if custom:
+		_show_preset(options)
+		if editable:
+			_show_what_fits(options)
 
 
 func _option_index(spec: Dictionary, value: Variant) -> int:
@@ -185,12 +219,157 @@ func _option_index(spec: Dictionary, value: Variant) -> int:
 	return -1
 
 
+# --- custom games: presets, decks and ranks ---------------------------------------------
+
+func _make_preset(editable: bool) -> Control:
+	if not editable:
+		var text := UI.label("", UI.FS_SMALL, UI.COLOR_GOLD_LIGHT)
+		_option_controls["preset"] = text
+		return text
+	var row := UI.hbox(8)
+	row.add_child(UI.label("Game", UI.FS_BODY, UI.COLOR_GOLD_LIGHT))
+	var list := OptionButton.new()
+	for p in RoomPresets.PRESETS:
+		list.add_item(RoomPresets.title(p))
+	list.add_item(RoomPresets.CUSTOM_NAME)  # what other rules are called, nothing to pick
+	list.set_item_disabled(list.item_count - 1, true)
+	list.item_selected.connect(func(i: int) -> void:
+		if i < RoomPresets.PRESETS.size():
+			_send_preset(RoomPresets.PRESETS[i]))
+	row.add_child(list)
+	_option_controls["preset"] = list
+	return row
+
+
+## All of the preset at once, so that no rule of the one before stays. Only
+## options that this server has.
+func _send_preset(preset: Dictionary) -> void:
+	var known := Protocol.room_options(GameState.room)
+	var send := {}
+	var full := RoomPresets.full_options(preset, Protocol.room_max_players(GameState.room))
+	for key in full:
+		if known.has(key):
+			send[key] = full[key]
+	_ranks_sent = null
+	Network.send(Protocol.set_options(send))
+
+
+func _show_preset(options: Dictionary) -> void:
+	var preset := RoomPresets.matching(options, Protocol.room_max_players(GameState.room))
+	var control: Control = _option_controls["preset"]
+	if control is OptionButton:
+		(control as OptionButton).select(RoomPresets.PRESETS.find(preset) if not preset.is_empty() else RoomPresets.PRESETS.size())
+	else:
+		(control as Label).text = "Game: %s" % (RoomPresets.CUSTOM_NAME if preset.is_empty() else RoomPresets.title(preset))
+
+
+## 13 cards to put in or take out, and what that leaves.
+func _make_ranks() -> Control:
+	var col := UI.vbox(6)
+	var grid := GridContainer.new()
+	grid.columns = 7 if Device.is_phone() else Protocol.RANKS
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	for rank in range(1, Protocol.RANKS + 1):
+		var b := UI.button(Protocol.rank_short(rank), Callable(), UI.FS_BODY, "green")
+		b.toggle_mode = true
+		b.button_pressed = true
+		b.custom_minimum_size.x = 64.0
+		b.toggled.connect(func(_on: bool) -> void: _send_ranks())
+		_rank_buttons[rank] = b
+		grid.add_child(b)
+	_cards_note = UI.label("", UI.FS_SMALL, UI.COLOR_TEXT)
+	_cards_note.name = "CardsNote"
+	_cards_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_cards_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(grid)
+	col.add_child(_cards_note)
+	return col
+
+
+## The ranks as the buttons show them, so that a second press right after the
+## first one does not undo it.
+func _ranks_out() -> Array:
+	return _rank_buttons.keys().filter(func(rank: int) -> bool: return not (_rank_buttons[rank] as Button).button_pressed)
+
+
+## Without `decks` the server adds decks when the table needs them.
+func _send_ranks() -> void:
+	_ranks_sent = _ranks_out()
+	_look_of_ranks()
+	Network.send(Protocol.set_options({"excluded_ranks": _ranks_sent}))
+
+
+func _show_ranks(excluded: Array) -> void:
+	if _ranks_sent != null and _ranks_sent != excluded:
+		return  # an answer to an earlier press: the last one is still on its way
+	_ranks_sent = null
+	for rank in _rank_buttons:
+		(_rank_buttons[rank] as Button).set_pressed_no_signal(not excluded.has(rank))
+	_look_of_ranks()
+
+
+func _look_of_ranks() -> void:
+	for rank in _rank_buttons:
+		var b: Button = _rank_buttons[rank]
+		var in_deck := b.button_pressed
+		b.theme_type_variation = &"ButtonGreen" if in_deck else &"ButtonGhost"
+		b.self_modulate = Color.WHITE if in_deck else Color(1, 1, 1, 0.55)
+		b.tooltip_text = "%s: %s" % [Protocol.rank_name(rank), "in the deck" if in_deck else "left out"]
+
+
+## Turns off what would leave too few cards for a full table, and says why.
+func _show_what_fits(options: Dictionary) -> void:
+	var seats := Protocol.room_max_players(GameState.room)
+	var hand := Protocol.options_hand_size(options)
+	var decks := Protocol.options_decks(options)
+	var excluded := _ranks_out() if not _rank_buttons.is_empty() else Protocol.options_excluded(options)
+	var fits := func(d: int, out: Array, h: int) -> bool: return Protocol.max_players_for(d, out, h) >= seats
+	var blocked := false
+	for rank in _rank_buttons:
+		var b: Button = _rank_buttons[rank]
+		b.disabled = b.button_pressed and not fits.call(Protocol.MAX_DECKS, excluded + [rank], hand)
+		blocked = blocked or b.disabled
+	for spec in Protocol.ROOM_OPTIONS:
+		var list := _option_controls.get(spec.key) as OptionButton
+		if list == null or not spec.key in ["decks", "hand_size"]:
+			continue
+		for i in spec.values.size():
+			var ok: bool = fits.call(spec.values[i], excluded, hand) if spec.key == "decks" \
+				else fits.call(Protocol.MAX_DECKS, excluded, spec.values[i])
+			list.set_item_disabled(i, not ok)
+			blocked = blocked or not ok
+	var presets := _option_controls.get("preset") as OptionButton
+	for i in RoomPresets.PRESETS.size():
+		var p: Dictionary = RoomPresets.PRESETS[i]
+		var ok := RoomPresets.fits(p, seats)
+		presets.set_item_disabled(i, not ok)
+		presets.set_item_text(i, RoomPresets.title(p) if ok else "%s · up to %d players" % [p.name, RoomPresets.seats(p)])
+		blocked = blocked or not ok
+	if _cards_note != null:
+		_cards_note.text = "%s cards in play · %d players need %d.%s" % [Protocol.card_count(decks, excluded), seats,
+			Protocol.cards_needed(seats, hand), " Greyed-out choices leave too few." if blocked else ""]
+
+
+## A refused change brings no new state: show what the room really has.
+func _on_server_error(_code: String, text: String, request_type: String) -> void:
+	if request_type == Protocol.C_SET_OPTIONS:
+		_ranks_sent = null
+		_refresh_options(GameState.is_host() and Protocol.room_phase(GameState.room) != Protocol.ROOM_IN_GAME)
+	_set_status(text, true)
+
+
 func _make_option(spec: Dictionary, editable: bool) -> Control:
 	var key: String = spec.key
 	if not editable or Protocol.option_read_only(spec):
 		var text := UI.label("", UI.FS_SMALL, UI.COLOR_TEXT)
 		_option_controls[key] = text
 		return text
+	if spec.has("ranks"):
+		var ranks := _make_ranks()
+		_option_controls[key] = ranks
+		return ranks
 	if not spec.has("values"):
 		var check := CheckBox.new()
 		check.text = spec.label
@@ -325,6 +504,7 @@ func _refresh() -> void:
 	for id in _plaques.keys():
 		if not seen.has(id):
 			_remove_plaque(id)
+	_layout_plaques()
 
 	if me_ready != _me_ready or _first_refresh:
 		_me_ready = me_ready
@@ -375,7 +555,8 @@ func _upsert_plaque(id: String, p: Dictionary, is_host: bool, index: int) -> voi
 		and not GameState.is_queued()
 	var kickable: bool = not is_bot and not is_me and Network.supports(Protocol.FEATURE_KICK) and GameState.is_host() \
 		and Protocol.room_phase(GameState.room) != Protocol.ROOM_IN_GAME and not GameState.is_queued()
-	var sig := "%s|%s|%s|%s|%s|%s|%s" % [Protocol.player_name_of(p), is_host, is_ready, connected, is_me, removable, kickable]
+	var compact: bool = GameState.players().size() > ROOMY_PLAQUES
+	var sig := "%s|%s|%s|%s|%s|%s|%s|%s" % [compact, Protocol.player_name_of(p), is_host, is_ready, connected, is_me, removable, kickable]
 	var entry: Dictionary = _plaques.get(id, {})
 	var node: PanelContainer = entry.get("node", null)
 	var is_new := node == null or not is_instance_valid(node)
@@ -384,7 +565,6 @@ func _upsert_plaque(id: String, p: Dictionary, is_host: bool, index: int) -> voi
 		return
 	if is_new:
 		node = PanelContainer.new()
-		node.custom_minimum_size = PLAQUE_MIN_SIZE
 		node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_plaques_box.add_child(node)
 		var pop := Effects.Spring.new(0.0, 260.0, 14.0)
@@ -411,12 +591,22 @@ func _upsert_plaque(id: String, p: Dictionary, is_host: bool, index: int) -> voi
 		plaque = &"PanelAlert"
 	elif is_ready:
 		plaque = &"PanelGlow"
-	(node as PanelContainer).theme_type_variation = plaque
+	node.theme_type_variation = plaque
+	node.remove_theme_stylebox_override("panel")
+	if compact:
+		var tight := node.get_theme_stylebox("panel").duplicate() as StyleBox
+		tight.set_content_margin_all(COMPACT_MARGIN)
+		node.add_theme_stylebox_override("panel", tight)
 	node.modulate = Color.WHITE if connected else Color(0.7, 0.7, 0.7)
 
 	for c in node.get_children():
 		node.remove_child(c)
 		c.queue_free()
+	if compact:
+		node.add_child(_compact_plaque(id, p, is_host, removable, kickable))
+		if ready_changed:
+			_ready_juice(node, is_ready)
+		return
 	var col := UI.vbox(10)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -460,8 +650,75 @@ func _upsert_plaque(id: String, p: Dictionary, is_host: bool, index: int) -> voi
 		chips.add_child(_kick_button(id))
 	col.add_child(chips)
 	if ready_changed:
-		Effects.juice_up(node, 0.25, 0.04)
-		AudioManager.play("card_drop" if is_ready else "card_slide")
+		_ready_juice(node, is_ready)
+
+
+func _ready_juice(node: Control, is_ready: bool) -> void:
+	Effects.juice_up(node, 0.25, 0.04)
+	AudioManager.play("card_drop" if is_ready else "card_slide")
+
+
+## The same facts as on a big plaque in two short lines; the button goes below
+## them when the plaque is narrow.
+func _compact_plaque(id: String, p: Dictionary, is_host: bool, removable: bool, kickable: bool) -> Control:
+	var is_me := id == GameState.player_id
+	var col := UI.vbox(4)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	var name_label := UI.label(("♛ " if is_host else "") + Protocol.player_name_of(p), UI.FS_SMALL,
+		UI.COLOR_GOLD if is_host else UI.COLOR_TEXT)
+	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	col.add_child(name_label)
+	var line := HFlowContainer.new()
+	line.alignment = FlowContainer.ALIGNMENT_CENTER
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.add_theme_constant_override("h_separation", 6)
+	line.add_theme_constant_override("v_separation", 4)
+	if Protocol.player_is_bot(p):
+		line.add_child(UI.chip("BOT %s" % Protocol.player_bot_level(p).to_upper(), UI.COLOR_CYAN))
+	elif not Protocol.player_connected(p):
+		line.add_child(UI.chip("OFFLINE", UI.COLOR_RED))
+	elif Protocol.player_ready(p):
+		line.add_child(UI.chip("READY", UI.COLOR_GREEN))
+	else:
+		line.add_child(UI.label("not ready", UI.FS_SMALL, UI.COLOR_MUTED))
+	if is_me:
+		line.add_child(UI.label("(you)", UI.FS_SMALL, UI.COLOR_GOLD_LIGHT))
+	if removable:
+		line.add_child(UI.button("Remove", func() -> void: Network.send(Protocol.remove_bot(id)), UI.FS_SMALL, "ghost"))
+	if kickable:
+		line.add_child(_kick_button(id))
+	col.add_child(line)
+	return col
+
+
+## touch_layout.gd: less air between the big plaques on a phone.
+func set_plaque_gap(gap: int) -> void:
+	_roomy_gap = gap
+	_layout_plaques()
+
+
+## One row of big plaques, or up to two rows of small ones as wide as the screen
+## allows. Counts the children: a plaque that is shrinking away still has a place.
+func _layout_plaques() -> void:
+	if not is_inside_tree():
+		return
+	var count := _plaques_box.get_child_count()
+	var compact: bool = GameState.players().size() > ROOMY_PLAQUES
+	var columns := maxi(1, count)
+	if compact and count > COMPACT_COLUMNS:
+		columns = ceili(count / 2.0)
+	var gap := COMPACT_GAP if compact else _roomy_gap
+	_plaques_box.columns = columns
+	_plaques_box.add_theme_constant_override("h_separation", gap)
+	var least := PLAQUE_MIN_SIZE
+	if compact:
+		var free := _body.size.x - _body.get_theme_constant("margin_left") - _body.get_theme_constant("margin_right")
+		least = Vector2(floorf(minf(PLAQUE_MIN_SIZE.x, (free - gap * (columns - 1)) / columns)), 0)
+	for node in _plaques_box.get_children():
+		(node as Control).custom_minimum_size = least
 
 
 ## The player cannot come back, so the first press only asks.

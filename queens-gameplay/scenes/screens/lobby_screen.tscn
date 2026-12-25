@@ -66,10 +66,11 @@ mouse_filter = 2
 layout_mode = 2
 mouse_filter = 2
 
-[node name="Plaques" type="HBoxContainer" parent="Body/Column/PlaquesBox"]
+[node name="Plaques" type="GridContainer" parent="Body/Column/PlaquesBox"]
 layout_mode = 2
 mouse_filter = 2
-theme_override_constants/separation = 28
+theme_override_constants/h_separation = 28
+theme_override_constants/v_separation = 10
 
 [node name="Spacer2" type="Control" parent="Body/Column"]
 custom_minimum_size = Vector2(0, 12)

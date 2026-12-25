@@ -228,7 +228,7 @@ func _test_lobby_host_controls() -> void:
 ## read from the file as well, so a code added there fails here.
 const SERVER_ERROR_CODES := ["bad_message", "unknown_type", "rate_limited", "already_in_room", "not_in_room",
 	"room_not_found", "kicked", "player_not_found", "room_full", "game_in_progress", "no_game",
-	"invalid_player_name", "name_taken", "invalid_room_name", "invalid_turn_seconds", "invalid_max_players",
+	"invalid_player_name", "name_taken", "invalid_room_name", "invalid_turn_seconds", "invalid_max_players", "not_enough_cards",
 	"invalid_room_code", "invalid_session_token", "server_restarting", "too_many_rooms", "not_host",
 	"invalid_bot_level", "invalid_options", "in_queue", "not_queued", "bot_not_found", "too_many_rooms_from_ip",
 	"name_not_allowed", "wrong_phase", "not_your_turn", "wrong_step", "invalid_target", "queens_too_early",
