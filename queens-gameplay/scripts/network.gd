@@ -279,7 +279,7 @@ func _process(_delta: float) -> void:
 	match _ws.get_ready_state():
 		WebSocketPeer.STATE_CONNECTING:
 			if not _paused and now - _connect_started_msec > connect_timeout_msec:
-				_lose("Timed out connecting to %s" % url)
+				_lose("Timed out connecting to %s" % AppConfig.server_label(url))
 		WebSocketPeer.STATE_OPEN:
 			if connection_state != State.CONNECTED:
 				_on_open()
@@ -303,7 +303,7 @@ func _process(_delta: float) -> void:
 				asleep = true
 				_set_state(State.DISCONNECTED)
 				return
-			var why := "Could not connect to %s" % url
+			var why := "Could not connect to %s" % AppConfig.server_label(url)
 			if connection_state == State.CONNECTED:
 				why = "Connection to the server was lost"
 			if code != -1:

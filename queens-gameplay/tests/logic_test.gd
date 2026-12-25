@@ -23,6 +23,7 @@ func _run() -> void:
 	await _test_settings()
 	await _test_float_text()
 	await _test_lobby_host_controls()
+	await _test_address_is_hidden()
 	print("[logic] %d checks, %d failed" % [checks, failures])
 	quit(1 if failures > 0 else 0)
 
@@ -45,8 +46,9 @@ func _test_config() -> void:
 	eq(AppConfig.url_problem("wss://q.example"), "", "valid url")
 	for bad in ["", "http://q.example", "wss://", "ws://:80", "ws://a b"]:
 		check(not AppConfig.url_problem(bad).is_empty(), "rejects '%s'" % bad)
-	check(str(ProjectSettings.get_setting("application/config/server_url.release")).begins_with("wss://"),
-		"release server URL is wss")
+	var release := str(ProjectSettings.get_setting("application/config/server_url.release"))
+	check(release.begins_with("wss://"), "release server URL is wss")
+	check(not release.contains(AppConfig.PLACEHOLDER), "release server URL is filled in: %s" % release)
 
 
 func _press(key: Key) -> void:
@@ -127,6 +129,46 @@ func _test_advanced_menu() -> void:
 	AppConfig.save_custom_server_url(before)
 	net.disconnect_from_server()
 	menu.queue_free()
+
+
+## Players do not need to see where the game's own server is; an address somebody
+## typed in stays visible, so a mistake in it can be found.
+func _test_address_is_hidden() -> void:
+	const SETTING := "application/config/server_url"
+	var shipped: Variant = ProjectSettings.get_setting(SETTING)
+	ProjectSettings.set_setting(SETTING, "ws://127.0.0.1:1/ws")  # nobody listens there
+	var net := root.get_node("Network")
+	var url_before: String = net.url
+	var menu: Control = load("res://scenes/screens/menu_screen.tscn").instantiate()
+	var overlay: Control = load("res://scripts/ui/connection_overlay.gd").new()
+	overlay.debug_force_disconnected = true
+	root.add_child(menu)
+	root.add_child(overlay)
+	var texts := func() -> String:
+		menu.call("_refresh_status")
+		overlay.call("_process", 10.0)
+		return " | ".join([menu.get("_status").text, overlay.get("_detail").text, overlay.get("_countdown").text, net.last_error])
+	for own in [true, false]:
+		net.last_error = ""
+		net.set_server_url("ws://127.0.0.1:1/ws" if own else "ws://127.0.0.1:2/ws")
+		var seen: String = texts.call()
+		var limit := Time.get_ticks_msec() + 5000
+		while net.last_error.is_empty() and Time.get_ticks_msec() < limit:
+			await process_frame
+		check(net.last_error.contains("connect"), "the connection fails: '%s'" % net.last_error)
+		seen += " | " + texts.call()
+		net.connection_state = net.State.CONNECTED
+		net.set("_session_ready", true)
+		check(net.is_connected_to_server(), "the menu thinks it is connected")
+		seen += " | " + texts.call()
+		check(seen.contains("127.0.0.1") != own, "%s address: %s" % ["the game's own" if own else "a custom", seen])
+		net.disconnect_from_server()
+	ProjectSettings.set_setting(SETTING, shipped)
+	net.url = url_before
+	net.last_error = ""
+	menu.queue_free()
+	overlay.queue_free()
+	await process_frame
 
 
 func _test_prompts() -> void:

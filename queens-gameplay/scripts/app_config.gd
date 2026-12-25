@@ -62,6 +62,12 @@ static func default_server_url() -> String:
 	return normalize_url(v)
 
 
+## How to name the server at `u` to the player: only an address that somebody
+## chose is spelled out, the game's own is "the server".
+static func server_label(u: String) -> String:
+	return "the server" if u == default_server_url() else u
+
+
 ## The URL saved from the menu's Advanced -> Server field ("" = use the default).
 static func custom_server_url() -> String:
 	return str(_settings().get_value("network", "server_url", "")).strip_edges()

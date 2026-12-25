@@ -165,12 +165,13 @@ func _process(delta: float) -> void:
 		_last_attempt = attempt
 		_attempt.set_text_juicy("Attempt %d" % maxi(attempt, 1))
 		_attempt.wobble(4.0, 0.3)
-	_detail.text = Network.last_error if not Network.last_error.is_empty() else Network.url
+	var server := AppConfig.server_label(Network.url)
+	_detail.text = Network.last_error if not Network.last_error.is_empty() else "Looking for %s" % server
 	var wait: float = Network.seconds_until_retry()
 	if wait > 0.0:
-		_countdown.text = "next try in %.0f s · %s" % [ceilf(wait), Network.url]
+		_countdown.text = "Next try in %.0f s" % ceilf(wait)
 	else:
-		_countdown.text = "Trying %s…" % Network.url
+		_countdown.text = "Trying %s…" % server
 
 
 func default_focus() -> Control:
