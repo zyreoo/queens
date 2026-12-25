@@ -95,6 +95,7 @@ Genres: **Casual** first, then **Strategy**, **Indie**.
 | Players | Single-player; Multi-player; PvP; Online PvP |
 | Controller | "Full controller support" only after a real controller has played a whole game; until then "Partial" |
 | Languages | English: interface only, no voices |
+| Servers | one region, Frankfurt (Germany). Do not promise servers near players elsewhere |
 | Requires internet | yes; also say it in the system requirements |
 | Third-party account or DRM | none beyond Steam |
 | Support | the contact email of the privacy policy |

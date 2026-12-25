@@ -29,19 +29,20 @@ mark { background: #ffd54a; color: #000; padding: 0 .2em; }
 <ul>
 <li>You can play without an account.</li>
 <li>No ads, no analytics or tracking tools, no sale of data.</li>
-<li>The game server needs some data to run a game between several people. Most of it is gone when you leave the room.</li>
+<li>The game server needs some data to run a game between several people. Most of it is deleted when the room closes.</li>
 <li>You can erase your data from the game: <strong>Privacy → Delete my data</strong>.</li>
 </ul>
 <h2>What we process, and why</h2>
 <div class="table"><table><thead><tr><th>Data</th><th>Why</th><th>How long</th></tr></thead>
 <tbody>
-<tr><td>The player name you type</td><td>Shown to the others in your room</td><td>Until you leave the room or it closes. A room's copy may be on the server's disk so that a game survives a server restart.</td></tr>
+<tr><td>The player name you type</td><td>Shown to the others in your room</td><td>Until the room closes: when the last person leaves, or after 30 minutes in which nothing happens in its lobby. If you leave earlier, your name can stay with the room until its next game starts or it closes.</td></tr>
 <tr><td>Room names, your moves, cards and emotes</td><td>To run the game. Room names and player counts of public rooms are visible to everyone.</td><td>As above</td></tr>
-<tr><td>A random player id and session token</td><td>To give you your seat back after a lost connection</td><td>As above</td></tr>
-<tr><td>Your IP address</td><td>To carry the connection, and to stop abuse (too many connections, rooms or guessed room codes). The address that created a room is kept with it.</td><td>In memory while needed, with the room until it closes, and in the server log</td></tr>
-<tr><td>Server log: IP address, time and length of connections, game version and platform, room code, random player id</td><td>To find faults and abuse. Player names are not logged.</td><td>7 days</td></tr>
+<tr><td>A random player id and session token</td><td>To give you your seat back after a lost connection</td><td>As above. The token stops working the moment you leave the room.</td></tr>
+<tr><td>Your IP address</td><td>To carry the connection, and to stop abuse (too many connections, rooms or guessed room codes). The address that created a room is kept with it, and so is the address (with Steam, also the SteamID) of a player whom the host removed, so that they cannot come back to that room.</td><td>In memory while needed, with the room until it closes, and in the server log</td></tr>
+<tr><td>Server log: IP address, time and length of connections, game version and platform, room codes, random player ids, and what happened (a game started or ended, a player left, a turn ran out)</td><td>To find faults and abuse. Player names, room names and SteamIDs are not logged.</td><td>7 days</td></tr>
 <tr><td><strong>Only if you play through Steam:</strong> your SteamID, name, number of games, wins and forfeits, first and last visit</td><td>To show your statistics</td><td>Until you delete them</td></tr>
 </tbody></table></div>
+<p>Rooms and Steam statistics are kept in a database on the server's encrypted disk, so that a game survives a restart. Our host copies that disk once a day and deletes each copy after 5 days. Something that was on the disk when a copy was made, and was deleted since, is therefore gone from the copies after at most 5 more days. We use the copies only to repair the server.</p>
 <p>On your device the game keeps your name, your settings and the session token. They stay there until you delete them or remove the game. A device backup may include them.</p>
 <p>We do not ask for your real name, email, contacts, photos, microphone, camera or precise location. Please do not use personal details as a player or room name.</p>
 <h2>Who else receives data</h2>
@@ -56,11 +57,11 @@ mark { background: #ffd54a; color: #000; padding: 0 .2em; }
 <p>Running the game you asked for: performance of a contract. Logs and protection against abuse: our legitimate interest in a working, fair service.</p>
 <h2>Your rights</h2>
 <p>You can ask for access, correction, deletion, restriction or a copy of your data, object to its use, and complain to your data protection authority.</p>
-<p><strong>Deleting:</strong> Privacy → Delete my data in the game removes you from your room, and erases your seat, your Steam statistics if you have any, and what is stored on the device. Log entries are not linked to a name and disappear after the time above. Without the game, see <a href="delete-data.html">how to ask for deletion</a> or write to <mark>[CONTACT EMAIL]</mark>.</p>
+<p><strong>Deleting:</strong> Privacy → Delete my data in the game removes you from your room, and erases your seat, your Steam statistics if you have any, and what is stored on the device. If a game is running, your seat stays in it as "Deleted player" until the game is over. Daily copies of the disk disappear within 5 days, and log entries, which are not linked to a name, after the time above. Without the game, see <a href="delete-data.html">how to ask for deletion</a> or write to <mark>[CONTACT EMAIL]</mark>.</p>
 <h2>Children</h2>
 <p>The game is not directed at children under 13. We do not knowingly collect personal data from them. Write to us if you think a child gave us such data.</p>
 <h2>Security</h2>
-<p>The connection to the server is encrypted (TLS). Access to the server is limited to the people who run it.</p>
+<p>The connection to the server is encrypted (TLS), and so is the server's disk. Access to the server is limited to the people who run it.</p>
 <h2>Changes</h2>
 <p>We publish changes on this page and update the date above.</p>
 </main>

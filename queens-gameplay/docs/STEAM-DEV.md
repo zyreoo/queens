@@ -18,7 +18,8 @@ Pentru cine lucrează la cod. Lista cu ce are de făcut proprietarul e în
 - Fără Steam, jocul merge mai departe cu un nume liber.
 - La fiecare conexiune clientul cere un tichet cu `getAuthTicketForWebApi("queens-server")`
   și îl trimite în `hello`. `STEAM_IDENTITY` de pe server trebuie să fie egal cu
-  `WEB_IDENTITY`. **Netestat cu Steam real.**
+  `WEB_IDENTITY`. Pe serverul live (`queens-server`, Fly.io) secretele Steam nu sunt puse
+  încă, deci toți sunt oaspeți. **Netestat cu Steam real.**
 
 ## Invitații prieteni (Rich Presence)
 

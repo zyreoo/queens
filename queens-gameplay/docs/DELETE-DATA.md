@@ -23,7 +23,7 @@ Write to [CONTACT EMAIL] with the subject "Delete my Queens data".
   account is yours.
 - **If you played as a guest** (on a phone, a tablet, or without Steam), there is
   usually nothing left to delete: you have no account, and your name and your seat are
-  erased when you leave the room or the room closes.
+  erased at the latest when the room closes.
 
 We answer within one month, as data protection law requires.
 
@@ -39,5 +39,8 @@ We answer within one month, as data protection law requires.
 
 The server log has IP addresses, times and random player ids, but no player names. It is
 used to find faults and abuse, and each entry is deleted after 7 days.
+
+Our host copies the server's disk once a day and deletes each copy after 5 days. What you
+deleted can stay in those copies for that long. We use them only to repair the server.
 
 More about how we handle data: [privacy policy](privacy.html).

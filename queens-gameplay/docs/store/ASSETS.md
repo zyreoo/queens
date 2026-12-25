@@ -63,9 +63,9 @@ Steam needs five; there are six "yes" pictures, and all of them suit all ages.
 
 Saved as JPG at high quality to keep the repository small; Steam takes both. They are frames
 of two real four-player games on a local server, played on 24 December 2026 and taken by
-`tools/store_shots.sh`; three of the players are scripts. One thing is hidden: the menu's
-footer, which prints the server's address ("Connected to wss://...") under the room list.
-Players will see that line in the finished game too; it is worth taking out of the menu.
+`tools/store_shots.sh`; three of the players are scripts. One thing is hidden: the status
+line at the bottom of the menu, because in a test run it names the test server. Players
+only see "Connected to the server" there.
 
 **Retake them** (one command, about two minutes) whenever the table, the menu or the
 cards change:

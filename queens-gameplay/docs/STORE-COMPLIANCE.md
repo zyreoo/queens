@@ -1,7 +1,7 @@
 # Conformitate App Store și Google Play
 
-Răspunsurile de mai jos descriu codul din 23 decembrie 2026: clientul de aici și
-`queens-server-go` după PR 10 (conturi Steam, `DELETE /account`). Nu sunt consultanță
+Răspunsurile de mai jos descriu clientul de aici și serverul live din 24 decembrie 2026
+(`queens-server-go` la `611e87f`), verificate în cod pe 25 decembrie. Nu sunt consultanță
 juridică. Când serverul începe să păstreze altceva, se schimbă împreună: acest fișier,
 `PRIVACY-POLICY.md` și `privacy/collected_data/*` din presetul iOS.
 
@@ -9,21 +9,37 @@ juridică. Când serverul începe să păstreze altceva, se schimbă împreună:
 
 | Date | Unde ajung | Rămân după ce ieși? |
 |---|---|---|
-| Nume de jucător, nume de cameră | memorie, copie în SQLite (`DB_PATH`) | Nu |
-| Mutări, emote-uri | la fel | Nu |
-| ID aleator, token de sesiune | la fel | Nu |
-| Adresa IP | memorie, camera creată, **loguri** | **Da, în loguri** |
-| Versiune, platformă | loguri | Da |
+| Nume de jucător, nume de cameră | memorie și SQLite (`/data/queens.db`) | Până se închide camera; în instantanee, încă cel mult 5 zile |
+| Mutări, cărți | la fel | la fel |
+| Emote-uri | numai memorie | Nu |
+| ID aleator, token de sesiune | memorie și SQLite; ID-ul și în **loguri** | la fel; ID-ul 7 zile în loguri |
+| Adresa IP | memorie, **loguri**; în SQLite, la camera creată și la cine a fost dat afară | **Da, 7 zile în loguri** |
+| Versiune, platformă | loguri | Da, 7 zile |
 | SteamID, statistici | SQLite | Da, dar **numai în versiunea Steam** |
 
 Pe iOS și Android toți sunt oaspeți: nu există cont, login sau ID de reclame.
+
+**Unde stau.** Fly.io, aplicația `queens-server`, Frankfurt (Germania): o mașină și un volum
+criptat de 1 GB. Fly face zilnic un instantaneu al volumului și îl păstrează 5 zile, iar
+logurile 7 zile ([volume](https://docs.fly.io/volumes/snapshots),
+[loguri](https://docs.fly.io/monitoring/search-logs)). Logurile nu conțin nume de jucător,
+nume de cameră sau SteamID.
+
+**De ținut minte la administrare:**
+
+- După o restaurare din instantaneu reapar date șterse între timp. Șterge din nou conturile
+  care au cerut asta.
+- Dacă baza de date se strică, serverul o mută în `/data/queens.db.corrupt-…` și începe una
+  goală. Fișierul acela nu se șterge singur: șterge-l după ce ai aflat cauza.
+- Dacă schimbi păstrarea instantaneelor (`fly volumes update … --snapshot-retention`), schimbă
+  și „5 days” din `PRIVACY-POLICY.md` și `DELETE-DATA.md`.
 
 ## Google Play: Data safety
 
 | Întrebare | Răspuns |
 |---|---|
 | Colectează sau partajează date? | Da, colectează. Nu partajează (gazda procesează în numele nostru). |
-| Criptate în tranzit? | Da, dacă `server_url.release` e `wss://`. Scriptul de release refuză altceva. |
+| Criptate în tranzit? | Da: serverul live e `wss://queens-server.fly.dev/ws`. Scriptul de release refuză orice adresă fără `wss://`. |
 | Se pot șterge? | Da: Privacy → Delete my data, plus pagina web. |
 | Personal info → Name (include porecle) | Colectat, obligatoriu, App functionality |
 | Personal info → User IDs | Colectat, obligatoriu, App functionality |
@@ -32,8 +48,7 @@ Pe iOS și Android toți sunt oaspeți: nu există cont, login sau ID de reclame
 | App info and performance → Diagnostics (loguri cu IP) | Colectat, obligatoriu, App functionality; Fraud prevention, security |
 | Location | Nu, cât timp nu deducem locul din IP |
 
-„Procesat efemer” se poate bifa numai pentru ce stă doar în memorie. Cu `DB_PATH`
-setat, camerele se scriu pe disc, deci **nu bifa**.
+„Procesat efemer” se poate bifa numai pentru ce stă doar în memorie. Camerele se scriu pe disc, deci **nu bifa**.
 
 **Ștergerea contului.** Obligația (în joc și pe web) apare când aplicația permite crearea
 unui cont. Versiunea mobilă nu permite, dar întrebările despre ștergere din
@@ -67,7 +82,7 @@ servește la depanare și abuz, nu la localizare.
    termenul din politică trebuie schimbat.
 4. **Adresă de contact publică.** Pagina pentru cereri de ștergere există
    (`docs/DELETE-DATA.md`, publicată ca `delete-data.html`); îi lipsește doar emailul.
-5. **Identitate:** bundle ID, Team ID, serverul `wss://`, linkurile de store (`CONFIG.md`).
+5. **Identitate:** bundle ID, Team ID, linkurile de store (`CONFIG.md`).
 
 ## Checklist App Store Connect
 

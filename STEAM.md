@@ -22,8 +22,8 @@ mai schimbă: verifică-le când ajungi la pas.
 
 Ce înseamnă în calendar:
 
-- **Limita absolută: 14 ianuarie 2027**, dacă plătești taxa chiar pe 24 decembrie și totul e
-  aprobat din prima. Practic nu se întâmplă.
+- **Limita absolută: la 21 de zile după plata taxei.** Cu plata pe 25 decembrie, asta
+  înseamnă 15 ianuarie 2027, și numai dacă totul e aprobat din prima. Practic nu se întâmplă.
 - **Realist, dacă începi acum: ultima săptămână din ianuarie 2027.** De exemplu: plătești
   până pe 29 decembrie, trimiți pagina pe 4 ianuarie, e aprobată pe 8–11 ianuarie, stă
   publică 14 zile, lansezi pe 22–25 ianuarie.
@@ -33,6 +33,20 @@ Ce înseamnă în calendar:
 Valve nu scrie dacă verificările merg mai încet de sărbători; pune o rezervă. În ultimele
 două săptămâni înainte de dată **nu mai poți muta singur data de lansare**
 ([release_dates](https://partner.steamgames.com/doc/store/release_dates)), deci alege-o cu grijă.
+
+## Serverul e deja pornit
+
+Din 24 decembrie 2026 jocul are server live, deci aici nu ai nimic de făcut:
+
+| | |
+|---|---|
+| Unde | Fly.io, aplicația `queens-server`, Frankfurt (Germania) |
+| Adresa din joc | `wss://queens-server.fly.dev/ws` |
+| Merge? | <https://queens-server.fly.dev/health> trebuie să arate `"status":"ok"` |
+| Ce rulează | o singură mașină și un volum criptat de 1 GB, cu instantanee zilnice păstrate 5 zile |
+
+Nu porni a doua mașină: camerele stau în memoria uneia singure. Conturile Steam sunt încă
+oprite pe server, așa că toți intră ca oaspeți până la pasul 5.
 
 ---
 
@@ -94,18 +108,33 @@ python3 tools/make_site.py --name "NUMELE" --country "Romania" --email "EMAILUL"
 
 ## 4. Publici politica de confidențialitate (gratis, 2 minute)
 
-După ce PR-ul e pe `main` și pasul 3 e făcut:
+Acum <https://zyreoo.github.io/queens/privacy.html> dă **404**, fiindcă GitHub Pages nu e
+pornit. Butonul „Privacy policy” din joc duce acolo, iar Steam, Apple și Google cer adresa.
+Întâi citește decizia de mai jos: dacă faci repo-ul privat, pagina se publică din altă parte.
 
-- [ ] Pe GitHub, în `zyreoo/queens`: **Settings → Pages → Build and deployment → Source: Deploy
-  from a branch → Branch: `main`, folder: `/docs` → Save**.
-- [ ] După câteva minute deschizi <https://zyreoo.github.io/queens/privacy.html>. Nu trebuie
-  să mai fie banda roșie „DRAFT”. Adresa e deja pusă în joc.
+Ca să apară, logat pe GitHub cu contul care deține repo-ul:
+
+1. [ ] Deschizi <https://github.com/zyreoo/queens/settings/pages>. Același loc din meniu:
+   repo-ul `zyreoo/queens` → **Settings** (sus) → **Pages** (în stânga, la „Code, planning,
+   and automation”).
+2. [ ] La **Build and deployment**, sub **Source**, alegi **Deploy from a branch**.
+3. [ ] Sub **Branch**, în prima listă (scrie „None”) alegi **`main`**.
+4. [ ] În lista de lângă ea (scrie „/ (root)”) alegi **`/docs`**.
+5. [ ] Apeși **Save**.
+6. [ ] Aștepți câteva minute și deschizi
+   <https://zyreoo.github.io/queens/privacy.html>. Mersul publicării se vede în tabul
+   **Actions**, la „pages build and deployment”.
+
+Pașii sunt cei din [ghidul GitHub](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site).
+Poți face asta și înainte de pasul 3: pagina apare cu banda roșie „DRAFT” și le cere
+motoarelor de căutare să n-o arate. După ce datele de la pasul 3 ajung pe `main`, se
+actualizează singură și banda dispare. **Nu da adresa la Steam cât timp se vede banda.**
+
 - [ ] Pe <https://fly.io/documents> semnezi **Data Processing Agreement** (e pre-semnat de
-  ei). Politica spune că există.
+  ei). Politica spune că există, deci trebuie făcut înainte să dispară banda „DRAFT”.
 
 **Atenție:** pe planul gratuit, Pages merge numai cât timp repo-ul e public
 ([GitHub](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site)).
-Vezi decizia de mai jos.
 
 ### Decizie: repo-ul rămâne public?
 
@@ -127,8 +156,11 @@ După plată primești un App ID (un număr). Îl pui în:
 Cele două secrete se pun împreună, altfel serverul nu pornește:
 
 ```bash
-fly secrets set STEAM_APP_ID=NUMARUL STEAM_WEB_API_KEY=CHEIA
+fly secrets set -a queens-server STEAM_APP_ID=NUMARUL STEAM_WEB_API_KEY=CHEIA
 ```
+
+Comanda repornește serverul. El așteaptă până la 4 minute să se termine partidele, iar
+camerele se păstrează.
 
 Cheia nu se trimite pe chat și nu se pune în git. Fișierul `steam_appid.txt` nu se pune
 separat lângă joc în depot; e deja înăuntru.
@@ -162,7 +194,7 @@ separat lângă joc în depot; e deja înăuntru.
 
 Până acum l-au jucat numai boți și scripturi.
 
-- [ ] 5–10 prieteni, pe serverul real. Steam Playtest e gratuit și poate începe înainte de
+- [ ] 5–10 prieteni, pe serverul live. Steam Playtest e gratuit și poate începe înainte de
   lansare, cu o verificare mai simplă ([playtest](https://partner.steamgames.com/doc/features/playtest)).
 - [ ] Un PC cu Windows, un controller adevărat și, dacă poți, un Steam Deck.
 - [ ] Două conturi Steam: invitația din lista de prieteni și intrarea în cameră.
@@ -170,15 +202,16 @@ Până acum l-au jucat numai boți și scripturi.
 ## 9. Build-ul
 
 - [ ] În Godot 4.8: **Editor → Manage Export Templates → Download**. Acum ai numai șablonul de macOS.
-- [ ] `queens-gameplay/tools/export_all.sh`. Se oprește singur cât timp adresa serverului, App
-  ID-ul 480 sau `CHANGEME` din bundle ID nu sunt înlocuite. Pentru un build de probă, numai
+- [ ] `queens-gameplay/tools/export_all.sh`. Se oprește singur cât timp App ID-ul e 480,
+  bundle ID-ul conține `CHANGEME` sau adresa serverului e provizorie (pe cea reală o pune
+  [PR 54](https://github.com/zyreoo/queens/pull/54)). Pentru un build de probă, numai
   la tine pe calculator, pui `ALLOW_INSECURE=1` în față; pe acela nu îl încărca pe Steam.
 - [ ] Apoi pașii din
   [`steam_upload.md`](queens-gameplay/tools/steam_upload.md): trei depot-uri, un cont Steam
   separat pentru upload, întâi pe un branch privat `beta`.
 - [ ] Trimiți build-ul la verificare **după** pagină
   ([ordinea cerută](https://partner.steamgames.com/doc/store/releasing)). Serverul trebuie să
-  fie pornit cât timp îl testează Valve.
+  meargă cât timp îl testează Valve: nu-l opri și nu-l actualiza în zilele acelea.
 - [ ] macOS cere cont Apple Developer (**99 USD pe an**) pentru semnare și notarizare.
   Recomand să lansezi întâi pe **Windows și Linux**. Contul îți trebuie oricum pentru iOS.
 
@@ -197,5 +230,5 @@ Până acum l-au jucat numai boți și scripturi.
 | Apple Developer (macOS semnat, iOS) | 99 USD pe an |
 | Google Play | 25 USD, o dată (din memorie, verifică la înscriere) |
 | Pagini web, politica, Steam Playtest | 0 |
-| Server Fly.io | vezi README-ul serverului |
+| Server Fly.io (o mașină, un volum de 1 GB) | lunar; suma exactă e în Fly, la Billing |
 | Designer pentru capsule | la alegere; e cheltuiala care se vede cel mai mult |

@@ -60,7 +60,7 @@ func _menu(screen: Node, gs: Node) -> void:
 		screen.call("_request_rooms")
 		menu_wait += 1.5
 		return
-	# The footer names the server ("Connected to ws://127.0.0.1..."): not for a store page.
+	# The footer names a test server ("Connected to ws://127.0.0.1..."): not for a store page.
 	(screen.get("_status") as Control).modulate.a = 0.0
 	if not seen_shots.has("menu"):
 		screen.get("_room_name_edit").text = room_name
