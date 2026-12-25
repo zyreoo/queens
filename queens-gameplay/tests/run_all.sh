@@ -78,8 +78,13 @@ offline() {
 	done
 	wait  # all of them mostly sleep, so they can run at once
 	client audio 40 audio_test  # alone: net_test is sensitive to load
+	# Classic / Custom in the menu and lobbies of up to 16 players.
+	QUEENS_WINDOW=1920x1080 client custom-1080 70 custom_test --name=Alice --server=ws://127.0.0.1:18564 --port=18564 --size=1920x1080 &
+	QUEENS_WINDOW=1334x750 QUEENS_DEVICE=phone QUEENS_POINT_SCALE=2 QUEENS_SAFE_AREA=0,0,0,0 QUEENS_QUALITY=mobile \
+		client custom-phone 70 custom_test --name=Alice --server=ws://127.0.0.1:18565 --port=18565 &
+	wait
 
-	for t in logic net audio credits lifecycle privacy quality exportguard states-1080 states-800 states-phone; do
+	for t in logic net audio credits lifecycle privacy quality exportguard states-1080 states-800 states-phone custom-1080 custom-phone; do
 		verdict "$t" "checks, 0 failed"
 	done
 	verdict bgmotion "BG_MOTION PASS"
@@ -128,6 +133,7 @@ online() {
 	python3 "$PROJECT/tools/protocol_smoke.py" "$SERVER/ws" > "$LOG_DIR/smoke.log" 2>&1 \
 		&& echo "exit 0" >> "$LOG_DIR/smoke.log" || echo "exit 1" >> "$LOG_DIR/smoke.log" & pids+=($!)
 	client bots 180 table_bot $bot --bot=host --room=bots --name=Solo --players=4 --ai=3 & pids+=($!)
+	client customroom 90 custom_room_test --server="$SERVER" --name=Tester & pids+=($!)
 	# The lobby test waits at a Quick Play table too: one after the other, or they meet.
 	{
 		client lobby 60 lobby_test --server="$SERVER" --name=Tester
@@ -157,7 +163,7 @@ online() {
 	client privacyroom 60 privacy_room_test --server="$SERVER" & pids+=($!)
 	wait "${pids[@]}"
 
-	for t in lobby table pad howto privacyroom; do verdict "$t" "checks, 0 failed"; done
+	for t in lobby customroom table pad howto privacyroom; do verdict "$t" "checks, 0 failed"; done
 	verdict smoke "."
 	for t in bots two1 two2 auto1 auto2 draw2a draw2b draw2c swap2a swap2b swap2c; do verdict "$t" "RESULT"; done
 	for t in quick1 quick2; do verdict "$t" "REMATCH ok"; done

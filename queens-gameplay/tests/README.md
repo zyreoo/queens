@@ -22,10 +22,12 @@ Build the server in its own repository with `go build -o queens-server
 | `quality_test.gd` | the mobile quality preset | no |
 | `bg_motion_test.gd` | the table background: speed, reduced motion, cross-fade | no |
 | `table_states_test.gd` | the table and the result fed with states made here: SNAP, hands of 0 to 12 cards, Queen modes, locked hands, match totals, at 1920x1080, 1280x800 and on a phone | no |
+| `custom_test.gd` | Classic / Custom, presets, the card-count rule, lobbies of 3 to 16 players, a server without custom games, at 1920x1080 and on a small phone | no |
 | `touch_audit.gd` | 44 pt targets, safe areas and overlaps at the sizes in `touch_sizes.sh`; `../tools/touch_audit.sh [folder]` runs it in windows and takes pictures | no |
 | `export_guard_test.sh` | `tools/export_all.sh` refuses a release build with placeholders | no |
 | `audio_test.gd` | every event has a sound, the listed files exist, the volume sliders, the music player | no |
 | `credits_test.gd` | Settings > Credits: every credit and licence text is shown, and every export preset packs them | no |
+| `custom_room_test.gd` | every preset as a real room and a dealt game, up to 16 seats; on a server without `custom_games`, that nothing of it is offered | yes |
 | `lobby_test.gd` | Quick Play, room options, bots, kick | yes |
 | `table_test.gd` | errors, leaving, snap, emotes, invites at the table | yes |
 | `pad_test.gd` | a whole game with controller events only | yes |

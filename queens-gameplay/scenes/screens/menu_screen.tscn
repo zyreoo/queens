@@ -86,6 +86,44 @@ placeholder_text = "Room name (optional)"
 max_length = 32
 caret_blink = true
 
+[node name="ModeRow" type="HBoxContainer" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="ClassicBtn" type="Button" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox/ModeRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_default_cursor_shape = 2
+toggle_mode = true
+button_pressed = true
+theme_type_variation = &"ButtonGreen"
+theme_override_font_sizes/font_size = 33
+text = "CLASSIC"
+
+[node name="CustomBtn" type="Button" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox/ModeRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_default_cursor_shape = 2
+toggle_mode = true
+theme_type_variation = &"ButtonGhost"
+theme_override_font_sizes/font_size = 33
+text = "CUSTOM"
+
+[node name="PresetList" type="OptionButton" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox"]
+visible = false
+layout_mode = 2
+theme_type_variation = &"OptionButtonDark"
+clip_text = true
+fit_to_longest_item = false
+
+[node name="PresetNote" type="Label" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox"]
+visible = false
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
+theme_override_font_sizes/font_size = 22
+autowrap_mode = 3
+
 [node name="Options" type="HBoxContainer" parent="Body/Column/Columns/PlaySlot/PlayPanel/VBox"]
 layout_mode = 2
 theme_override_constants/separation = 14

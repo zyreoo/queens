@@ -2,7 +2,7 @@
 
 **Canonical brief: `docs/BALATRO-BRIEF.md` (the owner's). Where this file and the brief differ, the brief wins.** This file maps it onto Queens.
 
-Queens is a 2–4 player memory card game (Cabo/Cambio family). The reference
+Queens is a 2–4 player (2–16 in Custom games) memory card game (Cabo/Cambio family). The reference
 feel is **Balatro**: a dark, saturated, tactile table where every card is a
 physical object that sways, tilts, pops and glows, and where every state
 change is over-communicated with motion. We borrow the *feel*, never the
