@@ -68,11 +68,6 @@ offline() {
 	QUEENS_WINDOW=1688x780 QUEENS_DEVICE=phone QUEENS_POINT_SCALE=2 QUEENS_SAFE_AREA=47,0,47,21 QUEENS_QUALITY=mobile \
 		states phone 18563 &
 
-	# Classic / Custom in the menu and lobbies of up to 16 players.
-	QUEENS_WINDOW=1920x1080 client custom-1080 70 custom_test --name=Alice --server=ws://127.0.0.1:18564 --port=18564 --size=1920x1080 &
-	QUEENS_WINDOW=1334x750 QUEENS_DEVICE=phone QUEENS_POINT_SCALE=2 QUEENS_SAFE_AREA=0,0,0,0 QUEENS_QUALITY=mobile \
-		client custom-phone 70 custom_test --name=Alice --server=ws://127.0.0.1:18565 --port=18565 &
-
 	# Targets, safe areas and overlaps on touch screens (tools/touch_audit.sh shows them).
 	source "$PROJECT/tests/touch_sizes.sh"
 	local port=18600 size
@@ -83,6 +78,11 @@ offline() {
 	done
 	wait  # all of them mostly sleep, so they can run at once
 	client audio 40 audio_test  # alone: net_test is sensitive to load
+	# Classic / Custom in the menu and lobbies of up to 16 players.
+	QUEENS_WINDOW=1920x1080 client custom-1080 70 custom_test --name=Alice --server=ws://127.0.0.1:18564 --port=18564 --size=1920x1080 &
+	QUEENS_WINDOW=1334x750 QUEENS_DEVICE=phone QUEENS_POINT_SCALE=2 QUEENS_SAFE_AREA=0,0,0,0 QUEENS_QUALITY=mobile \
+		client custom-phone 70 custom_test --name=Alice --server=ws://127.0.0.1:18565 --port=18565 &
+	wait
 
 	for t in logic net audio credits lifecycle privacy quality exportguard states-1080 states-800 states-phone custom-1080 custom-phone; do
 		verdict "$t" "checks, 0 failed"
