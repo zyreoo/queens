@@ -148,6 +148,8 @@ func _check_layout(what: String) -> void:
 		check(room.grow(2.0).encloses(box.grow(-2.0)), "%s: plaque %d %s is inside %s" % [what, i, box, room])
 		for card in e["hand"].cards():
 			check(box.grow(2.0).encloses(_box(card).grow(-3.0)), "%s: card %s %s is inside its plaque %s" % [what, card.card_id, _box(card), box])
+			if e.has("header"):
+				check(_box(card).position.y >= _box(e["header"]).end.y - 3.0, "%s: card %s %s is under the name and score %s" % [what, card.card_id, _box(card), _box(e["header"])])
 			check(card.modulate.a == 1.0, "%s: card %s shows" % [what, card.card_id])
 		var cards: Array = e["hand"].cards()
 		if cards.size() > 1:

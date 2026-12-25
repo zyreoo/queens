@@ -540,9 +540,9 @@ func _fit_grid() -> void:
 	_scroll.custom_minimum_size.y = maxf(minf(_grid.get_combined_minimum_size().y, area.y), 0.0)
 	for e in _plaques:
 		var hv: Control = e["hand"]
+		hv.custom_minimum_size.y = pick["card"].y + 8.0
 		if hv.card_size != pick["card"]:
 			hv.set_card_size(pick["card"])
-			hv.custom_minimum_size.y = hv.card_size.y + 8.0
 			_snap_hand(hv)
 		_fit_name(e, pick["cell"].x - 2.0 * GRID_MARGIN)
 
