@@ -79,8 +79,26 @@ offline() {
 	wait  # all of them mostly sleep, so they can run at once
 	client audio 40 audio_test  # alone: net_test is sensitive to load
 
+	# 1 to 15 opponents, after the tests above: they need the processor more.
+	local half n=0
+	for half in 1,2,3,4,5,6,7 8,9,10,11,12,13,14,15; do
+		n=$((n + 10))
+		QUEENS_WINDOW=1920x1080 seats 1080 $half $((18700 + n)) --size=1920x1080 &
+		QUEENS_WINDOW=1280x800 seats 800 $half $((18701 + n)) --size=1920x1200 &
+		QUEENS_WINDOW=1688x780 QUEENS_DEVICE=phone QUEENS_POINT_SCALE=2 QUEENS_SAFE_AREA=47,0,47,21 QUEENS_QUALITY=mobile \
+			seats phone $half $((18702 + n)) &
+		QUEENS_WINDOW=1334x750 QUEENS_DEVICE=phone QUEENS_POINT_SCALE=2 QUEENS_SAFE_AREA=0,0,0,0 QUEENS_QUALITY=mobile \
+			seats se $half $((18703 + n)) &
+		QUEENS_WINDOW=1024x768 QUEENS_DEVICE=tablet QUEENS_POINT_SCALE=1 QUEENS_SAFE_AREA=0,20,0,20 QUEENS_QUALITY=mobile \
+			seats tablet $half $((18704 + n)) &
+	done
+	wait
+
 	for t in logic net audio credits lifecycle privacy quality exportguard states-1080 states-800 states-phone; do
 		verdict "$t" "checks, 0 failed"
+	done
+	for t in 1080 800 phone se tablet; do
+		for half in 1 8; do verdict "seats-$t-$half" "checks, 0 failed"; done
 	done
 	verdict bgmotion "BG_MOTION PASS"
 	for size in "${TOUCH_SIZES[@]}"; do verdict "touch-${size%% *}" "checks, 0 failed"; done
@@ -91,6 +109,13 @@ states() {
 	local name="$1" port="$2"
 	shift 2
 	QUEENS_GAME_SPEED=4 client "states-$name" 150 table_states_test --server="ws://127.0.0.1:$port" --port="$port" "$@"
+}
+
+# seats <name> <counts> <port> [args]: the log is named after the first count
+seats() {
+	local name="seats-$1-${2%%,*}" only="$2" port="$3"
+	shift 3
+	QUEENS_GAME_SPEED=4 client "$name" 240 seats_test --server="ws://127.0.0.1:$port" --port="$port" --only="$only" "$@"
 }
 
 # touch_size <port> <a line of TOUCH_SIZES>

@@ -52,6 +52,7 @@ var _dim := 1.0
 var _away_text := "AWAY"
 var _is_locked := false
 var _is_caller := false
+var _is_away := false
 var _has_tag := false
 
 
@@ -59,6 +60,7 @@ func _init() -> void:
 	custom_minimum_size = SEAT_SIZE
 	size = SEAT_SIZE
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	minimum_size_changed.connect(func() -> void: _refit.call_deferred())
 	_style = UI.panel_style()   # felt/gold plaque; the frame is animated in _apply_border
 	_style.set_content_margin_all(10)
 	_style.content_margin_top = 6
@@ -140,33 +142,56 @@ func set_shape(new_shape: SeatLayout.Shape, new_size: Vector2) -> void:
 	_name_label.size_flags_horizontal = Control.SIZE_FILL if full else Control.SIZE_EXPAND_FILL
 	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if full else HORIZONTAL_ALIGNMENT_CENTER
 	_name_label.custom_minimum_size.x = 0.0
-	_name_label.add_theme_font_size_override("font_size", 22 if tile or Device.is_phone() else 33)
-	_style.set_content_margin_all(10 if not tile else 6)
+	_name_label.add_theme_font_size_override("font_size", 22 if tile or (Device.is_phone() and not full) else 33)
+	_style.set_content_margin_all(10 if not tile else 5)
+	_chip_row.add_theme_constant_override("separation", 6 if not tile else 2)
 	_style.content_margin_top = 6
 	hand_view.visible = not tile
 	hand_view.min_strip = 0.25 if full else 0.1
 	hand_view.custom_minimum_size = Vector2(300, 104) if full else Vector2(0, 92)
 	_fit_name()
-	set_deferred(&"size", new_size)  # again once the smaller content counts
+
+
+## Back to the size of the holder when the content gets smaller: a spring that moves
+## the plaque while it is stretched would keep it stretched.
+func _refit() -> void:
+	if get_parent() is Control:
+		size = (get_parent() as Control).size
 
 
 ## On a big table the plaque also names the player who called QUEENS.
 func set_caller(on: bool) -> void:
 	_is_caller = on
 	_show_chips()
+	_fit_name()
 
 
-## Which chips there is room for.
+## Shows the chips. A slim plaque or a tile has one line for all of them, so the
+## least important ones go until the rest fits; the frame and the golden name still
+## show whose turn it is.
 func _show_chips() -> void:
-	var full := shape == SeatLayout.Shape.FULL
-	var tile := shape == SeatLayout.Shape.TILE
 	_lock_chip.visible = _is_locked or _is_caller
 	_set_chip_text(_lock_chip, "QUEENS" if _is_caller else "LOCKED", false)
-	_tag_chip.visible = _has_tag and (full or not (tile or _lock_chip.visible or _dc_chip.visible or _status_label.visible)) \
-		and not (_is_caller and _dc_chip.visible)
-	_turn_chip.visible = _is_turn and not _dc_chip.visible and not (tile and _timer_chip.active)
-	if tile and _dc_chip.visible:
-		_timer_chip.active = false
+	_tag_chip.visible = _has_tag
+	_turn_chip.visible = _is_turn and not _is_away
+	if shape == SeatLayout.Shape.FULL:
+		_tag_chip.visible = _has_tag and not (_is_caller and _is_away)
+		return
+	_dc_chip.visible = _is_away
+	_status_label.visible = not _status_label.text.is_empty()
+	_timer_chip.active = _is_turn
+	var gap := _chip_row.get_theme_constant("separation")
+	var free := custom_minimum_size.x - _style.content_margin_left - _style.content_margin_right + gap
+	for c: Control in [_count_chip, _lock_chip, _dc_chip, _timer_chip, _status_label, _turn_chip, _tag_chip]:
+		if not (c.visible or (c == _timer_chip and _is_turn)):
+			continue
+		var wide := c.get_combined_minimum_size().x + gap
+		if wide <= free:
+			free -= wide
+		elif c == _timer_chip:
+			_timer_chip.active = false  # it hides itself
+		else:
+			c.visible = false
 
 
 ## hand: game hand entry; info: room player entry.
@@ -186,7 +211,8 @@ func update_seat(id: String, display_name: String, hand: Dictionary, info: Dicti
 	hand_view.modulate = LOCKED_TINT if _is_locked else Color.WHITE
 	_timer_chip.active = is_turn
 	_disconnected_until = 0.0 if connected else float(Protocol.player_disconnected_until(info))
-	_dc_chip.visible = not connected
+	_is_away = not connected
+	_dc_chip.visible = _is_away
 	if gone:
 		_disconnected_until = 0.0
 	_away_text = "LEFT" if gone else "AWAY"
@@ -194,6 +220,7 @@ func update_seat(id: String, display_name: String, hand: Dictionary, info: Dicti
 	_status_label.visible = not status_text.is_empty()
 	var turn_began := is_turn and not _is_turn
 	_is_turn = is_turn
+	_update_countdown()
 	_show_chips()
 	if turn_began:
 		if _turn_chip.visible:
@@ -201,7 +228,6 @@ func update_seat(id: String, display_name: String, hand: Dictionary, info: Dicti
 	_name_label.add_theme_color_override("font_color", UI.COLOR_GOLD_LIGHT if is_turn else UI.COLOR_TEXT)
 	if _is_target:
 		set_target(true)  # new card nodes need the glow too
-	_update_countdown()
 	_apply_border()
 	_fit_name()
 
@@ -270,7 +296,8 @@ func card_strip() -> float:
 
 func _process(delta: float) -> void:
 	_time += delta
-	var want := 0.45 if _dc_chip.visible else 1.0
+	# At a big table the names are small: keep an away player's readable.
+	var want := 1.0 if not _is_away else (0.45 if shape == SeatLayout.Shape.FULL else 0.65)
 	_dim = move_toward(_dim, want, delta * 2.0)
 	modulate = Color(_dim, _dim, _dim, 1.0)
 	if _dc_chip.visible:

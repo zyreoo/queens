@@ -462,6 +462,8 @@ func refresh_prompts() -> void:
 
 ## What to do now, for keys and pads: the first thing a click would work on.
 func default_focus() -> Control:
+	if _touch != null and _touch.is_zoomed():
+		return _touch.zoom_focus()
 	if _can_draw() and not _snap_armed:
 		return _deck
 	if not _snap_armed:
@@ -479,6 +481,8 @@ func default_focus() -> Control:
 			for card in seat.hand_view.cards():
 				if card.clickable and card.is_visible_in_tree():
 					return card
+			if _touch != null and _touch.focusable_hit(id) != null:
+				return _touch.focusable_hit(id)
 	return _emote_btn if _emote_btn.visible else _leave_btn
 
 
@@ -1180,7 +1184,8 @@ func _render() -> void:
 		_snap_btn.tooltip_text = SNAP_LOCKED_HINT if _snap_blocked == Protocol.ERR_HAND_LOCKED \
 			else Protocol.ERROR_TEXT[_snap_blocked]
 	_discard_btn.text = InputDevice.labelled("Discard", "discard")
-	_emote_btn.text = InputDevice.labelled("Emote", "emote")
+	# On a phone it stands next to the first plaque, without room for more text.
+	_emote_btn.text = "Emote" if Device.is_phone() else InputDevice.labelled("Emote", "emote")
 	_snap_btn.theme_type_variation = &"ButtonRed" if _snap_armed else &"ButtonCyan"
 	_emote_btn.visible = not Network.emotes.is_empty()
 	_leave_btn.text = "Leave" if _leave_timer.is_stopped() else "Give up?"

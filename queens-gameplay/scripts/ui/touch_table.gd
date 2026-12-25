@@ -19,6 +19,7 @@ extends Control
 ## more in two rows of tiles without cards: name, card count and what goes on.
 
 const Device = preload("res://scripts/device.gd")
+const InputDevice = preload("res://scripts/input_device.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 const Protocol = preload("res://scripts/protocol.gd")
 const HandView = preload("res://scripts/ui/hand_view.gd")
@@ -48,6 +49,7 @@ var _laid_out_for := -1          # rivals the phone layout was made for
 var _dismissed := false          # closed by hand: do not reopen by itself this turn
 var _pickable: Array = []        # player ids whose cards I may choose from now
 var _zoom_ids: Array = []        # the cards shown in the zoom
+var _zoom_hand: Control          # HandView of the zoom
 
 
 static func create(screen: Control) -> Control:
@@ -221,11 +223,6 @@ func seats_changed(seats: Dictionary, pickable: Array, undo := "") -> void:
 	for id in seats:
 		var seat: PanelContainer = seats[id]
 		if not _hits.has(id):
-			if Device.is_phone() and not _screen.is_big_table():
-				_fit_name(seat.get("_name_label"))
-				seat.custom_minimum_size = Vector2(0.0, SEAT_H)
-				seat.hand_view.custom_minimum_size = Vector2(0.0, 92.0)
-				_shrink_seat.call_deferred(seat)
 			var hit := Button.new()
 			hit.name = "SeatHit"
 			hit.flat = true
@@ -240,6 +237,13 @@ func seats_changed(seats: Dictionary, pickable: Array, undo := "") -> void:
 					_screen.call("_step_back"))
 			add_child(hit)
 			_hits[id] = hit
+		if Device.is_phone() and not _screen.is_big_table() and seat.custom_minimum_size.y != SEAT_H:
+			_fit_name(seat.get("_name_label"))
+			seat.custom_minimum_size = Vector2(0.0, SEAT_H)
+			seat.hand_view.custom_minimum_size = Vector2(0.0, 92.0)
+			_shrink_seat.call_deferred(seat)
+		# Keys and pads go to the cards themselves, and to the tile when it shows none.
+		_hits[id].focus_mode = Control.FOCUS_NONE if seat.hand_view.visible else Control.FOCUS_ALL
 		_hits[id].visible = (pickable.has(id) or id == undo) and _needs_zoom(seat)
 	if Device.is_phone() and seats.size() != _laid_out_for:
 		_laid_out_for = seats.size()
@@ -263,7 +267,7 @@ func _needs_zoom(seat: PanelContainer) -> bool:
 ## Take the holder's size again: the plaque grew to the desktop minimum first.
 func _shrink_seat(seat: PanelContainer) -> void:
 	if is_instance_valid(seat) and seat.get_parent() is Control:
-		seat.size = (seat.get_parent() as Control).size
+		seat.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 
 func _process(_delta: float) -> void:
@@ -284,8 +288,21 @@ func is_zoomed() -> bool:
 	return _zoom != null
 
 
+## Where keys and pads start in the zoom.
+func zoom_focus() -> Control:
+	return _zoom_hand.cards()[0]
+
+
+## The tile of this rival when it can be chosen and shows no cards, else null.
+func focusable_hit(id: String) -> Control:
+	var hit: Button = _hits.get(id)
+	return hit if hit != null and hit.visible and hit.focus_mode == Control.FOCUS_ALL else null
+
+
 func open_zoom(seat: PanelContainer) -> void:
 	close_zoom()
+	# z_index only draws it on top: a tap goes to the last node, and the buttons came later.
+	_screen.move_child(self, -1)
 	_zoom_seat = seat
 	_zoom_ids = _seat_ids(seat)
 	_zoom = Control.new()
@@ -335,13 +352,26 @@ func open_zoom(seat: PanelContainer) -> void:
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(note)
 	hand.set_cards(cards)
-	for c in hand.cards():
+	_zoom_hand = hand
+	var shown: Array = hand.cards()
+	for i in shown.size():
+		var c: Control = shown[i]
 		c.set_interaction(false, true)
+		# Keys and pads stay on these cards; what lies under the zoom is not in play.
+		c.focus_neighbor_left = c.get_path_to(shown[maxi(i - 1, 0)])
+		c.focus_neighbor_right = c.get_path_to(shown[mini(i + 1, shown.size() - 1)])
+		c.focus_previous = c.focus_neighbor_left
+		c.focus_next = c.focus_neighbor_right
+		c.focus_neighbor_top = c.get_path_to(c)
+		c.focus_neighbor_bottom = c.focus_neighbor_top
+	if InputDevice.kind != InputDevice.Kind.MOUSE and not shown.is_empty():
+		shown[0].grab_focus.call_deferred()
 	AudioManager.play("card_slide")
 
 
 func close_zoom() -> void:
 	if _zoom != null:
+		_zoom.hide()  # gives the focus back at once
 		_zoom.queue_free()
 		_zoom = null
 	_zoom_seat = null
@@ -355,5 +385,8 @@ func handle_back() -> bool:
 	if _zoom == null:
 		return false
 	_dismissed = true
+	var id: String = _zoom_seat.player_id
 	close_zoom()
+	if InputDevice.kind != InputDevice.Kind.MOUSE and focusable_hit(id) != null:
+		focusable_hit(id).grab_focus()
 	return true
