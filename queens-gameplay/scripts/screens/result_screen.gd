@@ -705,7 +705,7 @@ func _enter_plaque(e: Dictionary) -> void:
 	panel.pivot_offset = panel.size / 2.0
 	_show_plaque(_plaques.find(e), true)
 	var home := panel.position
-	panel.position = home + Vector2(-260.0, 0.0)
+	panel.position = home + Vector2(-260.0 if _grid == null else -60.0, 0.0)   # not over its neighbour
 	AudioManager.play("card_slide")
 	var tw := panel.create_tween()
 	e["tween"] = tw

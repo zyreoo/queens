@@ -62,19 +62,20 @@ func _run() -> void:
 		check(want == "%dx%d" % [host.size.x, host.size.y], "the window gives %s, not %s" % [host.size, want])
 
 	for n in range(2, 17):
-		if n == 2 and Device.is_phone():
-			# Known, older than this test: two hands of 12 cards reach 11 px into the
-			# safe area next to the notch (the rows only know the plain margins).
-			await _show(n, 4, false)
-			await _check_layout("2 players, hand 4")
-			continue
+		# Known, older than this test: two hands of 12 cards reach 11 px into the
+		# safe area next to a notch (the rows only know the plain margins).
+		var known := n == 2 and Device.is_phone()
 		for hand in [0, 4, 12, -1]:   # -1: everybody another number
+			if known and hand == 12:
+				continue
 			await _show(n, hand, false)
 			await _check_layout("%d players, hand %d" % [n, hand])
-		await _show(n, 12, true)
+		await _show(n, 4 if known else 12, true)
 		await _check_layout("%d players, a match" % n)
 	await _test_shrink()
 	await _test_click()
+	await _test_finger()
+	await _test_idle()
 	await _test_reveal()
 	print("[result] %d checks, %d failed" % [checks, failures])
 	quit(1 if failures > 0 else 0)
@@ -180,14 +181,16 @@ func _test_shrink() -> void:
 
 func _test_click() -> void:
 	await _show(16, 6, false, false)
-	await create_timer(1.2).timeout
+	await create_timer(3.0).timeout
 	check(screen.get("_revealing"), "the reveal runs")
-	var scroll: Control = screen.get("_scroll")
+	var card: Control = screen.get("_plaques")[0]["hand"].cards()[1]
+	check(card.modulate.a == 1.0, "the first cards lie there")
+	var at := _box(card).get_center()
 	for down in [true, false]:
 		var click := InputEventMouseButton.new()
 		click.button_index = MOUSE_BUTTON_LEFT
 		click.pressed = down
-		click.position = _box(scroll).get_center()
+		click.position = at
 		root.push_input(click, true)
 		await frames(1)
 	await frames(3)
@@ -195,6 +198,62 @@ func _test_click() -> void:
 	await create_timer(0.5).timeout
 	_check_end("after the click")
 	await _check_layout("16 players, after the click")
+
+
+## A finger that goes down on a card and moves up scrolls the grid of a phone;
+## so do the arrow keys and pads.
+func _test_finger() -> void:
+	if not Device.is_phone():
+		return
+	await _show(16, 6, false)
+	var scroll: ScrollContainer = screen.get("_scroll")
+	screen.call("_show_plaque", 0, false)
+	await frames(2)
+	var was := scroll.scroll_vertical
+	var at := _box(screen.get("_plaques")[4]["hand"].cards()[1]).get_center()
+	_touch(at, true)
+	await frames(2)
+	for i in 8:
+		var e := InputEventScreenDrag.new()
+		e.position = root.get_final_transform() * (at + Vector2(0, -20.0 * (i + 1)))
+		e.relative = root.get_final_transform().basis_xform(Vector2(0, -20))
+		Input.parse_input_event(e)
+		Input.flush_buffered_events()
+		await frames(2)
+	_touch(at + Vector2(0, -160), false)
+	await frames(3)
+	check(scroll.scroll_vertical > was + 60, "a finger on a card scrolls (%d -> %d)" % [was, scroll.scroll_vertical])
+	await create_timer(1.0).timeout   # it runs on for a moment
+	screen.call("_show_plaque", 0, false)
+	await frames(2)
+	was = scroll.scroll_vertical
+	screen.default_focus().grab_focus()
+	for down in [true, false]:
+		var key := InputEventAction.new()
+		key.action = "ui_down"
+		key.pressed = down
+		Input.parse_input_event(key)
+		Input.flush_buffered_events()
+		await frames(2)
+	check(scroll.scroll_vertical > was, "the down key scrolls (%d -> %d)" % [was, scroll.scroll_vertical])
+
+
+func _touch(at: Vector2, pressed: bool) -> void:
+	var e := InputEventScreenTouch.new()
+	e.position = root.get_final_transform() * at
+	e.pressed = pressed
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+
+## The finished grid does not lay itself out again and again.
+func _test_idle() -> void:
+	await _show(16, 6, false)
+	await create_timer(0.5).timeout
+	var sorts := [0]
+	(screen.get("_col") as Container).get_parent().pre_sort_children.connect(func() -> void: sorts[0] += 1)
+	await frames(60)
+	check(sorts[0] == 0, "nothing is laid out while the result stands (%d times)" % sorts[0])
 
 
 func _test_reveal() -> void:
