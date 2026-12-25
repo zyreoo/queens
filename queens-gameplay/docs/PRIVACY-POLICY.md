@@ -15,19 +15,25 @@ Contact: [CONTACT EMAIL].
 - You can play without an account.
 - No ads, no analytics or tracking tools, no sale of data.
 - The game server needs some data to run a game between several people. Most of it
-  is gone when you leave the room.
+  is deleted when the room closes.
 - You can erase your data from the game: **Privacy → Delete my data**.
 
 ## What we process, and why
 
 | Data | Why | How long |
 |---|---|---|
-| The player name you type | Shown to the others in your room | Until you leave the room or it closes. A room's copy may be on the server's disk so that a game survives a server restart. |
+| The player name you type | Shown to the others in your room | Until the room closes: when the last person leaves, or after 30 minutes in which nothing happens in its lobby. If you leave earlier, your name can stay with the room until its next game starts or it closes. |
 | Room names, your moves, cards and emotes | To run the game. Room names and player counts of public rooms are visible to everyone. | As above |
-| A random player id and session token | To give you your seat back after a lost connection | As above |
-| Your IP address | To carry the connection, and to stop abuse (too many connections, rooms or guessed room codes). The address that created a room is kept with it. | In memory while needed, with the room until it closes, and in the server log |
-| Server log: IP address, time and length of connections, game version and platform, room code, random player id | To find faults and abuse. Player names are not logged. | 7 days |
+| A random player id and session token | To give you your seat back after a lost connection | As above. The token stops working the moment you leave the room. |
+| Your IP address | To carry the connection, and to stop abuse (too many connections, rooms or guessed room codes). The address that created a room is kept with it, and so is the address (with Steam, also the SteamID) of a player whom the host removed, so that they cannot come back to that room. | In memory while needed, with the room until it closes, and in the server log |
+| Server log: IP address, time and length of connections, game version and platform, room codes, random player ids, and what happened (a game started or ended, a player left, a turn ran out) | To find faults and abuse. Player names, room names and SteamIDs are not logged. | 7 days |
 | **Only if you play through Steam:** your SteamID, name, number of games, wins and forfeits, first and last visit | To show your statistics | Until you delete them |
+
+Rooms and Steam statistics are kept in a database on the server's encrypted disk, so
+that a game survives a restart. Our host copies that disk once a day and deletes each
+copy after 5 days. Something that was on the disk when a copy was made, and was deleted
+since, is therefore gone from the copies after at most 5 more days. We use the copies
+only to repair the server.
 
 On your device the game keeps your name, your settings and the session token. They
 stay there until you delete them or remove the game. A device backup may include them.
@@ -59,9 +65,10 @@ object to its use, and complain to your data protection authority.
 
 **Deleting:** Privacy → Delete my data in the game removes you from your room, and
 erases your seat, your Steam statistics if you have any, and what is stored on the
-device. Log entries are not linked to a name and disappear after the time above.
-Without the game, see [how to ask for deletion](delete-data.html) or write to
-[CONTACT EMAIL].
+device. If a game is running, your seat stays in it as "Deleted player" until the game
+is over. Daily copies of the disk disappear within 5 days, and log entries, which are
+not linked to a name, after the time above. Without the game, see [how to ask for
+deletion](delete-data.html) or write to [CONTACT EMAIL].
 
 ## Children
 
@@ -70,7 +77,7 @@ personal data from them. Write to us if you think a child gave us such data.
 
 ## Security
 
-The connection to the server is encrypted (TLS). Access to the server is limited to
+The connection to the server is encrypted (TLS), and so is the server's disk. Access to the server is limited to
 the people who run it.
 
 ## Changes

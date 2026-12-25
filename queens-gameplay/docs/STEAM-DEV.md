@@ -18,7 +18,8 @@ Pentru cine lucrează la cod. Lista cu ce are de făcut proprietarul e în
 - Fără Steam, jocul merge mai departe cu un nume liber.
 - La fiecare conexiune clientul cere un tichet cu `getAuthTicketForWebApi("queens-server")`
   și îl trimite în `hello`. `STEAM_IDENTITY` de pe server trebuie să fie egal cu
-  `WEB_IDENTITY`. **Netestat cu Steam real.**
+  `WEB_IDENTITY`. Pe serverul live (`queens-server`, Fly.io) secretele Steam nu sunt puse
+  încă, deci toți sunt oaspeți. **Netestat cu Steam real.**
 
 ## Invitații prieteni (Rich Presence)
 
@@ -47,7 +48,9 @@ Valve testează jocul singur ([cerințe](https://partner.steamgames.com/doc/stea
 
 ## Verificare locală, cu Steam deschis
 
-1. `queens-gameplay/tools/export_all.sh macOS`
+1. `ALLOW_INSECURE=1 queens-gameplay/tools/export_all.sh macOS`. Fără `ALLOW_INSECURE=1`
+   scriptul refuză exportul cât timp adresa serverului, App ID-ul 480 sau bundle ID-ul sunt
+   provizorii.
 2. Deschizi Steam și te loghezi.
 3. Rulezi `build/macos/Queens.app/Contents/MacOS/Queens` din Terminal.
 4. Aștepți `[SteamManager] Steam ready: <nume> (<SteamID>), app 480`. Steam arată „Spacewar”.
