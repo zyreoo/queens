@@ -8,11 +8,16 @@ extends PanelContainer
 ## Usage: var seat := OpponentSeat.new(); add_child(seat)
 ##        seat.update_seat(id, name, hand, info, is_turn, status_text)
 ##        seat.set_target(true)            # red outline + clickable cards
-##        seat.hand_view.card_global_center(card_id)
+##        seat.card_global_center(card_id)
+##
+## A table with more than 3 opponents gives the plaque another shape (seat_layout.gd)
+## and scales its holder, so everything global here goes through the transform.
 
 const Protocol = preload("res://scripts/protocol.gd")
 const UI = preload("res://scripts/ui/ui.gd")
+const Device = preload("res://scripts/device.gd")
 const HandView = preload("res://scripts/ui/hand_view.gd")
+const SeatLayout = preload("res://scripts/ui/seat_layout.gd")
 
 signal card_clicked(seat: PanelContainer, card: Control)
 ## Same event with the player id (UI-HOOKS.md name).
@@ -26,7 +31,10 @@ const LOCKED_TINT := Color(0.55, 0.55, 0.62)
 
 var player_id := ""
 var hand_view  # HandView
+var shape := SeatLayout.Shape.FULL
 
+var _name_row: HBoxContainer
+var _chip_row: HBoxContainer       # the chips of a slim plaque or a tile
 var _name_label: Label
 var _count_chip: PanelContainer
 var _turn_chip: PanelContainer
@@ -42,6 +50,9 @@ var _disconnected_until := 0.0
 var _time := 0.0
 var _dim := 1.0
 var _away_text := "AWAY"
+var _is_locked := false
+var _is_caller := false
+var _has_tag := false
 
 
 func _init() -> void:
@@ -61,6 +72,12 @@ func _init() -> void:
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(row)
+	_name_row = row
+	_chip_row = UI.hbox(6)
+	_chip_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_chip_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_chip_row.visible = false
+	v.add_child(_chip_row)
 	_turn_chip = UI.chip("▶", UI.COLOR_GOLD, 22)
 	_turn_chip.visible = false
 	row.add_child(_turn_chip)
@@ -101,6 +118,57 @@ func _init() -> void:
 	v.add_child(hand_view)
 
 
+## Another shape and size (before the scale of the holder).
+func set_shape(new_shape: SeatLayout.Shape, new_size: Vector2) -> void:
+	custom_minimum_size = new_size
+	size = new_size
+	pivot_offset = new_size / 2.0
+	if new_shape == shape:
+		return
+	shape = new_shape
+	var full := shape == SeatLayout.Shape.FULL
+	var tile := shape == SeatLayout.Shape.TILE
+	var chips := [_turn_chip, _count_chip, _dc_chip, _tag_chip, _lock_chip, _timer_chip]
+	for c in chips:
+		c.reparent(_name_row if full else _chip_row, false)
+	if full:
+		_name_row.move_child(_turn_chip, 0)
+	_status_label.reparent(_chip_row.get_parent() if full else _chip_row, false)
+	if full:
+		_chip_row.get_parent().move_child(_status_label, _chip_row.get_index() + 1)
+	_chip_row.visible = not full
+	_name_label.size_flags_horizontal = Control.SIZE_FILL if full else Control.SIZE_EXPAND_FILL
+	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if full else HORIZONTAL_ALIGNMENT_CENTER
+	_name_label.custom_minimum_size.x = 0.0
+	_name_label.add_theme_font_size_override("font_size", 22 if tile or Device.is_phone() else 33)
+	_style.set_content_margin_all(10 if not tile else 6)
+	_style.content_margin_top = 6
+	hand_view.visible = not tile
+	hand_view.min_strip = 0.25 if full else 0.1
+	hand_view.custom_minimum_size = Vector2(300, 104) if full else Vector2(0, 92)
+	_fit_name()
+	set_deferred(&"size", new_size)  # again once the smaller content counts
+
+
+## On a big table the plaque also names the player who called QUEENS.
+func set_caller(on: bool) -> void:
+	_is_caller = on
+	_show_chips()
+
+
+## Which chips there is room for.
+func _show_chips() -> void:
+	var full := shape == SeatLayout.Shape.FULL
+	var tile := shape == SeatLayout.Shape.TILE
+	_lock_chip.visible = _is_locked or _is_caller
+	_set_chip_text(_lock_chip, "QUEENS" if _is_caller else "LOCKED", false)
+	_tag_chip.visible = _has_tag and (full or not (tile or _lock_chip.visible or _dc_chip.visible or _status_label.visible)) \
+		and not (_is_caller and _dc_chip.visible)
+	_turn_chip.visible = _is_turn and not _dc_chip.visible and not (tile and _timer_chip.active)
+	if tile and _dc_chip.visible:
+		_timer_chip.active = false
+
+
 ## hand: game hand entry; info: room player entry.
 func update_seat(id: String, display_name: String, hand: Dictionary, info: Dictionary, is_turn: bool, status_text: String) -> void:
 	player_id = id
@@ -112,10 +180,10 @@ func update_seat(id: String, display_name: String, hand: Dictionary, info: Dicti
 	var bot := Protocol.player_is_bot(info)
 	var connected := info.is_empty() or Protocol.player_connected(info)
 	# AWAY says enough: the server plays for them.
-	_tag_chip.visible = bot or (Protocol.player_auto(info) and not gone and connected)
+	_has_tag = bot or (Protocol.player_auto(info) and not gone and connected)
 	_set_chip_text(_tag_chip, "BOT" if bot else "AUTO", false)
-	_lock_chip.visible = Protocol.hand_locked(hand)
-	hand_view.modulate = LOCKED_TINT if _lock_chip.visible else Color.WHITE
+	_is_locked = Protocol.hand_locked(hand)
+	hand_view.modulate = LOCKED_TINT if _is_locked else Color.WHITE
 	_timer_chip.active = is_turn
 	_disconnected_until = 0.0 if connected else float(Protocol.player_disconnected_until(info))
 	_dc_chip.visible = not connected
@@ -124,10 +192,11 @@ func update_seat(id: String, display_name: String, hand: Dictionary, info: Dicti
 	_away_text = "LEFT" if gone else "AWAY"
 	_status_label.text = status_text
 	_status_label.visible = not status_text.is_empty()
-	_turn_chip.visible = is_turn and connected
-	if is_turn != _is_turn:
-		_is_turn = is_turn
-		if is_turn:
+	var turn_began := is_turn and not _is_turn
+	_is_turn = is_turn
+	_show_chips()
+	if turn_began:
+		if _turn_chip.visible:
 			Effects.punch_scale(_turn_chip, 1.3, 0.3)
 	_name_label.add_theme_color_override("font_color", UI.COLOR_GOLD_LIGHT if is_turn else UI.COLOR_TEXT)
 	if _is_target:
@@ -162,7 +231,7 @@ func set_target(on: bool) -> void:
 
 
 func is_locked() -> bool:
-	return _lock_chip.visible
+	return _is_locked
 
 
 ## UI-HOOKS.md name for set_target().
@@ -178,7 +247,25 @@ func is_target() -> bool:
 
 ## Global centre of the hand (where a card given to this player flies).
 func hand_global_center() -> Vector2:
-	return hand_view.global_position + hand_view.size / 2.0
+	if not hand_view.visible:
+		return get_global_transform() * (size / 2.0)
+	return hand_view.get_global_transform() * (hand_view.size / 2.0)
+
+
+## Global centre of a card; of the plaque when it shows no cards.
+func card_global_center(id: String) -> Vector2:
+	return hand_view.card_global_center(id) if hand_view.visible else hand_global_center()
+
+
+## The part of each card that can be clicked, in px on the table: a long hand
+## overlaps its cards.
+func card_strip() -> float:
+	if not hand_view.visible:
+		return 0.0
+	var n: int = hand_view.count()
+	var free := custom_minimum_size.x - 20.0
+	var strip := OPP_CARD_SIZE.x if n < 2 else minf(OPP_CARD_SIZE.x, (free - OPP_CARD_SIZE.x) / (n - 1))
+	return strip * get_global_transform().get_scale().x
 
 
 func _process(delta: float) -> void:
@@ -196,7 +283,7 @@ func _update_countdown() -> void:
 	if not _dc_chip.visible:
 		return
 	var left := int(maxf(0.0, _disconnected_until - GameState.server_now_msec() / 1000.0))
-	if _disconnected_until > 0.0:
+	if _disconnected_until > 0.0 and shape != SeatLayout.Shape.TILE:
 		_set_chip_text(_dc_chip, "%s %d:%02d" % [_away_text, left / 60, left % 60], false)
 	else:
 		_set_chip_text(_dc_chip, _away_text, false)

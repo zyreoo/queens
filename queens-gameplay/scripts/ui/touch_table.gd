@@ -1,5 +1,6 @@
 extends Control
-## The table with fingers (game_screen.gd creates one when Device.is_touch()).
+## The table with fingers (game_screen.gd creates one when Device.is_touch(), and
+## for the zoom on every device once there are more than 3 opponents).
 ##
 ## Phone layout (about 1470 x 660 logical px on a 360 pt high screen):
 ##   Leave and Emote in the top left corner; opponents in a row along the top; room chip, my plaque at the middle left;
@@ -12,11 +13,16 @@ extends Control
 ## anywhere on a rival's plaque opens their hand at full size, in the same order.
 ## Tapping a card there is the same as clicking the small one. With a single
 ## rival it opens by itself. A tap outside or the back button closes it.
+## With a mouse it is there only for hands whose cards are too narrow to click.
+##
+## A phone shows 4 to 8 rivals in one row of slim plaques when it is wide enough, and
+## more in two rows of tiles without cards: name, card count and what goes on.
 
 const Device = preload("res://scripts/device.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 const Protocol = preload("res://scripts/protocol.gd")
 const HandView = preload("res://scripts/ui/hand_view.gd")
+const SeatLayout = preload("res://scripts/ui/seat_layout.gd")
 
 const EDGE := 12.0
 const SEAT_H := 150.0
@@ -27,6 +33,7 @@ const CENTER_CARD := Vector2(116, 174)
 const HAND_H := 198.0
 const CORNER_W := 128.0            # Leave / "Give up?" and Emote
 const ZOOM_CARD := Vector2(150, 225)
+const MIN_STRIP := 36.0            # a mouse still hits this much of a card, also on a Steam Deck
 
 ## A zoomed card was tapped: the rival's plaque and the card (its card_id counts).
 signal card_picked(seat: PanelContainer, card: Control)
@@ -91,6 +98,10 @@ func apply_phone_layout() -> void:
 		x["top"] = s.size.x / 2.0 - w / 2.0
 	for key in x:
 		_place(s.get_node("Seats/" + str(key).capitalize()), Rect2(x[key], top, w, SEAT_H))
+	var big: bool = s.is_big_table()
+	var seats_h := SeatLayout.phone_height(Device.min_target()) if big else SEAT_H
+	if big:
+		s.place_ring(SeatLayout.phone(_seat_count(), Rect2(x0, top, right - x0, seats_h), Device.min_target()))
 
 	var hand: Control = s.get_node("Hand")
 	if hand.card_size != HAND_CARD:
@@ -99,12 +110,12 @@ func apply_phone_layout() -> void:
 	_place(hand, Rect2(left, bottom - HAND_H, right - left, HAND_H))
 
 	# The band between the rivals and my hand: status, cards, last action.
-	var band_top := top + SEAT_H
+	var band_top := top + seats_h
 	var band_bottom := bottom - HAND_H - 16.0  # room for a raised card
 	# The plaques reach a little into the band, and a long line runs under them.
-	_place(s.get_node("StatusLabel"), Rect2(left, band_top + 14.0, right - left, 30.0))
+	_place(s.get_node("StatusLabel"), Rect2(left, band_top + (4.0 if big else 14.0), right - left, 30.0))
 	_place(s.get_node("ActionLabel"), Rect2(left, band_bottom - 28.0, right - left, 28.0))
-	var mid_top := band_top + 42.0
+	var mid_top := band_top + (32.0 if big else 42.0)
 	var mid_h := band_bottom - 26.0 - mid_top
 	_place(s.get_node("Center"), Rect2(s.size.x / 2.0 - 250.0, mid_top, 500.0, mid_h))
 	(s.get_node("Center/Row") as BoxContainer).add_theme_constant_override("separation", 44)
@@ -119,6 +130,8 @@ func apply_phone_layout() -> void:
 	_place(me, Rect2(left, band_bottom - me_h, side_w, me_h))
 	_fit_name(me.get_node("HBox/Name"))
 	_place(_right, Rect2(right - side_w, mid_top, side_w, band_bottom - mid_top))
+	if big:  # "I'm back" makes three rows: grow over the empty space, not over my hand
+		_right.grow_vertical = Control.GROW_DIRECTION_BEGIN
 
 
 ## Tablets keep the desktop layout, moved off the status bar and the home bar.
@@ -144,6 +157,11 @@ func apply_tablet_insets() -> void:
 				(_screen.get(b) as Button).reparent(_corner, false)
 	var h := _corner.get_combined_minimum_size().y
 	_place(_corner, Rect2(_screen.size.x - 400.0 - maxf(24.0, inset.right), inset.top + 24.0, 400.0, h))
+
+
+## What Leave and Emote take of the top edge of a tablet.
+func corner_height() -> float:
+	return _corner.get_combined_minimum_size().y + 24.0 if _corner != null else 0.0
 
 
 func _build_right_column(leave: Control) -> void:
@@ -173,7 +191,7 @@ func _build_right_column(leave: Control) -> void:
 
 
 func _seat_count() -> int:
-	return (_screen.get("_seats") as Dictionary).size()
+	return _screen.get("_opponent_count")
 
 
 ## Long names end in "…" instead of pushing the plaque wider.
@@ -203,7 +221,7 @@ func seats_changed(seats: Dictionary, pickable: Array, undo := "") -> void:
 	for id in seats:
 		var seat: PanelContainer = seats[id]
 		if not _hits.has(id):
-			if Device.is_phone():
+			if Device.is_phone() and not _screen.is_big_table():
 				_fit_name(seat.get("_name_label"))
 				seat.custom_minimum_size = Vector2(0.0, SEAT_H)
 				seat.hand_view.custom_minimum_size = Vector2(0.0, 92.0)
@@ -212,6 +230,7 @@ func seats_changed(seats: Dictionary, pickable: Array, undo := "") -> void:
 			hit.name = "SeatHit"
 			hit.flat = true
 			hit.focus_mode = Control.FOCUS_NONE
+			hit.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 			for state in ["normal", "hover", "pressed", "focus"]:
 				hit.add_theme_stylebox_override(state, StyleBoxEmpty.new())
 			hit.pressed.connect(func() -> void:
@@ -221,7 +240,7 @@ func seats_changed(seats: Dictionary, pickable: Array, undo := "") -> void:
 					_screen.call("_step_back"))
 			add_child(hit)
 			_hits[id] = hit
-		_hits[id].visible = pickable.has(id) or id == undo
+		_hits[id].visible = (pickable.has(id) or id == undo) and _needs_zoom(seat)
 	if Device.is_phone() and seats.size() != _laid_out_for:
 		_laid_out_for = seats.size()
 		apply_phone_layout()
@@ -232,8 +251,13 @@ func seats_changed(seats: Dictionary, pickable: Array, undo := "") -> void:
 		close_zoom()
 	elif _zoom != null and _zoom_ids != _seat_ids(_zoom_seat):
 		open_zoom(_zoom_seat)  # a card came or went meanwhile
-	if _zoom == null and pickable.size() == 1 and seats.has(pickable[0]) and not _dismissed:
+	if Device.is_touch() and _zoom == null and pickable.size() == 1 and seats.has(pickable[0]) and not _dismissed:
 		open_zoom(seats[pickable[0]])
+
+
+## Fingers always get the zoom; a mouse only where it could miss the card.
+func _needs_zoom(seat: PanelContainer) -> bool:
+	return Device.is_touch() or seat.card_strip() < MIN_STRIP
 
 
 ## Take the holder's size again: the plaque grew to the desktop minimum first.
@@ -307,7 +331,7 @@ func open_zoom(seat: PanelContainer) -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(title)
 	col.add_child(hand)
-	var note := UI.label("Tap outside to go back", UI.FS_SMALL, UI.COLOR_MUTED)
+	var note := UI.label(Device.hint("Click outside to go back", "Tap outside to go back"), UI.FS_SMALL, UI.COLOR_MUTED)
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(note)
 	hand.set_cards(cards)

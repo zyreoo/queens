@@ -39,6 +39,7 @@ signal drop_target_changed(target: String, card_id: String)
 const Protocol = preload("res://scripts/protocol.gd")
 const UI = preload("res://scripts/ui/ui.gd")
 const OpponentSeat = preload("res://scripts/ui/opponent_seat.gd")
+const SeatLayout = preload("res://scripts/ui/seat_layout.gd")
 const TableBackground = preload("res://scripts/ui/table_background.gd")
 const DeckStack = preload("res://scripts/ui/deck_stack.gd")
 const DiscardPile = preload("res://scripts/ui/discard_pile.gd")
@@ -73,6 +74,9 @@ const MY_NAME_MAX_W := 170.0
 ## The outer cards lean out of the row by about this much.
 const FAN_MARGIN := 30.0
 const HAND_HALF_W := 560.0
+## Up to here the opponents sit in Seats/Left, Top and Right; more sit around the
+## table in holders of their own (seat_layout.gd).
+const SMALL_TABLE := 3
 const SNAP_HINT := "Throw in a card with the same rank as the centre card (S). Wrong: a penalty card."
 ## SNAP while the window is open for the others but not for me: the reason on
 ## the button; its hint is the error text of that code.
@@ -98,7 +102,7 @@ const COLOR_VALUE := UI.COLOR_INFO
 @onready var _leave_btn: Button = $Buttons/LeaveButton
 
 var _bg: Control
-var _touch: Control = null  # TouchTable, on phones and tablets
+var _touch: Control = null  # TouchTable: on phones and tablets, and at big tables for its zoom
 var _center_card := CENTER_CARD
 var _deck: Control  # DeckStack
 var _slot: Control  # CardSlot
@@ -115,6 +119,11 @@ var _resume_btn: Button
 var _me_style: StyleBoxFlat
 
 var _seats: Dictionary = {}  # player_id -> OpponentSeat
+var _opponent_count := 0
+## Big tables: one holder per opponent, in turn order. The holder has the scale;
+## the plaque in it stays free for the springs and pops of Effects.
+var _ring: Array[Control] = []
+var _ring_plan: Array = []  # what seat_layout.gd said, one entry per holder
 ## The card held apart in the drawn slot (or flying there); null when none.
 var _drawn_card: Control = null
 var _drawn_flying := false
@@ -173,8 +182,7 @@ func _ready() -> void:
 	_build_center()
 	_build_panels()
 	if Device.is_touch():
-		_touch = TouchTable.create(self)
-		_touch.card_picked.connect(_on_seat_card_clicked)
+		_add_touch_table()
 
 	_hand.card_size = HAND_CARD
 	_hand.spacing = HAND_SPACING
@@ -235,6 +243,11 @@ func _ready() -> void:
 	resized.connect(_apply_layout)
 	_apply_layout()
 	_on_game_changed()
+
+
+func _add_touch_table() -> void:
+	_touch = TouchTable.create(self)
+	_touch.card_picked.connect(_on_seat_card_clicked)
 
 
 func _build_center() -> void:
@@ -334,11 +347,39 @@ func _apply_layout() -> void:
 			continue
 		s.offset_top = -200.0 if compact else -158.0
 		s.offset_bottom = s.offset_top + OpponentSeat.SEAT_SIZE.y
-	if _touch != null:
+	if Device.is_touch():
 		_touch.apply_tablet_insets()
+	if is_big_table():
+		var inset := Device.safe_insets()
+		var corner: float = _touch.corner_height() if Device.is_touch() else 0.0
+		place_ring(SeatLayout.around(_opponent_count, size, size.y / 2.0 + _status.offset_top, inset.top + corner, inset.bottom))
 	_taken_left = 0.0
 	_taken_right = 0.0
 	_fit_hand()
+
+
+## More opponents than the three places of a small table.
+func is_big_table() -> bool:
+	return _opponent_count > SMALL_TABLE
+
+
+## Puts the holders of a big table where seat_layout.gd says.
+func place_ring(plan: Array) -> void:
+	_ring_plan = plan
+	while _ring.size() < plan.size():
+		var holder := Control.new()
+		holder.name = "Ring%d" % _ring.size()
+		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		$Seats.add_child(holder)
+		_ring.append(holder)
+	for i in plan.size():
+		var holder := _ring[i]
+		holder.position = plan[i].position
+		holder.scale = Vector2.ONE * float(plan[i].scale)
+		holder.size = plan[i].size
+		holder.set_meta(&"side", plan[i].side)
+		for seat in holder.get_children():
+			seat.set_shape(plan[i].shape, plan[i].size)
 
 
 ## Desktop and tablet: my plaque, my hand and the buttons share the bottom edge.
@@ -397,6 +438,8 @@ func _unhandled_input(event: InputEvent) -> void:
 func _step_back() -> bool:
 	if _emote_popup.visible:
 		_close_emotes()
+	elif _touch != null and _touch.is_zoomed():
+		_touch.handle_back()
 	elif _snap_armed or not _jack_pick.is_empty() or not _queen_player.is_empty() or not _swap_pick.is_empty() \
 			or _queens_armed or not _leave_timer.is_stopped():
 		_snap_armed = false
@@ -434,7 +477,7 @@ func default_focus() -> Control:
 		var seat = _seats.get(id)
 		if seat != null:
 			for card in seat.hand_view.cards():
-				if card.clickable:
+				if card.clickable and card.is_visible_in_tree():
 					return card
 	return _emote_btn if _emote_btn.visible else _leave_btn
 
@@ -965,7 +1008,7 @@ func _plaque_center_of(player: String) -> Vector2:
 		return _me_plaque.global_position + _me_plaque.size / 2.0
 	var seat = _seats.get(player)
 	if seat != null:
-		return seat.global_position + seat.size / 2.0
+		return seat.get_global_transform() * (seat.size / 2.0)
 	return _hand_center_of(player)
 
 
@@ -1010,10 +1053,10 @@ func _deal_in() -> void:
 ## (brief 2.1) instead of appearing.
 func _spring_seat_in(seat: Control, holder: Control) -> void:
 	var away := Vector2.ZERO
-	match holder.name:
-		"Left":
+	match str(holder.get_meta(&"side", str(holder.name).to_lower())):
+		"left":
 			away = Vector2(-(holder.size.x + 60.0), 0.0)
-		"Right":
+		"right":
 			away = Vector2(holder.size.x + 60.0, 0.0)
 		_:
 			away = Vector2(0.0, -(holder.size.y + 60.0))
@@ -1046,14 +1089,15 @@ func _hand_view_of(player: String):
 func _hand_card_size(player: String) -> Vector2:
 	if player == GameState.player_id:
 		return _hand.card_size
-	return OpponentSeat.OPP_CARD_SIZE
+	var seat = _seats.get(player)
+	return seat.hand_view.global_card_size() if seat != null else OpponentSeat.OPP_CARD_SIZE
 
 
 func _card_global_position(player: String, card_id: String) -> Vector2:
-	var hv = _hand_view_of(player)
-	if hv == null:
+	var hand = _hand if player == GameState.player_id else _seats.get(player)  # a plaque may show no cards
+	if hand == null:
 		return _slot.card_global_position()
-	return hv.card_global_center(card_id) - _hand_card_size(player) / 2.0
+	return hand.card_global_center(card_id) - _hand_card_size(player) / 2.0
 
 
 func _hand_center_of(player: String) -> Vector2:
@@ -1209,6 +1253,13 @@ func _layout_seats(_game: Dictionary, turn: String, phase: String, _step: String
 		if not opponents.has(id):
 			_seats[id].queue_free()
 			_seats.erase(id)
+	if opponents.size() != _opponent_count:
+		var was_big := is_big_table()
+		_opponent_count = opponents.size()
+		if is_big_table() and _touch == null:
+			_add_touch_table()  # for its zoom: the cards are small here
+		if is_big_table() or was_big:
+			_apply_layout()
 	var slots: Array = []
 	match opponents.size():
 		1:
@@ -1221,19 +1272,19 @@ func _layout_seats(_game: Dictionary, turn: String, phase: String, _step: String
 	for i in opponents.size():
 		var id: String = opponents[i]
 		var seat = _seats.get(id)
-		var holder: Control = _seat_slots[slots[mini(i, slots.size() - 1)]]
+		var holder: Control = _ring[i] if is_big_table() else _seat_slots[slots[i]]
 		if seat == null:
 			seat = OpponentSeat.new()
 			seat.card_clicked.connect(_on_seat_card_clicked)
 			holder.add_child(seat)
 			_seats[id] = seat
-			seat.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			_fit_seat(seat, i)
 			seat.pivot_offset = seat.size / 2.0
 			_spring_seat_in(seat, holder)
 		elif seat.get_parent() != holder:
 			seat.get_parent().remove_child(seat)
 			holder.add_child(seat)
-			seat.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			_fit_seat(seat, i)
 			_spring_seat_in(seat, holder)
 		var hand: Dictionary = GameState.hand_of(id)
 		var status_text := ""
@@ -1244,6 +1295,8 @@ func _layout_seats(_game: Dictionary, turn: String, phase: String, _step: String
 			hv.spawn_global = _deck.top_global_position()
 		seat.update_seat(id, GameState.player_name(id), hand, GameState.player_info(id), id == turn, status_text)
 		hv.spawn_global = _deck.top_global_position()
+		if is_big_table():
+			seat.set_caller(id == Protocol.queens_called_by(_game))
 		if seat.is_target() != pickable.has(id):
 			seat.set_target(pickable.has(id))
 		for card in hv.cards():
@@ -1257,6 +1310,15 @@ func _layout_seats(_game: Dictionary, turn: String, phase: String, _step: String
 				card.set_glow(Color(0, 0, 0, 0))
 	if _touch != null:
 		_touch.seats_changed(_seats, pickable, _queen_player if _pending_rid.is_empty() else "")
+
+
+## A plaque takes the shape of its place.
+func _fit_seat(seat: Control, index: int) -> void:
+	if is_big_table():
+		seat.set_shape(_ring_plan[index].shape, _ring_plan[index].size)
+	elif seat.shape != SeatLayout.Shape.FULL:  # else keep what touch_table.gd gave it on a phone
+		seat.set_shape(SeatLayout.Shape.FULL, OpponentSeat.SEAT_SIZE)
+	seat.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 
 func _render_center(game: Dictionary, phase: String, step: String, my_turn: bool, pending: bool) -> void:

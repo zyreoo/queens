@@ -24,6 +24,8 @@ var arc_px := 0.0
 var jitter_degrees := 2.5
 ## Selected / drop-target cards rise this fraction of the card height.
 var rise_fraction := 0.2
+## Of a hand that does not fit, every card shows at least this part of its width.
+var min_strip := 0.25
 ## Where the row is centred while it fits, in px from the left edge (< 0 = the
 ## middle). A long row moves off this point rather than out of the control.
 var centre_x := -1.0
@@ -144,20 +146,25 @@ func set_card_size(new_size: Vector2) -> void:
 func card_global_center(id: String) -> Vector2:
 	var node = _cards.get(id)
 	if node != null:
-		return node.global_position + card_size / 2.0
-	return global_position + size / 2.0
+		return node.get_global_transform() * (card_size / 2.0)
+	return get_global_transform() * (size / 2.0)
+
+
+## How large a card of this hand is on the screen (a big table scales the plaques).
+func global_card_size() -> Vector2:
+	return card_size * get_global_transform().get_scale()
 
 
 ## Global top-left where the i-th card (0-based) of a hand of n cards rests.
 func slot_global_position(i: int, n: int) -> Vector2:
-	return global_position + _slot_position(i, maxi(n, 1))
+	return get_global_transform() * _slot_position(i, maxi(n, 1))
 
 
 func _slot_position(i: int, n: int) -> Vector2:
 	var step := card_size.x + spacing
 	var total := card_size.x + step * (n - 1)
 	if total > size.x and n > 1:
-		step = maxf(card_size.x * 0.25, (size.x - card_size.x) / float(n - 1))
+		step = maxf(card_size.x * min_strip, (size.x - card_size.x) / float(n - 1))
 		total = card_size.x + step * (n - 1)
 	var x0 := (size.x - total) / 2.0
 	if centre_x >= 0.0:
